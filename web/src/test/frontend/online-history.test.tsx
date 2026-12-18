@@ -1,0 +1,145 @@
+// 覆盖在线历史组件、时间范围切换与无数据回退
+//
+// Tests covering the online history component, range switches and empty fallbacks
+
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ServerDetailOnlineHistory from "@/components/ServerDetailOnlineHistory";
+import { fail, installFetchMock, lanxRoutes, ok } from "@/test/fetch-mock";
+import {
+	BASE_TIMESTAMP_MS,
+	createOnlineHistoryResponse,
+} from "@/test/fixtures";
+import {
+	renderWithQuery,
+	translate,
+	useRealChineseLocale,
+} from "@/test/frontend/test-helpers";
+
+vi.unmock("react-i18next");
+
+// 在线历史界面测试：区间 SLA、在线/离线时段、每日时长、天数切换与错误态
+// Online history UI tests: interval SLA, online/offline periods, daily durations, day switching and error states
+
+describe("在线历史面板", () => {
+	beforeEach(async () => {
+		await useRealChineseLocale();
+	});
+
+	it("展示 SLA、在线与离线区间、每日时长并请求所选天数", async () => {
+		const windowStart = BASE_TIMESTAMP_MS - 7 * 86_400_000;
+		const customHistory = createOnlineHistoryResponse("example-agent-01", {
+			window_start_ms: windowStart,
+			window_end_ms: BASE_TIMESTAMP_MS,
+			total_online_ms: 5 * 86_400_000,
+			sla_percent: 63.2,
+			periods: [
+				{
+					start_ms: windowStart,
+					end_ms: windowStart + 3_600_000,
+					ongoing: false,
+				},
+				{
+					start_ms: windowStart + 7_200_000,
+					end_ms: BASE_TIMESTAMP_MS,
+					ongoing: true,
+				},
+			],
+			daily: [
+				{ day: "2023-11-08", online_ms: 43_200_000 },
+				{ day: "2023-11-14", online_ms: 21_600_000 },
+			],
+		});
+		const { requests } = installFetchMock(
+			lanxRoutes({
+				authenticated: () => false,
+				publicOnlineHistory: (agentId, params) =>
+					ok(
+						createOnlineHistoryResponse(agentId, {
+							...customHistory,
+							days: Number(params.get("days") ?? "7"),
+							sla_percent:
+								params.get("days") === "30" ? 42.5 : customHistory.sla_percent,
+						}),
+					),
+			}),
+		);
+
+		renderWithQuery(<ServerDetailOnlineHistory agent_id="example-agent-01" />);
+
+		expect(await screen.findByText("63.2%")).toBeInTheDocument();
+		expect(screen.getByText("SLA")).toBeInTheDocument();
+		expect(
+			screen.getAllByText(translate("serverOnlineHistory.dailyOnline")).length,
+		).toBeGreaterThan(0);
+		expect(
+			screen.getAllByText(new RegExp(translate("serverOnlineHistory.ongoing")))
+				.length,
+		).toBeGreaterThan(0);
+		expect(
+			screen.getByText(translate("serverOnlineHistory.offlinePeriods")),
+		).toBeInTheDocument();
+		expect(screen.getByText("2023-11-08")).toBeInTheDocument();
+		expect(screen.getByText("2023-11-10")).toBeInTheDocument();
+		expect(screen.getByText("2023-11-14")).toBeInTheDocument();
+		expect(
+			requests.some((request) =>
+				request.url.includes(
+					"/api/v1/public/agents/example-agent-01/online-history?days=7",
+				),
+			),
+		).toBe(true);
+
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: translate("serverOnlineHistory.days30"),
+			}),
+		);
+		expect(await screen.findByText("42.5%")).toBeInTheDocument();
+		expect(
+			requests.some((request) =>
+				request.url.includes(
+					"/api/v1/public/agents/example-agent-01/online-history?days=30",
+				),
+			),
+		).toBe(true);
+	});
+
+	it("私有会话下改走私有在线历史端点", async () => {
+		const { setAuthStatus } = await import("@/lib/auth");
+		setAuthStatus("authenticated");
+		const { requests } = installFetchMock(
+			lanxRoutes({
+				authenticated: () => true,
+				onlineHistory: () => ok(createOnlineHistoryResponse()),
+			}),
+		);
+		renderWithQuery(<ServerDetailOnlineHistory agent_id="example-agent-01" />);
+		expect(await screen.findByText("100.0%")).toBeInTheDocument();
+		expect(
+			requests.some((request) =>
+				request.url.includes(
+					"/api/v1/agents/example-agent-01/online-history?days=7",
+				),
+			),
+		).toBe(true);
+		expect(
+			requests.some((request) => request.url.startsWith("/api/v1/public/")),
+		).toBe(false);
+	});
+
+	it("请求失败时展示无数据提示", async () => {
+		installFetchMock(
+			lanxRoutes({
+				authenticated: () => false,
+				publicOnlineHistory: () => fail(429, "rate_limited"),
+			}),
+		);
+		renderWithQuery(<ServerDetailOnlineHistory agent_id="example-agent-01" />);
+		await waitFor(() => {
+			expect(
+				screen.getByText(translate("serverOnlineHistory.noData")),
+			).toBeInTheDocument();
+		});
+	});
+});
