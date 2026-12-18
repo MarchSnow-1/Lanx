@@ -14,7 +14,7 @@ import {
 } from "@/admin/components/ui/dialog";
 import { adminRegionFlagCode, adminRegionLabel } from "@/admin/lib/region";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
-import { formatDateTime } from "@/admin/lib/utils";
+import { copyToClipboard, formatDateTime } from "@/admin/lib/utils";
 import type { AdminAgent, AdminAgentDetail } from "@/admin/types/admin";
 
 function InlineCopyIcon({ text }: { text: string }) {
@@ -22,14 +22,14 @@ function InlineCopyIcon({ text }: { text: string }) {
 	const [copied, setCopied] = useState(false);
 
 	const handleCopy = async () => {
-		try {
-			await navigator.clipboard.writeText(text);
-			setCopied(true);
-			toast.success(t("Copied"));
-			setTimeout(() => setCopied(false), 1500);
-		} catch {
-			toast.error(t("CopyFailed"));
+		const ok = await copyToClipboard(text);
+		if (!ok) {
+			toast.error(t("Admin.CopyFailed"));
+			return;
 		}
+		setCopied(true);
+		toast.success(t("Copied"));
+		setTimeout(() => setCopied(false), 1500);
 	};
 
 	return (

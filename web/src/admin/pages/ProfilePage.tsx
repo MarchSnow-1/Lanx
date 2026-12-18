@@ -55,6 +55,7 @@ import { useAuth } from "@/admin/hooks/useAuth";
 import { useMediaQuery } from "@/admin/hooks/useMediaQuery";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
+import { copyToClipboard } from "@/admin/lib/utils";
 
 const DEFAULT_POLICY: SecurityPolicy = {
 	require_password: true,
@@ -103,14 +104,13 @@ export default function ProfilePage() {
 	}, [refreshProfile]);
 
 	const handleCopy = async (text: string, field: "secret" | "uri") => {
-		try {
-			await navigator.clipboard.writeText(text);
-			setCopiedField(field);
-			setTimeout(() => setCopiedField(null), 1500);
-		} catch {
-			// 在受限上下文中忽略剪贴板写入失败
-			// Ignore clipboard write failures in restricted contexts
+		const ok = await copyToClipboard(text);
+		if (!ok) {
+			toast.error(t("Admin.CopyFailed"));
+			return;
 		}
+		setCopiedField(field);
+		setTimeout(() => setCopiedField(null), 1500);
 	};
 
 	const handleSavePolicy = async () => {

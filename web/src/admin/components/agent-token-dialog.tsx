@@ -221,28 +221,29 @@ export function AgentTokenDialog({
 							<div className="space-y-4">
 								<div className="space-y-1.5">
 									<Label>{t("Admin.TokenLabel")}</Label>
-									<div className="flex items-start gap-2">
+									<div className="relative">
 										<code
 											data-testid="admin-issued-token"
-											className="min-w-0 flex-1 break-all rounded-md border bg-muted px-3 py-2 font-mono text-xs"
+											className="block w-full break-all rounded-md border bg-muted px-3 py-2 pr-11 font-mono text-xs"
 										>
 											{issued.credential.token}
 										</code>
 										<Button
 											type="button"
-											variant="outline"
-											size="sm"
-											className="shrink-0"
+											variant="ghost"
+											size="icon"
+											aria-label={t("Admin.Copy")}
+											title={t("Admin.Copy")}
+											className="absolute top-1 right-1 size-7 text-muted-foreground hover:bg-background/80 hover:text-foreground"
 											onClick={() =>
 												void handleCopy("token", issued.credential.token)
 											}
 										>
 											{copied === "token" ? (
-												<Check aria-hidden="true" />
+												<Check className="size-3.5" aria-hidden="true" />
 											) : (
-												<Copy aria-hidden="true" />
+												<Copy className="size-3.5" aria-hidden="true" />
 											)}
-											{t("Admin.Copy")}
 										</Button>
 									</div>
 								</div>
@@ -314,25 +315,7 @@ export function AgentTokenDialog({
 									</div>
 								</div>
 								<div className="space-y-1.5">
-									<div className="flex items-center justify-between gap-2">
-										<Label>{t("Admin.InstallScript")}</Label>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											data-testid="admin-install-copy"
-											onClick={() =>
-												void handleCopy(`script-${os}`, installCommands[os])
-											}
-										>
-											{copied === `script-${os}` ? (
-												<Check aria-hidden="true" />
-											) : (
-												<Copy aria-hidden="true" />
-											)}
-											{t("Admin.CopyScript")}
-										</Button>
-									</div>
+									<Label>{t("Admin.InstallScript")}</Label>
 									<div className="flex items-center gap-2">
 										<Checkbox
 											id="admin-install-auto-update"
@@ -381,35 +364,62 @@ export function AgentTokenDialog({
 										</TabsList>
 										{INSTALL_OS.map((value) => (
 											<TabsContent key={value} value={value}>
-												<pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted p-3 text-xs leading-relaxed">
-													<code data-testid={`admin-install-command-${value}`}>
-														{installCommands[value]}
-													</code>
-												</pre>
+												<div className="relative">
+													<pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted p-3 pr-11 text-xs leading-relaxed">
+														<code
+															data-testid={`admin-install-command-${value}`}
+														>
+															{installCommands[value]}
+														</code>
+													</pre>
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
+														data-testid="admin-install-copy"
+														aria-label={t("Admin.CopyScript")}
+														title={t("Admin.CopyScript")}
+														className="absolute top-1.5 right-1.5 size-7 text-muted-foreground hover:bg-background/80 hover:text-foreground"
+														onClick={() =>
+															void handleCopy(
+																`script-${value}`,
+																installCommands[value],
+															)
+														}
+													>
+														{copied === `script-${value}` ? (
+															<Check className="size-3.5" aria-hidden="true" />
+														) : (
+															<Copy className="size-3.5" aria-hidden="true" />
+														)}
+													</Button>
+												</div>
 											</TabsContent>
 										))}
 									</Tabs>
 								</div>
 								<div className="space-y-1.5">
-									<div className="flex items-center justify-between gap-2">
-										<Label>{t("Admin.AgentConfigLabel")}</Label>
+									<Label>{t("Admin.AgentConfigLabel")}</Label>
+									<div className="relative">
+										<pre className="max-h-56 overflow-auto rounded-md border bg-muted p-3 pr-11 text-xs leading-relaxed">
+											<code data-testid="admin-agent-toml">{snippet}</code>
+										</pre>
 										<Button
 											type="button"
-											variant="outline"
-											size="sm"
+											variant="ghost"
+											size="icon"
+											aria-label={t("Admin.CopySnippet")}
+											title={t("Admin.CopySnippet")}
+											className="absolute top-1.5 right-1.5 size-7 text-muted-foreground hover:bg-background/80 hover:text-foreground"
 											onClick={() => void handleCopy("snippet", snippet)}
 										>
 											{copied === "snippet" ? (
-												<Check aria-hidden="true" />
+												<Check className="size-3.5" aria-hidden="true" />
 											) : (
-												<Copy aria-hidden="true" />
+												<Copy className="size-3.5" aria-hidden="true" />
 											)}
-											{t("Admin.CopySnippet")}
 										</Button>
 									</div>
-									<pre className="max-h-56 overflow-auto rounded-md border bg-muted p-3 text-xs leading-relaxed">
-										<code data-testid="admin-agent-toml">{snippet}</code>
-									</pre>
 								</div>
 								<p
 									role="status"
