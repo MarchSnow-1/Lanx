@@ -91,6 +91,8 @@ jobs:
           echo "Computed version: ${VER}"
 
       - name: Build release binaries
+        env:
+          LANX_VERSION: ${{ steps.version.outputs.VERSION }}
         run: cargo build --release --locked -p lanx-agent -p lanx-server
 
       - name: Upload lanx-agent

@@ -335,6 +335,23 @@ fn unix_timestamp_ms() -> Result<u64, &'static str> {
 /// 把主机信息、地区、公网 IP、采集指标与服务探测结果组装成待上报的 AgentReport
 /// Assemble host details, region, public IP, metrics and service probe results into an AgentReport ready to be sent
 #[allow(clippy::too_many_arguments)]
+// 优先使用 CI 构建时注入的版本号并去掉前导 v，本地未注入时回退 Cargo 包版本
+// Prefer the version injected at CI build time without a leading v, falling back to the Cargo package version locally
+fn agent_version() -> &'static str {
+    match option_env!("LANX_VERSION") {
+        Some(value) => {
+            let trimmed = value.trim();
+            let normalized = trimmed.strip_prefix('v').unwrap_or(trimmed);
+            if normalized.is_empty() {
+                env!("CARGO_PKG_VERSION")
+            } else {
+                normalized
+            }
+        }
+        None => env!("CARGO_PKG_VERSION"),
+    }
+}
+
 fn build_report(
     agent_id: &str,
     host: &HostDetails,
@@ -352,7 +369,7 @@ fn build_report(
         hostname: lanx_collect::hostname(),
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
-        agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+        agent_version: agent_version().to_owned(),
         os_name: host.os_name.clone(),
         os_version: host.os_version.clone(),
         cpu_model: host.cpu_model.clone(),
@@ -440,7 +457,7 @@ mod tests {
         assert_eq!(report.agent_id, "example-agent-01");
         assert_eq!(report.os, std::env::consts::OS);
         assert_eq!(report.arch, std::env::consts::ARCH);
-        assert_eq!(report.agent_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(report.agent_version, agent_version());
         assert_eq!(report.os_name.as_deref(), Some("Example OS"));
         assert_eq!(report.os_version.as_deref(), Some("1.0"));
         assert_eq!(report.cpu_model.as_deref(), Some("Example CPU"));

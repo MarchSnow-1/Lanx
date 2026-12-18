@@ -202,6 +202,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
+          LANX_VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
@@ -276,6 +277,7 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
+          LANX_VERSION: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
@@ -329,6 +331,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
+          LANX_VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
