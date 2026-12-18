@@ -269,10 +269,12 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
         let report = build_report(
             &config.agent_id,
             &host_details,
-            region_cache.region(),
-            region_cache.public_ip(),
-            region_cache.egress_ipv4(),
-            region_cache.egress_ipv6(),
+            RegionSnapshot {
+                region: region_cache.region(),
+                public_ip: region_cache.public_ip(),
+                egress_ipv4: region_cache.egress_ipv4(),
+                egress_ipv6: region_cache.egress_ipv6(),
+            },
             timestamp_ms,
             metrics,
             result_buffer.results(),
@@ -352,13 +354,17 @@ fn agent_version() -> &'static str {
     }
 }
 
-fn build_report(
-    agent_id: &str,
-    host: &HostDetails,
+struct RegionSnapshot {
     region: Option<String>,
     public_ip: Option<String>,
     egress_ipv4: Option<String>,
     egress_ipv6: Option<String>,
+}
+
+fn build_report(
+    agent_id: &str,
+    host: &HostDetails,
+    location: RegionSnapshot,
     timestamp_ms: u64,
     metrics: Metrics,
     service_results: Vec<ServiceProbeResult>,
@@ -373,10 +379,10 @@ fn build_report(
         os_name: host.os_name.clone(),
         os_version: host.os_version.clone(),
         cpu_model: host.cpu_model.clone(),
-        region,
-        public_ip,
-        egress_ipv4,
-        egress_ipv6,
+        region: location.region,
+        public_ip: location.public_ip,
+        egress_ipv4: location.egress_ipv4,
+        egress_ipv6: location.egress_ipv6,
         timestamp_ms,
         metrics,
         service_results,
@@ -445,10 +451,12 @@ mod tests {
         let report = build_report(
             "example-agent-01",
             &example_host_details(),
-            Some("US".to_owned()),
-            Some("192.0.2.1".to_owned()),
-            Some("192.0.2.1".to_owned()),
-            Some("2001:db8::1".to_owned()),
+            RegionSnapshot {
+                region: Some("US".to_owned()),
+                public_ip: Some("192.0.2.1".to_owned()),
+                egress_ipv4: Some("192.0.2.1".to_owned()),
+                egress_ipv6: Some("2001:db8::1".to_owned()),
+            },
             1_700_000_000_000,
             empty_metrics(),
             service_results,
