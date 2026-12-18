@@ -1,0 +1,11 @@
+/target/
+/dist/
+/.dev/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+/web/node_modules/
+/web/dist/

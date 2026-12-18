@@ -1,0 +1,21 @@
+{
+  "name": "lanx",
+  "version": "0.1.0",
+  "scripts": {
+    "build:web": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run build:ci",
+    "build": "node scripts/build.mjs --current",
+    "build:all": "node scripts/build.mjs --all",
+    "dev": "node scripts/dev.mjs",
+    "dev1": "node scripts/dev.mjs --wsl",
+    "test": "node scripts/test.mjs",
+    "check": "cargo test --workspace --locked && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check",
+    "version": "node scripts/sync-version.mjs && auto-changelog -p --commit-limit false --append-git-tag \"--merged HEAD\" && git add CHANGELOG.md"
+  },
+  "author": "MarchSnow-1",
+  "license": "Apache-2.0",
+  "type": "commonjs",
+  "devDependencies": {
+    "auto-changelog": "^2.5.0",
+    "auto-changelog-plus": "^1.2.3"
+  }
+}
