@@ -1,0 +1,309 @@
+// 前台运行时配置模块，加载公开配置并应用到标题、主题与页面元信息
+//
+// Dashboard runtime config module loading public settings into title, theme and page metadata
+
+import { useSyncExternalStore } from "react";
+import { fetchPublicConfig } from "@/lib/lanx-api";
+
+// 前台运行时配置：默认值与 Vite 环境变量可覆盖，随后由 /api/v1/public/config 的站点设置覆盖
+// Dashboard runtime configuration: defaults can be overridden by Vite build-time variables, then by site settings from /api/v1/public/config
+
+export interface PublicLink {
+	name: string;
+	url: string;
+}
+
+export type SizeUnit = "binary" | "decimal";
+export type SpeedUnit = "bytes" | "bits";
+
+export interface PublicConfig {
+	site_title: string;
+	site_description: string;
+	logo_url: string;
+	links: PublicLink[];
+	default_locale: string;
+	show_flag: boolean;
+	disable_cartoon: boolean;
+	reduce_motion: boolean;
+	show_tag: boolean;
+	show_tag_count: boolean;
+	show_net_transfer: boolean;
+	force_use_svg_flag: boolean;
+	fixed_top_server_name: boolean;
+	disable_index: boolean;
+	show_ip_info: boolean;
+	show_server_detail_summary: boolean;
+	fetch_interval_ms: number;
+	font_family: string;
+	theme_color: string;
+	size_unit: SizeUnit;
+	speed_unit: SpeedUnit;
+}
+
+const DEFAULT_FETCH_INTERVAL_MS = 5000;
+
+function viteEnv(name: string): string | undefined {
+	const env = import.meta.env as Record<string, unknown>;
+	const value = env[`VITE_${name}`];
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function parseBooleanFlag(value: unknown, fallback: boolean): boolean {
+	if (typeof value === "boolean") return value;
+	if (typeof value !== "string") return fallback;
+	const normalized = value.trim().toLowerCase();
+	if (normalized === "true" || normalized === "1") return true;
+	if (normalized === "false" || normalized === "0") return false;
+	return fallback;
+}
+
+function parseIntervalMs(value: unknown): number | undefined {
+	const parsed =
+		typeof value === "number"
+			? value
+			: Number.parseInt(String(value ?? ""), 10);
+	if (!Number.isFinite(parsed) || parsed < 1000 || parsed > 60000)
+		return undefined;
+	return Math.round(parsed);
+}
+
+function parseLinks(value: unknown): PublicLink[] | undefined {
+	if (Array.isArray(value)) {
+		return value.flatMap((item) => {
+			if (
+				typeof item === "object" &&
+				item !== null &&
+				"name" in item &&
+				"url" in item &&
+				typeof item.name === "string" &&
+				typeof item.url === "string"
+			) {
+				return [{ name: item.name, url: item.url }];
+			}
+			return [];
+		});
+	}
+	if (typeof value === "string" && value.trim().length > 0) {
+		try {
+			return parseLinks(JSON.parse(value));
+		} catch {
+			return [];
+		}
+	}
+	return undefined;
+}
+
+function buildEnvDefaults(): PublicConfig {
+	return {
+		site_title: viteEnv("SITE_TITLE") ?? "",
+		site_description: viteEnv("SITE_DESCRIPTION") ?? "",
+		logo_url: viteEnv("LOGO_URL") ?? "",
+		links: parseLinks(viteEnv("LINKS")) ?? [],
+		default_locale: viteEnv("DEFAULT_LOCALE") ?? "",
+		show_flag: parseBooleanFlag(viteEnv("SHOW_FLAG"), false),
+		disable_cartoon: parseBooleanFlag(viteEnv("DISABLE_CARTOON"), true),
+		reduce_motion: parseBooleanFlag(viteEnv("REDUCE_MOTION"), false),
+		show_tag: parseBooleanFlag(viteEnv("SHOW_TAG"), false),
+		show_tag_count: parseBooleanFlag(viteEnv("SHOW_TAG_COUNT"), false),
+		show_net_transfer: parseBooleanFlag(viteEnv("SHOW_NET_TRANSFER"), false),
+		force_use_svg_flag: parseBooleanFlag(viteEnv("FORCE_USE_SVG_FLAG"), false),
+		fixed_top_server_name: parseBooleanFlag(
+			viteEnv("FIXED_TOP_SERVER_NAME"),
+			false,
+		),
+		disable_index: parseBooleanFlag(viteEnv("DISABLE_INDEX"), false),
+		show_ip_info: parseBooleanFlag(viteEnv("SHOW_IP_INFO"), false),
+		show_server_detail_summary: parseBooleanFlag(
+			viteEnv("SHOW_SERVER_DETAIL_SUMMARY"),
+			false,
+		),
+		fetch_interval_ms:
+			parseIntervalMs(viteEnv("FETCH_INTERVAL_MS")) ??
+			DEFAULT_FETCH_INTERVAL_MS,
+		font_family: viteEnv("FONT_FAMILY") ?? "",
+		theme_color: viteEnv("THEME_COLOR") ?? "",
+		size_unit: viteEnv("SIZE_UNIT") === "binary" ? "binary" : "decimal",
+		speed_unit: viteEnv("SPEED_UNIT") === "bytes" ? "bytes" : "bits",
+	};
+}
+
+function hexToHslTriplet(hex: string): string | null {
+	const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+	if (!match) return null;
+	const value = Number.parseInt(match[1], 16);
+	const r = ((value >> 16) & 0xff) / 255;
+	const g = ((value >> 8) & 0xff) / 255;
+	const b = (value & 0xff) / 255;
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	const l = (max + min) / 2;
+	if (max === min) return `0 0% ${(l * 100).toFixed(1)}%`;
+	const delta = max - min;
+	const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
+	let h = 0;
+	if (max === r) h = (g - b) / delta + (g < b ? 6 : 0);
+	else if (max === g) h = (b - r) / delta + 2;
+	else h = (r - g) / delta + 4;
+	h /= 6;
+	return `${(h * 360).toFixed(1)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%`;
+}
+
+function applyDocumentConfig(config: PublicConfig): void {
+	if (typeof document === "undefined") return;
+	const root = document.documentElement;
+	const fontFamily = config.font_family.trim();
+	if (fontFamily) {
+		root.style.setProperty("--font-sans", fontFamily);
+		if (document.body) document.body.style.fontFamily = fontFamily;
+	} else {
+		root.style.removeProperty("--font-sans");
+		if (document.body) document.body.style.removeProperty("font-family");
+	}
+	const rawThemeColor = config.theme_color.trim().toLowerCase();
+	const triplet =
+		rawThemeColor && rawThemeColor !== "#000000"
+			? hexToHslTriplet(rawThemeColor)
+			: null;
+	if (triplet) {
+		root.style.setProperty("--primary", triplet);
+		root.style.setProperty("--ring", triplet);
+		root.style.setProperty("--chart-1", triplet);
+	} else {
+		root.style.removeProperty("--primary");
+		root.style.removeProperty("--ring");
+		root.style.removeProperty("--chart-1");
+	}
+	let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+	if (config.disable_index) {
+		if (!robots) {
+			robots = document.createElement("meta");
+			robots.name = "robots";
+			document.head.appendChild(robots);
+		}
+		robots.content = "noindex, nofollow";
+	} else if (robots) {
+		robots.remove();
+	}
+	const title = config.site_title.trim() || "Lanx";
+	document.title = title;
+	const description = config.site_description.trim();
+	let descriptionMeta = document.querySelector<HTMLMetaElement>(
+		'meta[name="description"]',
+	);
+	if (description) {
+		if (!descriptionMeta) {
+			descriptionMeta = document.createElement("meta");
+			descriptionMeta.name = "description";
+			document.head.appendChild(descriptionMeta);
+		}
+		descriptionMeta.content = description;
+	} else if (descriptionMeta) {
+		descriptionMeta.remove();
+	}
+}
+
+let snapshot: PublicConfig = buildEnvDefaults();
+const listeners = new Set<() => void>();
+let configPromise: Promise<PublicConfig> | null = null;
+
+function emit(next: PublicConfig): void {
+	snapshot = next;
+	applyDocumentConfig(snapshot);
+	for (const listener of listeners) listener();
+}
+
+export function getRuntimeConfig(): PublicConfig {
+	if (typeof document !== "undefined") applyDocumentConfig(snapshot);
+	return snapshot;
+}
+
+function parsePublicConfig(
+	raw: Record<string, unknown>,
+): Partial<PublicConfig> {
+	const result: Partial<PublicConfig> = {};
+	for (const key of [
+		"site_title",
+		"site_description",
+		"logo_url",
+		"default_locale",
+		"font_family",
+	] as const) {
+		if (typeof raw[key] === "string") {
+			result[key] = raw[key];
+		}
+	}
+	if (
+		typeof raw.theme_color === "string" &&
+		/^#[0-9a-fA-F]{6}$/.test(raw.theme_color.trim())
+	) {
+		result.theme_color = raw.theme_color.trim();
+	}
+	for (const key of [
+		"show_flag",
+		"disable_cartoon",
+		"reduce_motion",
+		"show_tag",
+		"show_tag_count",
+		"show_net_transfer",
+		"force_use_svg_flag",
+		"fixed_top_server_name",
+		"disable_index",
+		"show_ip_info",
+		"show_server_detail_summary",
+	] as const) {
+		if (raw[key] !== undefined) {
+			result[key] = parseBooleanFlag(raw[key], snapshot[key]);
+		}
+	}
+	if (raw.size_unit === "binary" || raw.size_unit === "decimal") {
+		result.size_unit = raw.size_unit;
+	}
+	if (raw.speed_unit === "bytes" || raw.speed_unit === "bits") {
+		result.speed_unit = raw.speed_unit;
+	}
+	const links = parseLinks(raw.links);
+	if (links) result.links = links;
+	const interval = parseIntervalMs(raw.fetch_interval_ms);
+	if (interval !== undefined) result.fetch_interval_ms = interval;
+	return result;
+}
+
+export async function loadPublicConfig(): Promise<PublicConfig> {
+	if (!configPromise) {
+		configPromise = fetchPublicConfig()
+			.then((response) => {
+				const next = { ...snapshot, ...parsePublicConfig(response.config) };
+				emit(next);
+				return next;
+			})
+			.catch(() => {
+				// 请求失败时不缓存结果，登录后或下一次调用仍可重新拉取站点设置
+				// Do not cache a failed request so site settings can be fetched again after sign-in or on the next call
+				configPromise = null;
+				return snapshot;
+			});
+	}
+	return configPromise;
+}
+
+export function resetPublicConfigForTests(
+	config?: Partial<PublicConfig>,
+): void {
+	configPromise = null;
+	emit({ ...buildEnvDefaults(), ...(config ?? {}) });
+}
+
+export function subscribeRuntimeConfig(listener: () => void): () => void {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+}
+
+export function useRuntimeConfig(): PublicConfig {
+	return useSyncExternalStore(
+		subscribeRuntimeConfig,
+		() => snapshot,
+		() => snapshot,
+	);
+}

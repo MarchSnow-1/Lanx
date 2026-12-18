@@ -1,0 +1,247 @@
+{
+	"DashCommand": {
+		"TypeCommand": "Type a command or search...",
+		"NoResults": "No results found.",
+		"Servers": "Servers",
+		"Shortcuts": "Shortcuts",
+		"ToggleLightMode": "Toggle Light Mode",
+		"ToggleDarkMode": "Toggle Dark Mode",
+		"ToggleSystemMode": "Toggle System Mode",
+		"Home": "Home",
+		"NetworkCharts": "Network Charts"
+	},
+	"Global": {
+		"Loading": "Loading...",
+		"Distributions": "Servers are distributed in",
+		"Regions": "Regions",
+		"Servers": "servers"
+	},
+	"Header": {
+		"p_1079-1199_Simpleandbeautifuldashbo": "Simple and beautiful dashboard"
+	},
+	"NetworkPage": {
+		"title": "Network Latency Charts",
+		"description": "View and compare network latency charts across different servers"
+	},
+	"AggregatedNetworkCharts": {
+		"loading": "Loading...",
+		"no_online_servers": "No online servers",
+		"server_selection": "Server selection",
+		"no_servers_selected": "No servers selected. Select at least one server to display charts.",
+		"multi_select_mode": "Multi-select mode",
+		"single_select_mode": "Single-select mode",
+		"select_servers_multi": "Select multiple servers to compare",
+		"select_server_single": "Select a server to monitor",
+		"error": "Failed to load service monitoring data",
+		"no_data": "No service monitoring data available"
+	},
+	"NetworkChart": {
+		"avg_delay": "Delay",
+		"failure_rate": "Failure rate",
+		"ServerMonitorCount": "monitoring services",
+		"peak_cut": "Peak cut"
+	},
+	"Overview": {
+		"p_2277-2331_Overview": "Overview",
+		"p_2390-2457_wherethetimeis": "where the time is"
+	},
+	"ServerCard": {
+		"System": "System",
+		"CPU": "CPU",
+		"Mem": "Mem",
+		"STG": "STG",
+		"Upload": "Upload",
+		"Download": "Download",
+		"Uptime": "Uptime",
+		"TotalUpload": "Upload",
+		"TotalDownload": "Download"
+	},
+	"ServerDetailChartClient": {
+		"chart_fetch_error_message": "Please check your environment variables and review the server console",
+		"Process": "Process",
+		"Disk": "Disk",
+		"Mem": "Mem",
+		"Swap": "Swap",
+		"Upload": "Upload",
+		"Download": "Download"
+	},
+	"ServerDetailClient": {
+		"detail_fetch_error_message": "Please check your environment variables and review the server console",
+		"status": "Status",
+		"Online": "Online",
+		"Offline": "Offline",
+		"Uptime": "Uptime",
+		"Days": "Days",
+		"Hours": "Hours",
+		"Version": "Version",
+		"Arch": "Arch",
+		"Mem": "Mem",
+		"Disk": "Disk",
+		"Region": "Region",
+		"System": "System",
+		"CPU": "CPU",
+		"Upload": "Total Upload",
+		"Download": "Total Download",
+		"Load": "Load",
+		"LastActive": "Last Active",
+		"BootTime": "Boot Time",
+		"Unknown": "Unknown"
+	},
+	"ServerListClient": {
+		"error_message": "Please check your environment variables and review the server console",
+		"defaultTag": "All",
+		"connecting": "Connecting"
+	},
+	"ServerOverviewClient": {
+		"p_816-881_Totalservers": "Total servers",
+		"p_1610-1676_Onlineservers": "Online servers",
+		"p_2532-2599_Offlineservers": "Offline servers",
+		"network": "Network",
+		"error_message": "Please check your environment variables and review the server console"
+	},
+	"TabSwitch": {
+		"Detail": "Detail",
+		"Network": "Network",
+		"Services": "Services",
+		"disabled_tooltip": "This feature is not available in current mode",
+		"Online": "Online"
+	},
+	"ThemeSwitcher": {
+		"Light": "Light",
+		"Dark": "Dark",
+		"System": "System"
+	},
+	"NotFoundPage": {
+		"h1_490-590_404NotFound": "Server Not Found",
+		"h1_490-590_404NotFoundBack": " Press here to go back"
+	},
+	"IPInfo": {
+		"analysing": "Analysing IP info...",
+		"asn_number": "Origin ASN",
+		"registered_country": "Registered Country",
+		"time_zone": "Time Zone",
+		"postal_code": "Postal Code",
+		"city": "City",
+		"longitude": "Longitude",
+		"latitude": "Latitude",
+		"unavailable": "IP information is not provided by the Lanx backend"
+	},
+	"error": {
+		"backendUnavailableTitle": "Backend API unavailable",
+		"backendUnavailableDescription": "The page is still available, but data cannot be loaded right now.",
+		"retry": "Try again"
+	},
+	"lanx": {
+		"brand": "Lanx",
+		"login": {
+			"title": "Sign in to Lanx",
+			"subtitle": "Sign in to the Lanx administration console to manage hosts.",
+			"submit": "Sign in",
+			"submitting": "Signing in…",
+			"checking": "Checking sign-in status…",
+			"sessionErrorTitle": "Cannot reach the server",
+			"sessionErrorDesc": "Checking the sign-in status failed. Make sure the server is running, then retry.",
+			"errors": {
+				"invalidCredentials": "Invalid username or password. Check and try again.",
+				"rateLimited": "Too many attempts. Try again later.",
+				"notConfigured": "No administrator credentials are configured on the server, so signing in is unavailable.",
+				"network": "Cannot reach the server. Check the network and try again.",
+				"generic": "Sign-in failed. Try again later.",
+				"totpRequired": "Enter the 6-digit verification code.",
+				"passkeyRequired": "Complete Passkey verification first.",
+				"passkeyFailed": "Passkey verification failed. Try again.",
+				"passkeyUnsupported": "Passkey is not supported in this browser."
+			},
+			"usernameLabel": "Username",
+			"usernamePlaceholder": "Enter username",
+			"passwordLabel": "Password",
+			"passwordPlaceholder": "Enter password",
+			"showPassword": "Show password",
+			"hidePassword": "Hide password",
+			"totpLabel": "Verification code",
+			"totpPlaceholder": "Enter 6-digit code",
+			"passkeyLabel": "Passkey",
+			"passkeyButton": "Verify with Passkey",
+			"passkeyVerifying": "Verifying Passkey…",
+			"passkeyVerified": "Passkey verified"
+		},
+		"admin": {
+			"entry": "Admin console"
+		},
+		"trafficTitle": "Traffic",
+		"trafficRx": "Received (RX)",
+		"trafficTx": "Sent (TX)",
+		"trafficRange": "{{from}} to {{to}} (UTC)",
+		"trafficDays7": "Last 7 days",
+		"trafficDays30": "Last 30 days",
+		"trafficError": "Failed to load traffic data; try again later"
+	},
+	"serverOnlineHistory": {
+		"loading": "Loading online history",
+		"originalSession": "Original session",
+		"dataCutoffHint": "Marker: data cutoff",
+		"dataCutoff": "Data through",
+		"notYetRecorded": "Not yet recorded",
+		"outsideWindow": "Outside selected window",
+		"days1": "1d",
+		"days7": "7d",
+		"days30": "30d",
+		"onlineRate": "Online rate",
+		"totalOnline": "Total online",
+		"totalOffline": "Total offline",
+		"lastActive": "Last active",
+		"dailyOnline": "Daily online time",
+		"periods": "Online periods",
+		"ongoing": "Ongoing",
+		"noData": "No online records",
+		"loginRequired": "This window requires login; guests can switch to 1d",
+		"offlinePeriods": "Offline periods",
+		"periodsOnline": "Online",
+		"periodsOffline": "Offline",
+		"expandMore": "Expand more",
+		"today": "Today"
+	},
+	"serviceTracker": {
+		"noService": "No service data",
+		"uptime": "Uptime",
+		"delay": "Delay",
+		"daysAgo": "days ago",
+		"today": "Today",
+		"loading": "Loading..."
+	},
+	"online": "Online",
+	"offline": "Offline",
+	"login": "Login",
+	"logout": "Sign out",
+	"Footer": {
+		"p_146-598_Findthecodeon": "Find the code on",
+		"a_303-585_GitHub": "GitHub"
+	},
+	"Common": {
+		"close": "Close",
+		"radioIndicator": "Radio indicator",
+		"serverUsageBar": "Server usage bar",
+		"githubIcon": "GitHub icon",
+		"backIcon": "Back",
+		"siteLogoAlt": "Site logo",
+		"overviewIllustrationAlt": "Dashboard illustration",
+		"changeLanguage": "Change language",
+		"toggleTheme": "Toggle theme",
+		"search": "Search",
+		"networkCharts": "Network Charts",
+		"services": "Services",
+		"interactiveMap": "Interactive map",
+		"circularProgressBar": "Circular progress bar",
+		"windowsLogoTitle": "Mage Microsoft Windows"
+	},
+	"errors": {
+		"network": "Network connection failed, try again later",
+		"rateLimited": "Too many requests, try again later",
+		"unauthorized": "Your session expired, sign in again",
+		"notFound": "The requested data was not found",
+		"payloadTooLarge": "The requested data is too large",
+		"invalidResponse": "The server returned malformed data",
+		"unavailable": "The service is temporarily unavailable, try again later",
+		"generic": "Failed to load, try again later"
+	}
+}
