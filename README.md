@@ -1,0 +1,169 @@
+<div align="center">
+  <h1 align="center">
+    Lanx
+  </h1>
+
+  <p>
+    A lightweight server agent written in <strong>Rust</strong>
+  </p>
+
+<!-- Badges -->
+
+![Rust](https://img.shields.io/badge/Rust-stable%20%28edition%202024%29-000000?style=for-the-badge&logo=rust&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=for-the-badge)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
+[![GitHub Last Commit](https://img.shields.io/github/last-commit/MarchSnow-1/Lanx?style=for-the-badge)](https://github.com/MarchSnow-1/Lanx/commits/main/)
+![GitHub Repo stars](https://img.shields.io/github/stars/MarchSnow-1/Lanx?style=for-the-badge)
+
+[English](README.md) | [简体中文](README_zh-Hans.md) | [繁體中文](README_zh-Hant.md)
+
+</div>
+
+---
+
+> [!IMPORTANT]
+> For security reasons, Lanx does not and will not provide remote control, file transfer, or similar features. If you need those capabilities, please choose other software.
+>
+> Please keep tokens, admin credentials, TLS private keys, and configuration files safe.
+
+## Overview
+
+Lanx consists of two parts: Agent and Server:
+
+- `lanx-agent` reads its configuration, collects host metrics, and reports them to the Server. It supports running HTTP/HTTPS/TCP/ICMP service probes based on the target list configured on the server, and uploads data at a configurable interval.
+
+- `lanx-server` aggregates and stores the data reported by Agents, providing server monitoring, simple service alerting (custom UpTime), and related features.
+
+The server only delivers the service probe target list for the reporting Agent in report acknowledgements; it never issues commands to Agent hosts or initiates connections to Agents.
+
+## Installation
+
+Release binaries are named `lanx-agent-<target>[.exe]` and `lanx-server-<target>[.exe]`.
+
+### Linux / macOS
+
+Bare run (interactive menu on TTY, usage guide when non-interactive):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.sh | sudo sh
+# or run locally (auto-detects binaries beside the script)
+sudo sh ./install.sh
+```
+
+Server:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.sh | sudo sh -s -- server
+```
+
+Agent (use the ID and token from the admin panel):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.sh | sudo sh -s -- agent --server https://example.com:9529 --agent-id example-agent-01 --token '<example-token>'
+```
+
+- Install overwrites existing binaries and configs by default; pass `--keep-config` to preserve an existing config
+- Pass `--allow-insecure` when an agent connects to a non-loopback `http://` / `ws://` / `tcp://` endpoint
+- Language follows `--lang zh|en`, `LANX_LANG`, or system locale; commands copied from the WebUI pass `--lang zh` for Chinese pages and `--lang en` otherwise
+- Auto-detects `systemd`, `OpenRC`, `runit`, and `SysVinit`, and persists to `/usr/local/bin/lanx`:
+
+```sh
+lanx status | start | stop | restart
+lanx logs server   # or agent
+lanx update        # keeps config and database, restarts services
+lanx uninstall     # add --purge to remove config, data, logs and lanx
+```
+
+### Windows (PowerShell)
+
+Server:
+
+```powershell
+$env:LANX_ROLE = 'server'; irm https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.ps1 -UseBasicParsing | iex
+```
+
+Agent:
+
+```powershell
+$env:LANX_ROLE = 'agent'; $env:LANX_SERVER = 'https://example.com:9528'; $env:LANX_AGENT_ID = 'example-agent-01'; $env:LANX_TOKEN = '<example-token>'; irm https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.ps1 -UseBasicParsing | iex
+```
+
+### Default paths
+
+| Platform | Binary | Agent config | Server config |
+| --- | --- | --- | --- |
+| Linux | `/usr/local/bin` | `/etc/lanx/agent.toml` | `/etc/lanx/server.toml` (DB: `/var/lib/lanx/lanx.db`) |
+| macOS | `/usr/local/bin` | `/etc/lanx/agent.toml` | `/usr/local/bin/server.toml` |
+| Windows | `%LOCALAPPDATA%\Lanx` | `%ProgramData%\Lanx\agent.toml` | `%LOCALAPPDATA%\Lanx\server.toml` |
+
+Use `--dir`/`-Dir` or `LANX_INSTALL_DIR` to change the install directory, and `--config`/`-Config` or `LANX_CONFIG` to change the config path.
+
+First server install runs `lanx-server --init-config` and prints a random admin username and password once — log in and change the password right away.
+
+See [scripts/install.sh](scripts/install.sh) and [scripts/install.ps1](scripts/install.ps1) for all options.
+
+## Configuration and Running
+
+Lanx reads configuration from `agent.toml` or `server.toml` in the program directory, or from the path specified by the `LANX_CONFIG` environment variable.
+
+Agent accepts no command-line arguments; Server arguments can be viewed with `--help`.
+
+- For `lanx-agent`, a non-empty `LANX_CONFIG` takes precedence; otherwise it uses `agent.toml` beside the executable, and if neither is found it tries the default path (`/etc/lanx/agent.toml` on Unix, `%ProgramData%\Lanx\agent.toml` on Windows). If no configuration file is found in any of these locations, it exits with an error.
+
+- For `lanx-server`, a non-empty `LANX_CONFIG` takes precedence; otherwise it uses `server.toml` beside the executable, and if neither is found it tries the default path (`/etc/lanx/server.toml` on Unix, `%ProgramData%\Lanx\server.toml` on Windows). If no configuration file is found in any of these locations, it exits with an error.
+
+Run `lanx-server --init-config [PATH]` to generate a minimal configuration file at the specified path. When no path is given, it prefers `LANX_CONFIG` and falls back to the platform default path (see above).
+
+The configuration generated by `lanx-server --init-config [PATH]` binds WebUI on `127.0.0.1:9528` and Agent on `127.0.0.1:9529` by default, points SQLite to `lanx.db` beside the configuration file, and includes a random admin username and password.
+
+After running the init command, the configuration path, admin username, and password are printed once to the console.
+
+If admin credentials are not configured on the server, admin login returns 503.
+
+Authenticated API endpoints are unavailable until `admin_username` and `admin_password_hash` are configured; public APIs remain available if `public_homepage = true` is enabled.
+
+See [configs/agent.example.toml](configs/agent.example.toml) and [configs/server.example.toml](configs/server.example.toml) for all supported configuration options.
+
+Note: `[[agents]]` entries should be generated by the server.
+
+## Building from Source
+
+Requirements: Rust stable (edition 2024), Node.js ≥ 22, and pnpm ≥ 11 for building the frontend and release artifacts.
+
+```sh
+# Build the frontend and release binaries for the current host target
+npm run build
+```
+
+Then check the build artifacts under `dist/<target>/`.
+
+To build artifacts for other platforms, run `npm run build:all` to build all targets supported by the current host; artifacts are written to the same directory layout.
+
+See [Cross-Building](docs/cross-build_en-US.md) for details.
+
+When building `lanx-server` manually, `web/dist` must be built beforehand; using the build script generates it automatically.
+
+## Documentation
+
+- [Documentation Hub](docs/README_en-US.md)
+- [Agent Protocol & Service Monitoring](docs/protocol-agent_en-US.md)
+- [Cross-Building](docs/cross-build_en-US.md)
+- [HTTP API & Custom Frontend](docs/http-api_en-US.md)
+- [Web UI & Admin Console](docs/ui_en-US.md)
+- [Web Frontend README](web/README.md)
+
+## Feedback
+
+Feel free to report issues on [Issues](https://github.com/MarchSnow-1/Lanx/issues).
+
+When reporting an issue, please include your operating system, program version, reproduction steps, and relevant logs or error output.
+
+Before posting, please remove tokens, admin credentials, private keys, and other sensitive information, and do not post directly exploitable vulnerability details or unredacted configuration files in public issues.
+
+## Acknowledgements
+
+ - hamster1963: Lanx's built-in default Web dashboard is derived from [NezhaDash](https://github.com/hamster1963/nezha-dash) and [NezhaDash-v2](https://github.com/hamster1963/nezha-dash-v2) under the Apache-2.0 license.<br>See [web/LICENSE](web/LICENSE) and [web/NOTICE.md](web/NOTICE.md) for other details.
+
+## License
+
+The Lanx project itself is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.
