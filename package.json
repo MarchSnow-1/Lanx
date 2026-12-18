@@ -1,6 +1,6 @@
 {
   "name": "lanx",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "scripts": {
     "build:web": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run build:ci",
     "build": "node scripts/build.mjs --current",
