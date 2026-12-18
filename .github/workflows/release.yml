@@ -200,6 +200,8 @@ jobs:
 
       - name: Build and stage raw binaries
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
@@ -211,8 +213,8 @@ jobs:
               cross build --release --locked -p lanx-agent -p lanx-server --target "${{ matrix.target }}"
               ;;
           esac
-          cp "target/${{ matrix.target }}/release/lanx-agent${{ matrix.ext }}" "release-assets/lanx-agent-${{ matrix.target }}${{ matrix.ext }}"
-          cp "target/${{ matrix.target }}/release/lanx-server${{ matrix.ext }}" "release-assets/lanx-server-${{ matrix.target }}${{ matrix.ext }}"
+          cp "target/${{ matrix.target }}/release/lanx-agent${{ matrix.ext }}" "release-assets/lanx-agent-${RELEASE_VERSION}-${{ matrix.target }}${{ matrix.ext }}"
+          cp "target/${{ matrix.target }}/release/lanx-server${{ matrix.ext }}" "release-assets/lanx-server-${RELEASE_VERSION}-${{ matrix.target }}${{ matrix.ext }}"
 
       - name: Upload staged assets
         uses: actions/upload-artifact@v7
@@ -272,6 +274,8 @@ jobs:
 
       - name: Build and stage Windows binaries
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
@@ -283,8 +287,8 @@ jobs:
             throw "cargo build failed with exit code $LASTEXITCODE"
           }
           foreach ($target in @("x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "aarch64-pc-windows-msvc")) {
-            Copy-Item "target/$target/release/lanx-agent.exe" "release-assets/lanx-agent-$target.exe" -Force
-            Copy-Item "target/$target/release/lanx-server.exe" "release-assets/lanx-server-$target.exe" -Force
+            Copy-Item "target/$target/release/lanx-agent.exe" "release-assets/lanx-agent-$env:RELEASE_VERSION-$target.exe" -Force
+            Copy-Item "target/$target/release/lanx-server.exe" "release-assets/lanx-server-$env:RELEASE_VERSION-$target.exe" -Force
           }
 
       - name: Upload staged Windows assets
@@ -323,6 +327,8 @@ jobs:
 
       - name: Build and stage macOS binaries
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
@@ -330,8 +336,8 @@ jobs:
             --target aarch64-apple-darwin \
             --target x86_64-apple-darwin
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cp "target/${target}/release/lanx-agent" "release-assets/lanx-agent-${target}"
-            cp "target/${target}/release/lanx-server" "release-assets/lanx-server-${target}"
+            cp "target/${target}/release/lanx-agent" "release-assets/lanx-agent-${RELEASE_VERSION}-${target}"
+            cp "target/${target}/release/lanx-server" "release-assets/lanx-server-${RELEASE_VERSION}-${target}"
           done
 
       - name: Upload staged macOS assets
