@@ -1,0 +1,16 @@
+[package]
+name = "lanx-collect"
+description = "Cross-platform system metrics collection for Lanx Agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+lanx-proto = { workspace = true }
+sysinfo = { workspace = true }
+
+# 连接数采集在 Windows 使用 netstat2 的安全 API，在 Linux 解析 /proc/net；macOS 的连接表需要原生 libproc/bindgen，因此返回 None，也不做主动探测
+# Connection counts use the safe netstat2 API on Windows and /proc/net parsing on Linux; macOS needs native libproc/bindgen, so it returns None and active probing is not performed
+[target.'cfg(windows)'.dependencies]
+netstat2 = { workspace = true }
