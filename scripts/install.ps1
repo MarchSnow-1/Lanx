@@ -1,5 +1,5 @@
 # Lanx Windows 一键安装脚本，从 GitHub Release 下载 lanx-server.exe 或 lanx-agent.exe 并安装到本机；两个二进制正常启动都不自动生成配置
-# 资产命名与 scripts/build.mjs 一致，为 lanx-server-<target>.exe 与 lanx-agent-<target>.exe，Windows 目标为 x86_64-pc-windows-msvc
+# 资产命名与 scripts/build.mjs 一致，为 lanx-server-<version>-<target>.exe 与 lanx-agent-<version>-<target>.exe，Windows 目标为 x86_64-pc-windows-msvc
 # 控制台一键引用（角色用环境变量选择，其余值可在终端询问）：
 #   $env:LANX_ROLE = 'server'; irm https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.ps1 -UseBasicParsing | iex
 #   $env:LANX_ROLE = 'agent'; $env:LANX_SERVER = 'https://example.com:9528'; $env:LANX_AGENT_ID = 'example-agent-01'; $env:LANX_TOKEN = '<example-token>'; irm https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.ps1 -UseBasicParsing | iex
@@ -16,7 +16,7 @@
 # 卸载：删除安装目录下的 lanx-server.exe 或 lanx-agent.exe；agent 另删配置文件，server 另删配置的 server.toml（默认安装目录旁，或 -Config 指定路径）与数据库
 #
 # One-line Windows installer for Lanx that downloads lanx-server.exe or lanx-agent.exe from GitHub Releases and installs it on this machine; neither binary generates configuration on normal startup
-# Asset names match scripts/build.mjs as lanx-server-<target>.exe and lanx-agent-<target>.exe, with x86_64-pc-windows-msvc as the Windows target
+# Asset names match scripts/build.mjs as lanx-server-<version>-<target>.exe and lanx-agent-<version>-<target>.exe, with x86_64-pc-windows-msvc as the Windows target
 # One-line usage (the role comes from the environment and missing values are prompted on the terminal):
 #   $env:LANX_ROLE = 'server'; irm https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.ps1 -UseBasicParsing | iex
 #   $env:LANX_ROLE = 'agent'; $env:LANX_SERVER = 'https://example.com:9528'; $env:LANX_AGENT_ID = 'example-agent-01'; $env:LANX_TOKEN = '<example-token>'; irm https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.ps1 -UseBasicParsing | iex
@@ -188,8 +188,9 @@ try {
         }
     }
     $binName = 'lanx-' + $Role + '.exe'
-    $asset = 'lanx-' + $Role + '-' + $target + '.exe'
-    $assetUrl = $downloadBase + '/' + $asset
+    $requestedVersion = if ([string]::IsNullOrWhiteSpace($Version)) { '' } else { $Version.Trim() }
+    $legacyAsset = 'lanx-' + $Role + '-' + $target + '.exe'
+    $asset = if ($requestedVersion) { 'lanx-' + $Role + '-' + $requestedVersion + '-' + $target + '.exe' } else { $legacyAsset }
 
     if ([string]::IsNullOrWhiteSpace($Dir)) {
         if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
@@ -326,27 +327,22 @@ try {
         } catch {
         }
     }
-    Write-Info ("downloading " + $assetUrl)
-    try {
-        Invoke-WebRequest -Uri $assetUrl -OutFile $script:TempFile -UseBasicParsing -ErrorAction Stop
-    } catch {
-        Fail ("download failed: " + $assetUrl + "; check the network or download " + $asset + " manually from https://github.com/MarchSnow-1/Lanx/releases into " + (Join-Path $Dir $binName))
-    }
-    if (-not (Test-Path -LiteralPath $script:TempFile) -or ((Get-Item -LiteralPath $script:TempFile).Length -eq 0)) {
-        Fail ("downloaded file is empty: " + $assetUrl)
-    }
-
+    # 先下载 SHA256SUMS 以解析带版本号的资产名，并按精确版本、任意版本、旧版无版本的优先级匹配
+    # Download SHA256SUMS first to resolve the versioned asset name in priority order: exact versioned, any versioned, then legacy unversioned
     $checksumsUrl = $downloadBase + '/SHA256SUMS'
     $script:TempChecksums = Join-Path ([System.IO.Path]::GetTempPath()) ('lanx-sha256sums-' + [Guid]::NewGuid().ToString('N') + '.txt')
-    Write-Info ("downloading SHA256SUMS and verifying " + $asset)
+    Write-Info ("downloading SHA256SUMS from " + $checksumsUrl)
     try {
         Invoke-WebRequest -Uri $checksumsUrl -OutFile $script:TempChecksums -UseBasicParsing -ErrorAction Stop
     } catch {
-        Fail ("checksum list download failed: " + $checksumsUrl + "; installation was refused and temporary files were cleaned up; download " + $asset + " and SHA256SUMS from https://github.com/MarchSnow-1/Lanx/releases, verify the SHA256 and install it to " + (Join-Path $Dir $binName))
+        Fail ("checksum list download failed: " + $checksumsUrl + "; installation was refused and temporary files were cleaned up; download the binary and SHA256SUMS from https://github.com/MarchSnow-1/Lanx/releases, verify the SHA256 and install it to " + (Join-Path $Dir $binName))
     }
     if (-not (Test-Path -LiteralPath $script:TempChecksums) -or ((Get-Item -LiteralPath $script:TempChecksums).Length -eq 0)) {
         Fail ("checksum list is empty: " + $checksumsUrl + "; installation was refused and temporary files were cleaned up")
     }
+    $exactAsset = if ($requestedVersion) { 'lanx-' + $Role + '-' + $requestedVersion + '-' + $target + '.exe' } else { '' }
+    $versionedPattern = '^lanx-' + [regex]::Escape($Role) + '-[^/\s]+-' + [regex]::Escape($target) + '\.exe$'
+    $bestPriority = 99
     $expectedHash = $null
     foreach ($line in [System.IO.File]::ReadAllLines($script:TempChecksums)) {
         if ([string]::IsNullOrWhiteSpace($line)) {
@@ -360,16 +356,41 @@ try {
         if ($entryName.StartsWith('*')) {
             $entryName = $entryName.Substring(1)
         }
-        if ($entryName -ceq $asset) {
+        if ($entryName.StartsWith('./')) {
+            $entryName = $entryName.Substring(2)
+        }
+        $priority = 99
+        if ($exactAsset -and $entryName -ceq $exactAsset) {
+            $priority = 1
+        } elseif ($entryName -cmatch $versionedPattern) {
+            $priority = 2
+        } elseif ($entryName -ceq $legacyAsset) {
+            $priority = 3
+        }
+        if ($priority -lt $bestPriority) {
+            $bestPriority = $priority
+            $asset = $entryName
             $expectedHash = $parts[0].Trim().ToLowerInvariant()
-            break
+            if ($priority -eq 1) {
+                break
+            }
         }
     }
     if ([string]::IsNullOrEmpty($expectedHash)) {
-        Fail ("SHA256SUMS has no entry for " + $asset + "; installation was refused and temporary files were cleaned up; download and verify " + $asset + " manually from https://github.com/MarchSnow-1/Lanx/releases")
+        Fail ("SHA256SUMS has no entry for " + $Role + " (" + $target + "); installation was refused and temporary files were cleaned up; download and verify the binary manually from https://github.com/MarchSnow-1/Lanx/releases")
     }
     if ($expectedHash -notmatch '^[0-9a-f]{64}$') {
         Fail ("the SHA256SUMS entry for " + $asset + " is malformed; installation was refused and temporary files were cleaned up")
+    }
+    $assetUrl = $downloadBase + '/' + $asset
+    Write-Info ("downloading " + $assetUrl)
+    try {
+        Invoke-WebRequest -Uri $assetUrl -OutFile $script:TempFile -UseBasicParsing -ErrorAction Stop
+    } catch {
+        Fail ("download failed: " + $assetUrl + "; check the network or download " + $asset + " manually from https://github.com/MarchSnow-1/Lanx/releases into " + (Join-Path $Dir $binName))
+    }
+    if (-not (Test-Path -LiteralPath $script:TempFile) -or ((Get-Item -LiteralPath $script:TempFile).Length -eq 0)) {
+        Fail ("downloaded file is empty: " + $assetUrl)
     }
     try {
         $actualHash = Get-Sha256Hex $script:TempFile

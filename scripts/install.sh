@@ -631,7 +631,7 @@ find_local_binary() {
     IFS=':'
     for _dir in $_search_dirs; do
         [ -n "$_dir" ] || continue
-        for _cand in "${_dir}/${_bin_name}" "${_dir}/${_bin_name}-${TARGET}" "${MUSL_TARGET:+${_dir}/${_bin_name}-${MUSL_TARGET}}"; do
+        for _cand in "${_dir}/${_bin_name}" "${_dir}/${_bin_name}-${TARGET}" "${_dir}/${_bin_name}-"*"-${TARGET}"; do
             [ -n "$_cand" ] || continue
             if [ -f "$_cand" ] && [ -s "$_cand" ]; then
                 IFS="$_old_ifs"
@@ -639,6 +639,16 @@ find_local_binary() {
                 return 0
             fi
         done
+        if [ -n "${MUSL_TARGET:-}" ]; then
+            for _cand in "${_dir}/${_bin_name}-${MUSL_TARGET}" "${_dir}/${_bin_name}-"*"-${MUSL_TARGET}"; do
+                [ -n "$_cand" ] || continue
+                if [ -f "$_cand" ] && [ -s "$_cand" ]; then
+                    IFS="$_old_ifs"
+                    printf '%s' "$_cand"
+                    return 0
+                fi
+            done
+        fi
     done
     IFS="$_old_ifs"
     return 1
@@ -812,6 +822,56 @@ download_base_url() {
     printf '%s' "$_base"
 }
 
+lookup_checksum_entry() {
+    _sums_file="$1"
+    _bin="$2"
+    _ver="$3"
+    _tgt="$4"
+    # 按精确带版本 > 任意带版本 > 旧版无版本的优先级从 SHA256SUMS 解析资产名与期望哈希
+    # Resolve asset name and expected hash from SHA256SUMS in priority order: exact versioned, any versioned, then legacy unversioned
+    awk -v bin="$_bin" -v ver="$_ver" -v tgt="$_tgt" '
+        BEGIN {
+            best_prio = 99
+            best_name = ""
+            best_hash = ""
+            prefix = bin "-"
+            suffix = "-" tgt
+            legacy = bin "-" tgt
+            exact = (ver != "") ? (bin "-" ver "-" tgt) : ""
+        }
+        { sub(/\r$/, "") }
+        NF >= 2 {
+            n = $2
+            sub(/^\*/, "", n)
+            sub(/^\.\//, "", n)
+            prio = 99
+            if (exact != "" && n == exact) {
+                prio = 1
+            } else if (length(n) > length(prefix) + length(suffix) &&
+                index(n, prefix) == 1 &&
+                substr(n, length(n) - length(suffix) + 1) == suffix) {
+                mid = substr(n, length(prefix) + 1, length(n) - length(prefix) - length(suffix))
+                if (mid !~ /[\/[:space:]]/) {
+                    prio = 2
+                }
+            } else if (n == legacy) {
+                prio = 3
+            }
+            if (prio < best_prio) {
+                best_prio = prio
+                best_name = n
+                best_hash = tolower($1)
+                if (prio == 1) exit
+            }
+        }
+        END {
+            if (best_name != "") {
+                printf "%s %s\n", best_name, best_hash
+            }
+        }
+    ' "$_sums_file"
+}
+
 resolve_binary() {
     _role="$1"
     _bin_name="lanx-${_role}"
@@ -842,32 +902,56 @@ resolve_binary() {
     else
         _base=$(download_base_url)
     fi
-    _asset="${_bin_name}-${TARGET}"
-    _asset_url="${_base}/${_asset}"
+    _tag_ver="${RELEASE_TAG:-$VERSION}"
     _sums_url="${_base}/SHA256SUMS"
-    _dst="${TMP_DIR}/${_asset}"
     _sums="${TMP_DIR}/SHA256SUMS"
     if [ "$DRY_RUN" = "1" ]; then
+        _preview_ver="${VERSION:-<version>}"
+        _asset="${_bin_name}-${_preview_ver}-${TARGET}"
+        _asset_url="${_base}/${_asset}"
+        _dst="${TMP_DIR}/${_asset}"
         printf '[dry-run] download %s and verify SHA256 (SHA256SUMS or GitHub API digest)\n' "$_asset_url"
         RESOLVED_BIN="$_dst"
         return 0
     fi
+    _asset=""
+    _expected=""
+    say "获取 SHA256SUMS" "fetching SHA256SUMS"
+    if download "$_sums_url" "$_sums" 2>/dev/null && [ -s "$_sums" ]; then
+        _entry=$(lookup_checksum_entry "$_sums" "$_bin_name" "$_tag_ver" "$TARGET")
+        if [ -n "$_entry" ]; then
+            _asset=${_entry%% *}
+            _expected=${_entry#* }
+        fi
+    fi
+    if [ -z "$_asset" ]; then
+        if [ -n "$_tag_ver" ]; then
+            _asset="${_bin_name}-${_tag_ver}-${TARGET}"
+        else
+            _asset="${_bin_name}-${TARGET}"
+        fi
+    fi
+    case "$_asset" in
+        */*|*" "*|"") die "解析到的资产名无效：${_asset}" "resolved asset name is invalid: ${_asset}" ;;
+    esac
+    _asset_url="${_base}/${_asset}"
+    _dst="${TMP_DIR}/${_asset}"
     say "下载 ${_asset_url}" "downloading ${_asset_url}"
-    download "$_asset_url" "$_dst" || die "下载失败：${_asset_url}" "download failed: ${_asset_url}"
+    if ! download "$_asset_url" "$_dst"; then
+        # 当 SHA256SUMS 不可用时，若带版本号资产下载失败则回退尝试旧版无版本号资产名
+        # When SHA256SUMS is unavailable and a versioned asset download fails, fall back to the legacy unversioned name
+        if [ -z "$_expected" ] && [ -n "$_tag_ver" ] && [ "$_asset" != "${_bin_name}-${TARGET}" ]; then
+            _asset="${_bin_name}-${TARGET}"
+            _asset_url="${_base}/${_asset}"
+            _dst="${TMP_DIR}/${_asset}"
+            say "回退下载 ${_asset_url}" "falling back to ${_asset_url}"
+            download "$_asset_url" "$_dst" || die "下载失败：${_asset_url}" "download failed: ${_asset_url}"
+        else
+            die "下载失败：${_asset_url}" "download failed: ${_asset_url}"
+        fi
+    fi
     [ -s "$_dst" ] || die "下载文件为空：${_asset_url}" "downloaded file is empty: ${_asset_url}"
 
-    _expected=""
-    say "获取并校验 SHA256" "fetching and verifying SHA256"
-    if download "$_sums_url" "$_sums" 2>/dev/null && [ -s "$_sums" ]; then
-        _expected=$(awk -v target="$_asset" '
-            { sub(/\r$/, "") }
-            NF >= 2 {
-                n = $2
-                sub(/^\*/, "", n)
-                if (n == target) { print tolower($1); exit }
-            }
-        ' "$_sums")
-    fi
     # 若 SHA256SUMS 不可用或缺少条目，在 GitHub Release 模式下回退解析 Release API 的 asset digest
     # Fall back to the GitHub Release API asset digest when SHA256SUMS is unavailable or missing the entry
     if [ -z "$_expected" ] && [ -z "$BASE_URL" ]; then
