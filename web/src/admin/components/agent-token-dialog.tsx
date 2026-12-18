@@ -67,6 +67,7 @@ export function AgentTokenDialog({
 	const [copied, setCopied] = useState<string | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [os, setOs] = useState<AgentInstallOs>("linux");
+	const [autoUpdate, setAutoUpdate] = useState(true);
 	const [channels, setChannels] = useState<ReportChannelItem[]>([]);
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
@@ -87,6 +88,7 @@ export function AgentTokenDialog({
 		setCopied(null);
 		setFailed(false);
 		setOs("linux");
+		setAutoUpdate(true);
 		const httpUrl = settings.report_http_url.trim() || origin;
 		const wsUrl = settings.report_ws_url.trim() || deriveWsOrigin(origin);
 		const tcpUrl = settings.report_tcp_url.trim();
@@ -172,6 +174,7 @@ export function AgentTokenDialog({
 				agentId: issued.credential.agent_id,
 				token: issued.credential.token,
 				lang: i18n.resolvedLanguage ?? i18n.language,
+				autoUpdate,
 			});
 		}
 	}
@@ -329,6 +332,20 @@ export function AgentTokenDialog({
 											)}
 											{t("Admin.CopyScript")}
 										</Button>
+									</div>
+									<div className="flex items-center gap-2">
+										<Checkbox
+											id="admin-install-auto-update"
+											data-testid="admin-install-auto-update"
+											checked={autoUpdate}
+											onCheckedChange={(value) => setAutoUpdate(value === true)}
+										/>
+										<Label
+											htmlFor="admin-install-auto-update"
+											className="text-xs font-normal text-muted-foreground"
+										>
+											{t("Admin.AutoUpdate")}
+										</Label>
 									</div>
 									<Tabs
 										value={os}

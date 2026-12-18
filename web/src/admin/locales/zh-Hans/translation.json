@@ -898,6 +898,7 @@
 		"GetInstallLink": "获取安装链接",
 		"AgentInstallTitle": "Agent 安装",
 		"InstallScript": "一键安装脚本",
+		"AutoUpdate": "启用自动更新（Linux 每日定时更新）",
 		"CopyScript": "复制脚本",
 		"ReportChannels": "上报渠道地址",
 		"ReportHttpUrl": "HTTP/HTTPS 上报地址",

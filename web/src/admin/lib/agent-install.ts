@@ -12,6 +12,7 @@ export interface AgentInstallValues {
 	agentId: string;
 	token: string;
 	lang?: string;
+	autoUpdate?: boolean;
 }
 
 // 根据网页语言选择安装脚本输出语言：简繁中统一使用简中（zh），其余使用英文（en）
@@ -35,7 +36,14 @@ function powershellQuote(value: string): string {
 
 export function buildAgentInstallCommand(
 	os: AgentInstallOs,
-	{ origin, servers, agentId, token, lang }: AgentInstallValues,
+	{
+		origin,
+		servers,
+		agentId,
+		token,
+		lang,
+		autoUpdate = true,
+	}: AgentInstallValues,
 ): string {
 	const scriptBase = INSTALL_SCRIPT_BASE;
 	const targets =
@@ -56,5 +64,6 @@ export function buildAgentInstallCommand(
 	}
 	const scriptLang = resolveInstallScriptLang(lang);
 	const serverFlag = isMulti ? "--servers" : "--server";
-	return `curl -fsSL ${scriptBase}/install.sh | sudo sh -s -- agent --lang ${scriptLang} ${serverFlag} ${shellQuote(serverValue)} --agent-id ${shellQuote(agentId)} --token ${shellQuote(token)}`;
+	const updateFlag = autoUpdate ? "--auto-update" : "--no-auto-update";
+	return `curl -fsSL ${scriptBase}/install.sh | sudo sh -s -- agent --lang ${scriptLang} ${updateFlag} ${serverFlag} ${shellQuote(serverValue)} --agent-id ${shellQuote(agentId)} --token ${shellQuote(token)}`;
 }

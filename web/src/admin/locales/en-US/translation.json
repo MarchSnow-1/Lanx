@@ -898,6 +898,7 @@
 		"GetInstallLink": "Get installation link",
 		"AgentInstallTitle": "Agent installation",
 		"InstallScript": "One-line install script",
+		"AutoUpdate": "Enable auto-update (daily timer/cron on Linux)",
 		"CopyScript": "Copy script",
 		"ReportChannels": "Report channels",
 		"ReportHttpUrl": "HTTP/HTTPS report URL",

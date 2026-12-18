@@ -381,8 +381,15 @@ describe("admin agent credentials", () => {
 		const linuxCommand =
 			screen.getByTestId("admin-install-command-linux").textContent ?? "";
 		expect(linuxCommand).toBe(
-			`curl -fsSL https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.sh | sudo sh -s -- agent --lang en --server 'https://localhost' --agent-id 'example-agent-created-01' --token '${createdToken}'`,
+			`curl -fsSL https://raw.githubusercontent.com/MarchSnow-1/Lanx/main/scripts/install.sh | sudo sh -s -- agent --lang en --auto-update --server 'https://localhost' --agent-id 'example-agent-created-01' --token '${createdToken}'`,
 		);
+		const autoUpdateCheckbox = screen.getByTestId("admin-install-auto-update");
+		expect(autoUpdateCheckbox).toBeChecked();
+		await user.click(autoUpdateCheckbox);
+		expect(
+			screen.getByTestId("admin-install-command-linux").textContent ?? "",
+		).toContain("--no-auto-update");
+		await user.click(autoUpdateCheckbox);
 		expect(resolveInstallScriptLang("zh-Hans")).toBe("zh");
 		expect(resolveInstallScriptLang("zh-Hant")).toBe("zh");
 		expect(resolveInstallScriptLang("en-US")).toBe("en");
@@ -393,8 +400,9 @@ describe("admin agent credentials", () => {
 				agentId: "example-agent-zh",
 				token: createdToken,
 				lang: "zh-Hant",
+				autoUpdate: true,
 			}),
-		).toContain("--lang zh ");
+		).toContain("--lang zh --auto-update ");
 		await user.click(screen.getByTestId("admin-install-tab-windows"));
 		const windowsCommand =
 			screen.getByTestId("admin-install-command-windows").textContent ?? "";
@@ -412,7 +420,7 @@ describe("admin agent credentials", () => {
 		await user.click(screen.getByTestId("admin-install-tab-macos"));
 		expect(
 			screen.getByTestId("admin-install-command-macos").textContent,
-		).toContain("install.sh | sudo sh -s -- agent --lang en");
+		).toContain("install.sh | sudo sh -s -- agent --lang en --auto-update");
 		const snippet = screen.getByTestId("admin-agent-toml").textContent ?? "";
 		expect(snippet).toContain('server = "https://localhost"');
 		expect(snippet).toContain('agent_id = "example-agent-created-01"');

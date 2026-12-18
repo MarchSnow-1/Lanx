@@ -64,6 +64,7 @@ KEEP_CONFIG=0
 SKIP_CHECKSUM=0
 INSTALL_SERVICE=1
 START_SERVICE=1
+AUTO_UPDATE="${LANX_AUTO_UPDATE:-0}"
 PURGE=0
 DRY_RUN=0
 TMP_DIR=""
@@ -191,6 +192,8 @@ Lanx 安装与管理脚本
   --user USER            运行用户（Linux 默认 lanx）
   --no-service           不注册系统服务
   --no-start             注册后不立即启动
+  --auto-update          启用每日自动更新（systemd timer / cron）
+  --no-auto-update       关闭并移除自动更新任务
   --dry-run              仅预览操作
   -h, --help             显示帮助
 EOF
@@ -226,6 +229,8 @@ Options:
   --user USER            Service user (default lanx on Linux)
   --no-service           Skip service registration
   --no-start             Do not start after registering
+  --auto-update          Enable daily auto-update (systemd timer / cron)
+  --no-auto-update       Disable and remove auto-update job
   --dry-run              Preview actions only
   -h, --help             Show this help
 EOF
@@ -1209,8 +1214,104 @@ EOF
     esac
 }
 
+register_auto_update() {
+    _role="$1"
+    _svc="lanx-${_role}"
+    _cli_path="${INSTALL_DIR}/lanx"
+    _update_log="${LOG_DIR}/${_svc}-update.log"
+    _esc_cli=$(sh_dquote_escape "$_cli_path")
+    _esc_ulog=$(sh_dquote_escape "$_update_log")
+
+    if [ "$INIT_SYSTEM" = "systemd" ]; then
+        _u_svc="/etc/systemd/system/${_svc}-update.service"
+        _u_timer="/etc/systemd/system/${_svc}-update.timer"
+        say "启用每日自动更新定时器：${_svc}-update.timer" "enabling daily auto-update timer: ${_svc}-update.timer"
+        if [ "$DRY_RUN" = "1" ]; then
+            printf '[dry-run] write %s and %s, enable --now %s-update.timer\n' "$_u_svc" "$_u_timer" "$_svc"
+            return 0
+        fi
+        TMP_FILE=$(mktemp "${_u_svc}.XXXXXX")
+        cat > "$TMP_FILE" <<EOF
+[Unit]
+Description=Update ${_svc}
+Wants=${_svc}.service
+
+[Service]
+Type=oneshot
+ExecStart="${_esc_cli}" update ${_role} --lang ${SCRIPT_LANG}
+EOF
+        chmod 0644 "$TMP_FILE"
+        mv -f "$TMP_FILE" "$_u_svc"
+        TMP_FILE=""
+        TMP_FILE=$(mktemp "${_u_timer}.XXXXXX")
+        cat > "$TMP_FILE" <<EOF
+[Unit]
+Description=Run ${_svc} update daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=4h
+
+[Install]
+WantedBy=timers.target
+EOF
+        chmod 0644 "$TMP_FILE"
+        mv -f "$TMP_FILE" "$_u_timer"
+        TMP_FILE=""
+        systemctl daemon-reload
+        systemctl enable --now "${_svc}-update.timer" >/dev/null 2>&1 || systemctl enable --now "${_svc}-update.timer"
+        return 0
+    fi
+
+    _cron_dir=""
+    if [ -d /etc/periodic/daily ]; then
+        _cron_dir="/etc/periodic/daily"
+    elif [ -d /etc/cron.daily ]; then
+        _cron_dir="/etc/cron.daily"
+    fi
+    if [ -n "$_cron_dir" ]; then
+        _cron_file="${_cron_dir}/${_svc}-update"
+        say "启用每日自动更新任务：${_cron_file}" "enabling daily auto-update job: ${_cron_file}"
+        if [ "$DRY_RUN" = "1" ]; then
+            printf '[dry-run] write %s (mode 0755)\n' "$_cron_file"
+            return 0
+        fi
+        TMP_FILE=$(mktemp "${_cron_dir}/.${_svc}-update.XXXXXX")
+        cat > "$TMP_FILE" <<EOF
+#!/bin/sh
+if [ -x "${_esc_cli}" ]; then
+    "${_esc_cli}" update ${_role} --lang ${SCRIPT_LANG} >> "${_esc_ulog}" 2>&1
+fi
+EOF
+        chmod 0755 "$TMP_FILE"
+        mv -f "$TMP_FILE" "$_cron_file"
+        TMP_FILE=""
+        return 0
+    fi
+
+    warn "未检测到 systemd 或 daily cron 目录，跳过自动更新配置（可手动定时运行 ${INSTALL_DIR}/lanx update ${_role}）" "neither systemd nor a daily cron directory was found; skipped auto-update (schedule ${INSTALL_DIR}/lanx update ${_role} manually)"
+}
+
+remove_auto_update() {
+    _svc="$1"
+    if [ "$INIT_SYSTEM" = "systemd" ]; then
+        if [ -f "/etc/systemd/system/${_svc}-update.timer" ] || [ -f "/etc/systemd/system/${_svc}-update.service" ]; then
+            run_cmd systemctl disable --now "${_svc}-update.timer" 2>/dev/null || true
+            run_cmd rm -f "/etc/systemd/system/${_svc}-update.timer" "/etc/systemd/system/${_svc}-update.service"
+            run_cmd systemctl daemon-reload 2>/dev/null || true
+        fi
+    fi
+    for _cdir in /etc/periodic/daily /etc/cron.daily; do
+        if [ -e "${_cdir}/${_svc}-update" ]; then
+            run_cmd rm -f "${_cdir}/${_svc}-update"
+        fi
+    done
+}
+
 remove_service_unit() {
     _svc="$1"
+    remove_auto_update "$_svc"
     case "$INIT_SYSTEM" in
         systemd)
             if [ -f "/etc/systemd/system/${_svc}.service" ]; then
@@ -1437,6 +1538,11 @@ do_install() {
     fi
 
     persist_lanx_cli
+    if [ "$AUTO_UPDATE" = "1" ]; then
+        register_auto_update "$_role"
+    else
+        remove_auto_update "$_svc"
+    fi
     say "完成！后续可直接使用 lanx 管理（lanx status | restart | logs | update | uninstall）" "done! manage with lanx (lanx status | restart | logs | update | uninstall)"
     if [ "$_role" = "server" ]; then
         say "默认监听：WebUI 127.0.0.1:9528，Agent 127.0.0.1:9529；配置：${_cfg_path}；数据目录：${DATA_DIR}" "default listeners: WebUI 127.0.0.1:9528, Agent 127.0.0.1:9529; config: ${_cfg_path}; data dir: ${DATA_DIR}"
@@ -1664,6 +1770,8 @@ while [ $# -gt 0 ]; do
         --skip-checksum) SKIP_CHECKSUM=1; shift ;;
         --no-service) INSTALL_SERVICE=0; shift ;;
         --no-start) START_SERVICE=0; shift ;;
+        --auto-update) AUTO_UPDATE=1; shift ;;
+        --no-auto-update) AUTO_UPDATE=0; shift ;;
         --purge) PURGE=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) usage; exit 0 ;;
