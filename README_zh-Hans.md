@@ -1,6 +1,10 @@
 <div align="center">
   <h1 align="center">
-    <img src="web/public/lanx.svg" alt="Lanx" width="220" />
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="web/public/lanx-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="web/public/lanx-light.svg" />
+      <img src="web/public/lanx-light.svg" alt="Lanx" width="220" />
+    </picture>
   </h1>
 
   <p>
