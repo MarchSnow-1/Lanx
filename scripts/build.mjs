@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Lanx 构建入口：先构建前端，再按目标矩阵构建 release 二进制，并复制到 dist/<target>/lanx-agent(.exe) 与 dist/<target>/lanx-server(.exe)
 // 目标矩阵：Windows x86_64 在 Windows 宿主原生构建，Windows aarch64 在缺少 ARM64 链接器时跳过；Linux x86_64 与 aarch64 用 cargo-zigbuild 构建 glibc 2.17 版本，需要从 PATH 或 CARGO_ZIGBUILD、ZIG 环境变量找到 cargo-zigbuild 与 zig；macOS x86_64 与 aarch64 只在 macOS 宿主链接，其他宿主跳过并打印原因
-// 发布资产命名：lanx-agent-<target>[.exe] 与 lanx-server-<target>[.exe]，与 scripts/install.sh、scripts/install.ps1 下载的文件名一致
+// 发布资产命名：lanx-agent-<version>-<target>[.exe] 与 lanx-server-<version>-<target>[.exe]，与 scripts/install.sh、scripts/install.ps1 下载的文件名一致
 //
 // Lanx build entry point: build the frontend first, then build release binaries for the target matrix and copy them to dist/<target>/lanx-agent(.exe) and dist/<target>/lanx-server(.exe)
 // Target matrix: Windows x86_64 builds natively on a Windows host and Windows aarch64 is skipped when the ARM64 linker is missing; Linux x86_64 and aarch64 build glibc 2.17 binaries with cargo-zigbuild and need cargo-zigbuild and zig found on PATH or through the CARGO_ZIGBUILD and ZIG environment variables; macOS x86_64 and aarch64 link only on macOS hosts, and other hosts skip them with a printed reason
-// Release asset names: lanx-agent-<target>[.exe] and lanx-server-<target>[.exe], matching the files downloaded by scripts/install.sh and scripts/install.ps1
+// Release asset names: lanx-agent-<version>-<target>[.exe] and lanx-server-<version>-<target>[.exe], matching the files downloaded by scripts/install.sh and scripts/install.ps1
 
 import { spawnSync } from 'node:child_process';
 import {
@@ -41,7 +41,7 @@ const USAGE = `Usage: node scripts/build.mjs [--current | --all]
   --all      build every target the host can produce and report skipped or failed targets
 
 Output: dist/<target>/lanx-agent(.exe) and dist/<target>/lanx-server(.exe)
-Release assets: lanx-agent-<target>[.exe] and lanx-server-<target>[.exe]
+Release assets: lanx-agent-<version>-<target>[.exe] and lanx-server-<version>-<target>[.exe]
 Zig cross builds look for cargo-zigbuild and zig on PATH; set CARGO_ZIGBUILD and ZIG to an executable or its directory to add other locations
 `;
 
@@ -414,7 +414,7 @@ function main() {
   for (const item of ok) {
     const extension = hasWindowsExtension(item.target) ? '.exe' : '';
     console.log(
-      `  release asset names: lanx-agent-${item.target}${extension}, lanx-server-${item.target}${extension}`,
+      `  release asset names: lanx-agent-<version>-${item.target}${extension}, lanx-server-<version>-${item.target}${extension}`,
     );
   }
   if (failed.length > 0 || ok.length === 0) {

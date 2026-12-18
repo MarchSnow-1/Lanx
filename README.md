@@ -42,7 +42,7 @@ The server only delivers the service probe target list for the reporting Agent i
 
 ## Installation
 
-Release binaries are named `lanx-agent-<target>[.exe]` and `lanx-server-<target>[.exe]`.
+Release binaries are named `lanx-agent-<version>-<target>[.exe]` and `lanx-server-<version>-<target>[.exe]`.
 
 ### Linux / macOS
 

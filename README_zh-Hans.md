@@ -42,7 +42,7 @@ Lanx 由 Agent 与 Server 两部分组成：
 
 ## 安装
 
-Release 二进制以 `lanx-agent-<target>[.exe]` 与 `lanx-server-<target>[.exe]` 命名
+Release 二进制以 `lanx-agent-<version>-<target>[.exe]` 与 `lanx-server-<version>-<target>[.exe]` 命名
 
 ### Linux / macOS
 
