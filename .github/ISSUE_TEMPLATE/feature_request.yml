@@ -1,0 +1,60 @@
+name: "💡 Feature Request / 功能请求"
+description: "Suggest a new feature / 提出新功能建议"
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 📖 Before submitting, please check the [documentation](https://github.com/MarchSnow-1/Lanx) or [Issues](https://github.com/MarchSnow-1/Lanx/issues) first.
+        >
+        > 📖 提交前请先查看 [文档](https://github.com/MarchSnow-1/Lanx) 或 [Issues](https://github.com/MarchSnow-1/Lanx/issues)
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "💡 Description / 功能描述"
+      placeholder: |
+        Describe the feature you would like
+        请描述你想要的功能
+    validations:
+      required: true
+
+  - type: textarea
+    id: usecase
+    attributes:
+      label: "🎯 Use Case / 使用场景"
+      placeholder: |
+        Why do you need this
+        为什么需要这个功能
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "🔀 Alternatives Considered / 替代方案"
+      placeholder: |
+        Other tools or workarounds you have tried
+        试过的其他工具或办法
+    validations:
+      required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: "🔢 Priority / 优先级"
+      default: 1
+      options:
+        - "Low / 低"
+        - "Medium / 中"
+        - "High / 高"
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: "📝 Additional Context / 其他补充"
+    validations:
+      required: false

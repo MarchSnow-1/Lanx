@@ -1,0 +1,110 @@
+name: "🐛 Bug Report / 上报 Bug"
+description: "Report a bug / 报告 Bug"
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 📖 Before submitting, please check the [documentation](https://github.com/MarchSnow-1/Lanx) or [Issues](https://github.com/MarchSnow-1/Lanx/issues) first.
+        >
+        > 📖 提交前请先查看 [文档](https://github.com/MarchSnow-1/Lanx) 或 [Issues](https://github.com/MarchSnow-1/Lanx/issues)
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "🐛 Description / 描述"
+      placeholder: |
+        Describe the bug
+        请描述你遇到的 Bug
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "🔄 Steps to Reproduce / 复现步骤"
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "✅ Expected Behavior / 期望行为"
+      placeholder: |
+        What you expected to happen
+        你期望发生什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: "❌ Actual Behavior / 实际行为"
+      placeholder: |
+        What actually happened
+        实际发生了什么
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: component
+    attributes:
+      label: "🧩 Affected Area / 问题模块"
+      options:
+        - label: "Server API & auth / 服务端 API 与登录鉴权"
+        - label: "Agent & collectors / Agent 采集与指标上报"
+        - label: "Service probes & alerts / 服务探测与告警通知"
+        - label: "DDNS / 动态域名解析"
+        - label: "Web dashboard & admin UI / 前台面板与管理后台"
+        - label: "Storage / 数据库（SQLite）"
+        - label: "Encrypted DNS & transport / 加密 DNS 与传输层（HTTP / WS / TCP / TLS）"
+        - label: "Installer & config / 安装脚本、服务托管与配置"
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: "🏗️ Environment / 运行环境"
+      placeholder: |
+        Lanx version or commit:
+        OS & arch (e.g. Debian amd64 / Alpine x64 / Windows amd64):
+        Service manager (systemd / OpenRC / runit / SysVinit / Docker):
+        Browser (if UI issue):
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: "📄 Config / 配置文件"
+      description: "Paste redacted server.toml or agent.toml (remove passwords, tokens, and keys) / 粘贴脱敏后的 server.toml 或 agent.toml（移除密码、token 与私钥）"
+      render: toml
+      placeholder: |
+        Paste redacted config here
+        请在此粘贴脱敏后的配置
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "📋 Logs / 日志"
+      description: "Attach relevant lines from journalctl, /var/log/lanx/*.log, or docker logs / 附上 journalctl、/var/log/lanx/*.log 或 docker logs 相关行"
+      render: shell
+      placeholder: |
+        Paste relevant log lines
+        请粘贴相关日志
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: "📝 Additional Context / 其他补充"
+      description: "Screenshots or whether it is reproducible / 截图或是否可稳定复现"
+    validations:
+      required: false

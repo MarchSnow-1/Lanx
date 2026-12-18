@@ -1,0 +1,38 @@
+name: "📖 Documentation / 文档相关"
+description: "Report a doc issue or suggest improvements / 报告文档问题或提出改进建议"
+title: "[Docs] "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 📖 Before submitting, please check the [documentation](https://github.com/MarchSnow-1/Lanx) or [Issues](https://github.com/MarchSnow-1/Lanx/issues) first.
+        >
+        > 📖 提交前请先查看 [文档](https://github.com/MarchSnow-1/Lanx) 或 [Issues](https://github.com/MarchSnow-1/Lanx/issues)
+
+  - type: input
+    id: location
+    attributes:
+      label: "📍 Where / 文档位置"
+      placeholder: |
+        e.g. README.md -> Installation, docs/http-api_en-US.md, or a URL
+        例如 README_zh-Hans.md 的「安装」、docs/ 下的文档或链接
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue
+    attributes:
+      label: "📖 Documentation Issue / 文档问题"
+      placeholder: |
+        Describe the doc issue or suggestion
+        请描述文档的问题或改进建议
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: "💬 Additional Context / 其他补充"
+    validations:
+      required: false

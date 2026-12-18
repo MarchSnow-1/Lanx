@@ -1,0 +1,206 @@
+name: Build Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Check, test, and build frontend
+        run: pnpm --dir web install --frozen-lockfile && pnpm --dir web run build:ci
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Format check, clippy, and test
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace --locked
+
+      - name: Generate release notes
+        run: |
+          npx auto-changelog-plus --starting-version "${{ github.ref_name }}"
+          sed -i '1,4d' CHANGELOG.md
+
+      - name: Upload changelog
+        uses: actions/upload-artifact@v7
+        with:
+          name: changelog
+          path: CHANGELOG.md
+
+  package:
+    needs: changelog
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: linux
+            os: ubuntu-latest
+            ext: ''
+            targets: >-
+              x86_64-unknown-linux-gnu
+              aarch64-unknown-linux-gnu
+              x86_64-unknown-linux-musl
+              aarch64-unknown-linux-musl
+              i686-unknown-linux-gnu
+              armv7-unknown-linux-gnueabihf
+              riscv64gc-unknown-linux-gnu
+              powerpc64le-unknown-linux-gnu
+              s390x-unknown-linux-gnu
+          - group: windows
+            os: ubuntu-latest
+            ext: .exe
+            targets: >-
+              x86_64-pc-windows-msvc
+              i686-pc-windows-msvc
+              aarch64-pc-windows-msvc
+          - group: other
+            os: ubuntu-latest
+            ext: ''
+            targets: x86_64-unknown-freebsd
+          - group: macos
+            os: macos-latest
+            ext: ''
+            targets: >-
+              x86_64-apple-darwin
+              aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Add rustup targets
+        shell: bash
+        run: rustup target add ${{ matrix.targets }}
+
+      - name: Install zig and cargo-zigbuild
+        if: matrix.group == 'linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: zig,cargo-zigbuild
+
+      - name: Install cargo-xwin
+        if: matrix.group == 'windows'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-xwin
+
+      - name: Install cross
+        if: matrix.group == 'other'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+
+      - name: Build and stage raw binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for target in ${{ matrix.targets }}; do
+            echo "=== Building $target (${{ matrix.group }}) ==="
+            case "${{ matrix.group }}" in
+              linux)
+                zig_target="$target"
+                case "$target" in
+                  x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu|i686-unknown-linux-gnu|armv7-unknown-linux-gnueabihf)
+                    zig_target="${target}.2.17"
+                    ;;
+                esac
+                cargo zigbuild --release --locked -p lanx-agent -p lanx-server --target "$zig_target"
+                ;;
+              windows)
+                cargo xwin build --release --locked -p lanx-agent -p lanx-server --target "$target"
+                ;;
+              other)
+                cross build --release --locked -p lanx-agent -p lanx-server --target "$target"
+                ;;
+              macos)
+                cargo build --release --locked -p lanx-agent -p lanx-server --target "$target"
+                ;;
+            esac
+            cp "target/$target/release/lanx-agent${{ matrix.ext }}" "release-assets/lanx-agent-$target${{ matrix.ext }}"
+            cp "target/$target/release/lanx-server${{ matrix.ext }}" "release-assets/lanx-server-$target${{ matrix.ext }}"
+          done
+
+      - name: Upload staged assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets-${{ matrix.group }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [changelog, package]
+    steps:
+      - name: Download staged assets
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-assets-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Download changelog
+        uses: actions/download-artifact@v7
+        with:
+          name: changelog
+
+      # 生成覆盖全部平台二进制的 SHA256SUMS，安装脚本优先使用该清单并在缺失时回退 GitHub Release API digest
+      # Generate SHA256SUMS over all platform binaries; installers use it first and fall back to the GitHub Release API digest
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum lanx-agent-* lanx-server-* | LC_ALL=C sort -k 2 > SHA256SUMS
+          test -s SHA256SUMS
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: CHANGELOG.md
+          files: release-assets/*
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

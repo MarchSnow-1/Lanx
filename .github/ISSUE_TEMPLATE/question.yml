@@ -1,0 +1,64 @@
+name: "❓ Question / 提问"
+description: "Ask a question / 提出问题或咨询"
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 📖 Before submitting, please check the [documentation](https://github.com/MarchSnow-1/Lanx) or [Issues](https://github.com/MarchSnow-1/Lanx/issues) first.
+        >
+        > 📖 提交前请先查看 [文档](https://github.com/MarchSnow-1/Lanx) 或 [Issues](https://github.com/MarchSnow-1/Lanx/issues)
+
+  - type: textarea
+    id: question
+    attributes:
+      label: "❓ Question / 问题描述"
+      placeholder: |
+        Describe your question
+        请描述你的问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: "🔍 What I Tried / 已尝试的方案"
+      placeholder: |
+        What have you tried so far
+        你已经尝试了什么
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: "🏗️ Environment / 运行环境"
+      placeholder: |
+        Lanx version or commit:
+        OS & arch:
+        Service manager (systemd / OpenRC / runit / SysVinit / Docker):
+    validations:
+      required: false
+
+  - type: textarea
+    id: config
+    attributes:
+      label: "📄 Config / 配置文件"
+      render: toml
+      placeholder: |
+        Paste redacted server.toml or agent.toml if relevant
+        如相关，请粘贴脱敏后的 server.toml 或 agent.toml
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "📋 Logs / 日志"
+      render: shell
+      placeholder: |
+        Paste relevant log lines
+        请粘贴相关日志
+    validations:
+      required: false

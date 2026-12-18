@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "📖 Documentation / 项目文档"
+    url: https://github.com/MarchSnow-1/Lanx
+    about: "Check the documentation before opening an issue / 反馈问题或建议前，请先查看文档"
+  - name: "💬 GitHub Issues / 已有问题"
+    url: https://github.com/MarchSnow-1/Lanx/issues
+    about: "Check existing issues before submitting / 提交前请先查看已有 Issues"
+  - name: "🔒 Report a Security Vulnerability / 报告安全漏洞"
+    url: https://github.com/MarchSnow-1/Lanx/security/advisories/new
+    about: "Privately report security issues to the maintainers / 向维护者私密报告安全问题"
