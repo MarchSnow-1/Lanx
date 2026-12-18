@@ -205,11 +205,17 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Install zig and cargo-zigbuild
+      - name: Setup Zig
+        if: matrix.group == 'linux'
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Install cargo-zigbuild
         if: matrix.group == 'linux'
         uses: taiki-e/install-action@v2
         with:
-          tool: zig,cargo-zigbuild
+          tool: cargo-zigbuild
 
       - name: Install cargo-xwin
         if: matrix.group == 'windows'
