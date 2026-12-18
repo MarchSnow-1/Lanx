@@ -1,0 +1,17 @@
+[package]
+name = "lanx-db"
+description = "Database driver abstraction and SQLite driver for Lanx Server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = ["sqlite"]
+sqlite = ["dep:rusqlite"]
+
+[dependencies]
+lanx-proto = { workspace = true }
+serde_json = { workspace = true }
+rusqlite = { workspace = true, optional = true }
+
