@@ -1,6 +1,6 @@
 <div align="center">
   <h1 align="center">
-    Lanx
+    <img src="web/public/lanx.svg" alt="Lanx" width="220" />
   </h1>
 
   <p>
