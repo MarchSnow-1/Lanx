@@ -224,11 +224,21 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
 
-  # 在单台 windows-latest 原生构建全部三个 MSVC 目标，省去 cargo-xwin 下载 SDK 的耗时并复用同一份 host 过程宏与 rust-cache
-  # Build all three MSVC targets natively on one windows-latest runner to avoid cargo-xwin SDK downloads and share host proc-macros and rust-cache
+  # 拆分 3 台并发 windows-latest 原生构建三个 MSVC 目标，省去 cargo-xwin 下载并避免冷缓存下串行编完三套 C 依赖与 LTO
+  # Fan out three concurrent windows-latest runners to build the MSVC targets natively, avoiding cargo-xwin downloads and serial cold C/LTO builds
   package-windows:
     runs-on: windows-latest
     needs: [web, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: x64
+            target: x86_64-pc-windows-msvc
+          - key: i686
+            target: i686-pc-windows-msvc
+          - key: arm64
+            target: aarch64-pc-windows-msvc
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -237,12 +247,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc
+          targets: ${{ matrix.target }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-windows-msvc
+          key: release-windows-${{ matrix.key }}
           cache-on-failure: true
 
       - name: Download frontend dist
@@ -254,6 +264,7 @@ jobs:
       # ring 编译 aarch64-pc-windows-msvc 时需要 clang，优先使用 Visual Studio 自带的 LLVM 目录以便找到全部头文件
       # ring requires clang for aarch64-pc-windows-msvc, so prefer Visual Studio's bundled LLVM directory so all headers are found
       - name: Add LLVM to PATH for ARM64
+        if: matrix.target == 'aarch64-pc-windows-msvc'
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -278,25 +289,21 @@ jobs:
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
           LANX_VERSION: ${{ github.ref_name }}
+          BUILD_TARGET: ${{ matrix.target }}
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          cargo build --release --locked -p lanx-agent -p lanx-server `
-            --target x86_64-pc-windows-msvc `
-            --target i686-pc-windows-msvc `
-            --target aarch64-pc-windows-msvc
+          cargo build --release --locked -p lanx-agent -p lanx-server --target $env:BUILD_TARGET
           if ($LASTEXITCODE -ne 0) {
             throw "cargo build failed with exit code $LASTEXITCODE"
           }
-          foreach ($target in @("x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "aarch64-pc-windows-msvc")) {
-            Copy-Item "target/$target/release/lanx-agent.exe" "release-assets/lanx-agent-$env:RELEASE_VERSION-$target.exe" -Force
-            Copy-Item "target/$target/release/lanx-server.exe" "release-assets/lanx-server-$env:RELEASE_VERSION-$target.exe" -Force
-          }
+          Copy-Item "target/$env:BUILD_TARGET/release/lanx-agent.exe" "release-assets/lanx-agent-$env:RELEASE_VERSION-$env:BUILD_TARGET.exe" -Force
+          Copy-Item "target/$env:BUILD_TARGET/release/lanx-server.exe" "release-assets/lanx-server-$env:RELEASE_VERSION-$env:BUILD_TARGET.exe" -Force
 
       - name: Upload staged Windows assets
         uses: actions/upload-artifact@v7
         with:
-          name: release-assets-windows
+          name: release-assets-windows-${{ matrix.key }}
           path: release-assets/*
           if-no-files-found: error
 
