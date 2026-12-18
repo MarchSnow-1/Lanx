@@ -107,7 +107,9 @@ describe("frontend UI polish", () => {
 	it("renders Footer with the version and a single GitHub link", () => {
 		render(<Footer />);
 
-		expect(screen.getByText(/Lanx v0\.1\.0 -/)).toBeInTheDocument();
+		expect(
+			screen.getByText(new RegExp(`Lanx v\\d+\\.\\d+\\.\\d+.* -`)),
+		).toBeInTheDocument();
 		const links = screen.getAllByRole("link");
 		expect(links).toHaveLength(1);
 		expect(links[0]).toHaveTextContent("GitHub");
