@@ -1,0 +1,73 @@
+# Lanx Server 示例配置（通过 LANX_CONFIG 指定路径，可用 lanx-server --init-config 生成最小配置）
+#
+# Example Lanx Server config (select path with LANX_CONFIG, or generate with lanx-server --init-config)
+
+[web]
+# WebUI 与管理 API 监听地址；绑定非回环地址且未启用 TLS 时须设置 allow_insecure = true
+#
+# WebUI and admin API listen address; non-loopback without TLS requires allow_insecure = true
+listen = "127.0.0.1:9528"
+# allow_insecure = false
+# public_homepage = true
+# session_ttl_seconds = 86400
+# web_dir = ""
+# web_csp = ""
+
+# 可选：为 WebUI 直接启用 HTTPS
+#
+# Optional: enable HTTPS directly on the WebUI listener
+# [web.tls]
+# cert = "/etc/lanx/web.crt"
+# key = "/etc/lanx/web.key"
+
+[agent]
+# Agent 上报监听地址（支持 HTTP / WebSocket / TCP）；可设为与 web.listen 相同地址以共享端口与 TLS
+#
+# Agent reporting listen address (HTTP / WebSocket / TCP); may match web.listen to share the listener and TLS
+listen = "127.0.0.1:9529"
+# http_listen = ""
+# ws_listen = ""
+# tcp_listen = ""
+# allow_insecure = false
+# offline_after_seconds = 30
+
+# 可选：为 Agent 上报启用 TLS（若与 web.listen 相同且此处留空，则自动继承 [web.tls]）
+#
+# Optional: enable TLS for agent listeners (inherits [web.tls] when sharing web.listen)
+# [agent.tls]
+# cert = "/etc/lanx/agent.crt"
+# key = "/etc/lanx/agent.key"
+
+[storage]
+# SQLite 数据库 DSN（长期部署建议使用绝对路径）
+#
+# SQLite database DSN (absolute path recommended for production)
+database = "sqlite://./data/lanx.db"
+
+[admin]
+# 管理员用户名与 Argon2id PHC 哈希（请勿填明文密码；留空时后台登录返回 503）
+#
+# Admin username and Argon2id PHC hash (never plaintext; omitting both makes login return 503)
+# username = "example-admin"
+# password_hash = "example-invalid-argon2id-phc"
+
+# 可选：历史数据保留天数（7..=3650）
+#
+# Optional: retention windows in days (7..=3650)
+# [retention]
+# traffic_retention_days = 365
+# online_retention_days = 30
+# service_retention_days = 30
+
+# 可选：连接与上报限流参数
+#
+# Optional: connection and ingest limits
+# [limits]
+# idle_timeout_seconds = 120
+# handshake_timeout_seconds = 10
+# max_connections = 1024
+# max_message_bytes = 1048576
+# max_inflight_bytes = 67108864
+# min_report_interval_ms = 1000
+# reports_per_agent = 1000
+# reports_max_bytes_per_agent = 16777216

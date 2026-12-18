@@ -1,0 +1,53 @@
+# Lanx Agent 示例配置（通过 LANX_CONFIG 指定路径，Unix 权限须为 0600）
+#
+# Example Lanx Agent config (select path with LANX_CONFIG; must be mode 0600 on Unix)
+
+# 服务端地址：支持 https://、wss://、http://、ws://、tcp://
+#
+# Server URL: https://, wss://, http://, ws://, or tcp://
+server = "https://127.0.0.1:9528"
+
+# 可选：多上报渠道优先级列表（与 server 二选一或组合使用，失败时按顺序自动故障转移）
+#
+# Optional: priority-ordered server list (auto-failover in order when a channel fails)
+# servers = [
+#   "https://example.com:9528",
+#   "wss://example.com:9528",
+#   "tcp://example.com:9531",
+# ]
+
+# 明文连接非回环地址时必须显式开启
+#
+# Required for plaintext connections to non-loopback hosts
+# allow_insecure = false
+
+# Agent 标识与独立 token（32..=4096 位可见 ASCII），须与服务端一致
+#
+# Agent ID and per-agent token (32..=4096 visible ASCII chars), matching the server
+agent_id = "example-agent-01"
+token = "example-token-0123456789abcdef0123456789abcdef"
+
+# 上报间隔与单次超时（秒）
+#
+# Report interval and I/O timeout (seconds)
+# interval_seconds = 5
+# timeout_seconds = 5
+
+# 手动覆盖地区码（2..=8 位大写字母/数字）；留空时每日通过纯 IP 加密 DNS 自动探测
+#
+# Override region code (2..=8 uppercase ASCII); auto-detected daily via pure-IP encrypted DNS when unset
+# region = "EX"
+
+# 自定义纯 IP 加密 DNS 列表（DoH/DoT/DoQ）；留空使用内置默认列表
+#
+# Custom pure-IP encrypted DNS resolvers (DoH/DoT/DoQ); uses built-in defaults when unset
+# dns_resolvers = [
+#   "https://192.0.2.53/dns-query",
+#   "tls://192.0.2.53",
+#   "quic://[2001:db8::53]:853",
+# ]
+
+# 自定义 CA 证书 PEM 路径
+#
+# Custom trusted CA PEM file path
+# ca_cert = "/etc/lanx/ca.pem"
