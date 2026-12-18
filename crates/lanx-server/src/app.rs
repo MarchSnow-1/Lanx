@@ -801,7 +801,7 @@ mod tests {
         std::fs::write(
             &config_path,
             format!(
-                "listen = \"127.0.0.1:8080\"\ntls_listen = \"127.0.0.1:8443\"\ntls_cert = \"{}\"\ntls_key = \"{}\"\ndatabase = \"sqlite://:memory:\"\n[[agents]]\nagent_id = \"example\"\ntoken = \"example-token-0123456789abcdef0123456789abcdef\"\n",
+                "listen = \"127.0.0.1:8080\"\ntls_listen = \"127.0.0.1:8443\"\ntls_cert = \"{}\"\ntls_key = \"{}\"\ndatabase = \"sqlite://:memory:\"\n",
                 cert_path.display(),
                 key_path.display()
             ),
@@ -811,7 +811,11 @@ mod tests {
             .expect("restrict the configuration");
 
         let config = crate::config::load_from(&config_path).expect("valid configuration");
-        let error = read_tls_material(&config).expect_err("loose private key permissions");
+        let error = read_tls_material(
+            config.web_tls_cert.as_deref(),
+            config.web_tls_key.as_deref(),
+        )
+        .expect_err("loose private key permissions");
         assert!(matches!(&error, StartupError::TlsPermissions { .. }));
         let rendered = error.to_string();
         assert!(rendered.contains("private key"));
@@ -819,7 +823,11 @@ mod tests {
 
         std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
             .expect("restrict the private key");
-        let (cert, key) = read_tls_material(&config).expect("private key accepted");
+        let (cert, key) = read_tls_material(
+            config.web_tls_cert.as_deref(),
+            config.web_tls_key.as_deref(),
+        )
+        .expect("private key accepted");
         assert_eq!(cert, b"example certificate");
         assert_eq!(key, b"example private key");
 

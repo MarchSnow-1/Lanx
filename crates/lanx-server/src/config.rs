@@ -1226,7 +1226,7 @@ mod tests {
 
     use super::{
         ConfigError, ConfigSource, MAX_CONFIG_BYTES, bootstrap_config, config_path, config_source,
-        default_config_path_for, line_col, load_from, parse_str,
+        line_col, load_from, parse_str,
     };
     use crate::files::ReadError;
     use crate::session::AdminCredentials;
@@ -1671,6 +1671,8 @@ mod tests {
     #[test]
     fn windows_default_path_prefers_program_data_with_a_fallback() {
         use std::ffi::OsStr;
+
+        use super::default_config_path_for;
 
         assert_eq!(
             default_config_path_for(Some(OsStr::new("example-data"))),
