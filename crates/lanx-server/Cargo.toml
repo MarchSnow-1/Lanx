@@ -1,0 +1,30 @@
+[package]
+name = "lanx-server"
+description = "Server and embedded dashboard host for Lanx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = ["tls"]
+tls = ["lanx-connect/tls", "dep:rustls", "dep:webpki-roots"]
+dev-quick-login = []
+
+[dependencies]
+lanx-proto = { workspace = true }
+lanx-connect = { workspace = true }
+lanx-db = { workspace = true, features = ["sqlite"] }
+serde = { workspace = true }
+toml = { workspace = true }
+serde_json = { workspace = true }
+getrandom = { workspace = true }
+argon2 = { workspace = true }
+hmac = { workspace = true }
+idna = { workspace = true }
+ring = "0.17"
+rust-embed = { workspace = true, features = ["interpolate-folder-path", "debug-embed"] }
+rustls = { workspace = true, optional = true }
+sha2 = { workspace = true }
+url = { workspace = true }
+webpki-roots = { workspace = true, optional = true }
