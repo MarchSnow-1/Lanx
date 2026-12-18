@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 240" width="540" height="240" fill="none">
+  <title>lanx — iOS Hello Handwritten Semi-Cursive Style</title>
+  <style>
+    .stroke {
+      fill: none;
+      stroke: #1d1d1f;
+      stroke-width: 15;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    @media (prefers-color-scheme: dark) {
+      .stroke {
+        stroke: #f5f5f7;
+      }
+    }
+  </style>
+
+  <!-- 笔画 1：'l' 以圆润的底部弧线向左延伸并连入 'a' -->
+  <!-- Stroke 1: 'l' with generous leftward-sweeping rounded bottom bowl into 'a' -->
+  <path class="stroke" pathLength="1000"
+    d="M 48 134
+       C 72 142, 108 114, 136 74
+       C 150 53, 152 34, 140 29
+       C 127 24, 112 42, 100 72
+       C 84 112, 72 152, 84 176
+       C 96 198, 132 192, 160 162" />
+
+  <!-- 笔画 2：'a' 顺势连入 'n'（半连笔） -->
+  <!-- Stroke 2: 'a' flowing seamlessly into 'n' (semi-cursive ligature) -->
+  <path class="stroke" pathLength="1000"
+    d="M 232 122
+       C 224 104, 198 102, 180 116
+       C 160 132, 156 164, 174 179
+       C 191 193, 222 178, 236 142
+       C 240 132, 244 118, 246 112
+       C 239 140, 234 166, 239 178
+       C 244 190, 264 185, 282 154
+       C 292 136, 300 118, 304 110
+       C 298 136, 290 166, 287 182
+       C 296 148, 322 108, 348 110
+       C 368 111, 370 132, 362 158
+       C 356 176, 362 187, 378 183
+       C 390 180, 399 170, 406 156" />
+
+  <!-- 笔画 3：'x' 紧凑的主斜线，带细微的连笔收尾 -->
+  <!-- Stroke 3: 'x' compact primary diagonal sweep with subtle cursive exit flick -->
+  <path class="stroke" pathLength="1000"
+    d="M 418 116
+       C 430 113, 439 127, 448 148
+       C 457 169, 466 184, 479 183
+       C 487 182, 492 176, 496 168" />
+
+  <!-- 笔画 4：'x' 更简洁的交叉笔画，匹配斜体倾角 -->
+  <!-- Stroke 4: 'x' sleeker cross-stroke matching italic slant -->
+  <path class="stroke" pathLength="1000"
+    d="M 476 112
+       C 458 132, 434 164, 408 185" />
+</svg>
