@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-agent"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "lanx-collect",
  "lanx-connect",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-collect"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "lanx-proto",
  "netstat2",
@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-connect"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "getrandom 0.4.4",
  "lanx-proto",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-db"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "lanx-proto",
  "rusqlite",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-dns"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "hickory-proto",
  "httparse",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-proto"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "lanx-server"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "argon2",
  "getrandom 0.4.4",
