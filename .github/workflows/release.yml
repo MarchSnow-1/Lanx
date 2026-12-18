@@ -152,21 +152,6 @@ jobs:
             ext: ''
             target: s390x-unknown-linux-gnu
             zig_target: s390x-unknown-linux-gnu
-          - key: windows-x64
-            group: windows
-            os: ubuntu-latest
-            ext: .exe
-            target: x86_64-pc-windows-msvc
-          - key: windows-i686
-            group: windows
-            os: ubuntu-latest
-            ext: .exe
-            target: i686-pc-windows-msvc
-          - key: windows-arm64
-            group: windows
-            os: ubuntu-latest
-            ext: .exe
-            target: aarch64-pc-windows-msvc
           - key: freebsd-x64
             group: other
             os: ubuntu-latest
@@ -217,12 +202,6 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - name: Install cargo-xwin
-        if: matrix.group == 'windows'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-xwin
-
       - name: Install cross
         if: matrix.group == 'other'
         uses: taiki-e/install-action@v2
@@ -237,9 +216,6 @@ jobs:
           case "${{ matrix.group }}" in
             linux)
               cargo zigbuild --release --locked -p lanx-agent -p lanx-server --target "${{ matrix.zig_target }}"
-              ;;
-            windows)
-              cargo xwin build --release --locked -p lanx-agent -p lanx-server --target "${{ matrix.target }}"
               ;;
             other)
               cross build --release --locked -p lanx-agent -p lanx-server --target "${{ matrix.target }}"
@@ -258,9 +234,82 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
 
+  # 在单台 windows-latest 原生构建全部三个 MSVC 目标，省去 cargo-xwin 下载 SDK 的耗时并复用同一份 host 过程宏与 rust-cache
+  # Build all three MSVC targets natively on one windows-latest runner to avoid cargo-xwin SDK downloads and share host proc-macros and rust-cache
+  package-windows:
+    runs-on: windows-latest
+    needs: [web, test]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows-msvc
+          cache-on-failure: true
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+
+      # ring 编译 aarch64-pc-windows-msvc 时需要 clang，优先使用 Visual Studio 自带的 LLVM 目录以便找到全部头文件
+      # ring requires clang for aarch64-pc-windows-msvc, so prefer Visual Studio's bundled LLVM directory so all headers are found
+      - name: Add LLVM to PATH for ARM64
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $candidates = @()
+          if (Test-Path $vswhere) {
+            $vsPath = & $vswhere -latest -products * -property installationPath
+            if ($vsPath) {
+              $candidates += (Join-Path $vsPath "VC\Tools\Llvm\x64\bin")
+            }
+          }
+          $candidates += "${env:ProgramFiles}\LLVM\bin"
+          $llvmBin = $candidates | Where-Object { Test-Path (Join-Path $_ "clang.exe") } | Select-Object -First 1
+          if ($llvmBin) {
+            Write-Host "Using clang from: $llvmBin"
+            Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+          } elseif (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            throw "clang.exe not found in Visual Studio LLVM tools or Program Files\LLVM"
+          }
+
+      - name: Build and stage Windows binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          cargo build --release --locked -p lanx-agent -p lanx-server `
+            --target x86_64-pc-windows-msvc `
+            --target i686-pc-windows-msvc `
+            --target aarch64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) {
+            throw "cargo build failed with exit code $LASTEXITCODE"
+          }
+          foreach ($target in @("x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "aarch64-pc-windows-msvc")) {
+            Copy-Item "target/$target/release/lanx-agent.exe" "release-assets/lanx-agent-$target.exe" -Force
+            Copy-Item "target/$target/release/lanx-server.exe" "release-assets/lanx-server-$target.exe" -Force
+          }
+
+      - name: Upload staged Windows assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets-windows
+          path: release-assets/*
+          if-no-files-found: error
+
   publish:
     runs-on: ubuntu-latest
-    needs: [changelog, package]
+    needs: [changelog, package, package-windows]
     steps:
       - name: Download staged assets
         uses: actions/download-artifact@v7
