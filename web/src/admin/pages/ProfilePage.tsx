@@ -1,0 +1,623 @@
+// 个人信息与安全设置页：居中展示头像与用户名，并在右侧提供登录认证策略、TOTP 动态口令与 Passkey 管理
+// Profile & security page: centered avatar/username on the left and login policy, TOTP, and Passkey management on the right
+
+import {
+	Check,
+	Copy,
+	KeyRound,
+	ShieldCheck,
+	Smartphone,
+	Trash2,
+	UserRound,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+	base64urlToBuffer,
+	bufferToBase64url,
+	deletePasskey,
+	disableTotp,
+	enableTotp,
+	fetchSecurityStatus,
+	finishPasskeyRegistration,
+	type PasskeyInfo,
+	type SecurityPolicy,
+	setupTotp,
+	startPasskeyRegistration,
+	type TotpSetupResponse,
+	updateSecurityPolicy,
+} from "@/admin/api/security";
+import { ProfileDialog } from "@/admin/components/profile-dialog";
+import { Avatar, AvatarFallback } from "@/admin/components/ui/avatar";
+import { Button } from "@/admin/components/ui/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/admin/components/ui/card";
+import { Checkbox } from "@/admin/components/ui/checkbox";
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@/admin/components/ui/dialog";
+import { Input } from "@/admin/components/ui/input";
+import { Label } from "@/admin/components/ui/label";
+import { useAsyncResource } from "@/admin/hooks/useAsyncResource";
+import { useAuth } from "@/admin/hooks/useAuth";
+import { useMediaQuery } from "@/admin/hooks/useMediaQuery";
+import { adminErrorMessage } from "@/admin/lib/errors";
+import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
+
+const DEFAULT_POLICY: SecurityPolicy = {
+	require_password: true,
+	require_totp: false,
+	require_passkey: false,
+};
+
+export default function ProfilePage() {
+	const { t } = useAdminTranslation();
+	const { profile, refreshProfile } = useAuth();
+	const isDesktop = useMediaQuery("(min-width: 890px)");
+
+	const securityLoader = useCallback(
+		(signal: AbortSignal) => fetchSecurityStatus(signal),
+		[],
+	);
+	const { data: securityData, refresh: reloadSecurity } =
+		useAsyncResource(securityLoader);
+
+	const [policy, setPolicy] = useState<SecurityPolicy>(DEFAULT_POLICY);
+	const [savingPolicy, setSavingPolicy] = useState(false);
+
+	const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
+	const [totpCode, setTotpCode] = useState("");
+	const [totpBusy, setTotpBusy] = useState(false);
+	const [copiedField, setCopiedField] = useState<"secret" | "uri" | null>(null);
+
+	const [disableOpen, setDisableOpen] = useState(false);
+	const [disablePassword, setDisablePassword] = useState("");
+
+	const [passkeyName, setPasskeyName] = useState("");
+	const [passkeyBusy, setPasskeyBusy] = useState(false);
+
+	useEffect(() => {
+		if (securityData) {
+			setPolicy(securityData.policy);
+		}
+	}, [securityData]);
+
+	const totpEnabled = securityData?.totp_enabled ?? false;
+	const passkeys: PasskeyInfo[] = securityData?.passkeys ?? [];
+	const username = profile?.username ?? "";
+
+	const updateProfile = useCallback(async () => {
+		await refreshProfile();
+	}, [refreshProfile]);
+
+	const handleCopy = async (text: string, field: "secret" | "uri") => {
+		try {
+			await navigator.clipboard.writeText(text);
+			setCopiedField(field);
+			setTimeout(() => setCopiedField(null), 1500);
+		} catch {
+			// 在受限上下文中忽略剪贴板写入失败
+			// Ignore clipboard write failures in restricted contexts
+		}
+	};
+
+	const handleSavePolicy = async () => {
+		if (
+			!policy.require_password &&
+			!policy.require_totp &&
+			!policy.require_passkey
+		) {
+			toast.error(t("Admin.Security.PolicyAtLeastOne"));
+			return;
+		}
+		setSavingPolicy(true);
+		try {
+			const updated = await updateSecurityPolicy(policy);
+			setPolicy(updated);
+			toast.success(t("Admin.Security.PolicySaved"));
+			await reloadSecurity();
+		} catch (error) {
+			toast.error(adminErrorMessage(error));
+		} finally {
+			setSavingPolicy(false);
+		}
+	};
+
+	const handleSetupTotp = async () => {
+		setTotpBusy(true);
+		try {
+			const setup = await setupTotp();
+			setTotpSetup(setup);
+			setTotpCode("");
+		} catch (error) {
+			toast.error(adminErrorMessage(error));
+		} finally {
+			setTotpBusy(false);
+		}
+	};
+
+	const handleEnableTotp = async (event: React.FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		const code = totpCode.trim();
+		if (!/^\d{6}$/.test(code)) {
+			toast.error(t("Admin.Security.TotpCodeInvalid"));
+			return;
+		}
+		setTotpBusy(true);
+		try {
+			await enableTotp(code);
+			setTotpSetup(null);
+			setTotpCode("");
+			toast.success(t("Admin.Security.TotpEnabledSuccess"));
+			await reloadSecurity();
+		} catch (error) {
+			toast.error(adminErrorMessage(error));
+		} finally {
+			setTotpBusy(false);
+		}
+	};
+
+	const handleDisableTotp = async (event: React.FormEvent<HTMLFormElement>) => {
+		event.preventDefault();
+		if (!disablePassword) {
+			toast.error(t("Admin.PasswordRequired"));
+			return;
+		}
+		setTotpBusy(true);
+		try {
+			await disableTotp(disablePassword);
+			setDisableOpen(false);
+			setDisablePassword("");
+			toast.success(t("Admin.Security.TotpDisabledSuccess"));
+			await reloadSecurity();
+		} catch (error) {
+			toast.error(adminErrorMessage(error));
+		} finally {
+			setTotpBusy(false);
+		}
+	};
+
+	const handleRegisterPasskey = async (
+		event: React.FormEvent<HTMLFormElement>,
+	) => {
+		event.preventDefault();
+		const trimmed = passkeyName.trim();
+		if (!trimmed) {
+			toast.error(t("Admin.Security.PasskeyNameRequired"));
+			return;
+		}
+		if (
+			typeof navigator === "undefined" ||
+			!navigator.credentials ||
+			typeof navigator.credentials.create !== "function"
+		) {
+			toast.error(t("Admin.Security.PasskeyUnsupported"));
+			return;
+		}
+		setPasskeyBusy(true);
+		try {
+			const options = await startPasskeyRegistration(trimmed);
+			const publicKey: PublicKeyCredentialCreationOptions = {
+				challenge: base64urlToBuffer(options.challenge),
+				rp: options.rp,
+				user: {
+					...options.user,
+					id: base64urlToBuffer(options.user.id),
+				},
+				pubKeyCredParams: options.pubKeyCredParams,
+				timeout: options.timeout,
+				excludeCredentials: options.excludeCredentials?.map((cred) => ({
+					...cred,
+					id: base64urlToBuffer(cred.id),
+				})),
+				authenticatorSelection: options.authenticatorSelection,
+				attestation: options.attestation,
+			};
+			const credential = (await navigator.credentials.create({
+				publicKey,
+			})) as PublicKeyCredential | null;
+			if (!credential) {
+				throw new Error("Passkey creation cancelled");
+			}
+			const response = credential.response as AuthenticatorAttestationResponse;
+			await finishPasskeyRegistration({
+				name: trimmed,
+				client_data_json: bufferToBase64url(response.clientDataJSON),
+				attestation_object: bufferToBase64url(response.attestationObject),
+			});
+			setPasskeyName("");
+			toast.success(t("Admin.Security.PasskeyRegistered"));
+			await reloadSecurity();
+		} catch (error) {
+			toast.error(adminErrorMessage(error));
+		} finally {
+			setPasskeyBusy(false);
+		}
+	};
+
+	const handleDeletePasskey = async (id: string) => {
+		setPasskeyBusy(true);
+		try {
+			await deletePasskey(id);
+			toast.success(t("Admin.Security.PasskeyDeleted"));
+			await reloadSecurity();
+		} catch (error) {
+			toast.error(adminErrorMessage(error));
+		} finally {
+			setPasskeyBusy(false);
+		}
+	};
+
+	if (!profile) return null;
+
+	return (
+		<div
+			className={`flex p-8 gap-8 ${isDesktop ? "ml-6 items-start" : "flex-col"}`}
+			data-testid="admin-profile-page"
+		>
+			<div
+				className={`flex flex-col items-center text-center shrink-0 ${isDesktop ? "w-[300px]" : "w-full"}`}
+			>
+				<Avatar
+					className={`${isDesktop ? "h-[240px] w-[240px]" : "h-[150px] w-[150px]"} border-foreground border-[1px]`}
+				>
+					<AvatarFallback
+						className="bg-muted text-foreground"
+						data-testid="admin-profile-avatar"
+					>
+						<UserRound
+							className={
+								isDesktop ? "h-[140px] w-[140px]" : "h-[90px] w-[90px]"
+							}
+							aria-hidden="true"
+						/>
+					</AvatarFallback>
+				</Avatar>
+				<p className="mt-4 text-3xl font-semibold break-all">{username}</p>
+				<ProfileDialog
+					username={username}
+					onUpdated={updateProfile}
+					className="flex mt-4 justify-center items-center w-full max-w-[240px] rounded-lg"
+				/>
+			</div>
+
+			<div className="flex-1 min-w-0 flex flex-col gap-4">
+				<Card data-testid="admin-security-policy-card">
+					<CardHeader>
+						<CardTitle className="flex gap-2 text-xl items-center">
+							<ShieldCheck aria-hidden="true" />
+							{t("Admin.Security.PolicyTitle")}
+						</CardTitle>
+						<CardDescription>
+							{t("Admin.Security.PolicyDescription")}
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-4">
+						<div className="flex flex-col gap-3">
+							<label
+								htmlFor="policy-require-password"
+								className="flex items-center gap-3 cursor-pointer"
+							>
+								<Checkbox
+									id="policy-require-password"
+									checked={policy.require_password}
+									onCheckedChange={(checked) =>
+										setPolicy((prev) => ({
+											...prev,
+											require_password: checked === true,
+										}))
+									}
+									data-testid="policy-require-password"
+								/>
+								<span>{t("Admin.Security.RequirePassword")}</span>
+							</label>
+							<label
+								htmlFor="policy-require-totp"
+								className={`flex items-center gap-3 ${totpEnabled ? "cursor-pointer" : "opacity-50 cursor-not-allowed"}`}
+							>
+								<Checkbox
+									id="policy-require-totp"
+									checked={policy.require_totp}
+									disabled={!totpEnabled}
+									onCheckedChange={(checked) =>
+										setPolicy((prev) => ({
+											...prev,
+											require_totp: checked === true,
+										}))
+									}
+									data-testid="policy-require-totp"
+								/>
+								<span>{t("Admin.Security.RequireTotp")}</span>
+							</label>
+							<label
+								htmlFor="policy-require-passkey"
+								className={`flex items-center gap-3 ${passkeys.length > 0 ? "cursor-pointer" : "opacity-50 cursor-not-allowed"}`}
+							>
+								<Checkbox
+									id="policy-require-passkey"
+									checked={policy.require_passkey}
+									disabled={passkeys.length === 0}
+									onCheckedChange={(checked) =>
+										setPolicy((prev) => ({
+											...prev,
+											require_passkey: checked === true,
+										}))
+									}
+									data-testid="policy-require-passkey"
+								/>
+								<span>{t("Admin.Security.RequirePasskey")}</span>
+							</label>
+						</div>
+						<div>
+							<Button
+								type="button"
+								onClick={handleSavePolicy}
+								disabled={savingPolicy}
+								data-testid="policy-save-button"
+							>
+								{t("Admin.Security.SavePolicy")}
+							</Button>
+						</div>
+					</CardContent>
+				</Card>
+
+				<Card data-testid="admin-security-totp-card">
+					<CardHeader>
+						<CardTitle className="flex gap-2 text-xl items-center">
+							<Smartphone aria-hidden="true" />
+							{t("Admin.Security.TotpTitle")}
+							{totpEnabled && (
+								<span
+									className="ml-2 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+									data-testid="totp-enabled-badge"
+								>
+									{t("Admin.Security.TotpEnabledBadge")}
+								</span>
+							)}
+						</CardTitle>
+						{!totpEnabled && !totpSetup && (
+							<CardDescription>
+								{t("Admin.Security.TotpDisabledHint")}
+							</CardDescription>
+						)}
+					</CardHeader>
+					<CardContent className="flex flex-col gap-4">
+						{!totpEnabled && !totpSetup && (
+							<div>
+								<Button
+									type="button"
+									onClick={handleSetupTotp}
+									disabled={totpBusy}
+									data-testid="totp-enable-button"
+								>
+									{t("Admin.Security.EnableTotp")}
+								</Button>
+							</div>
+						)}
+
+						{!totpEnabled && totpSetup && (
+							<form
+								onSubmit={handleEnableTotp}
+								className="flex flex-col gap-4"
+								data-testid="totp-setup-form"
+							>
+								<div className="flex flex-col gap-1.5">
+									<Label>{t("Admin.Security.TotpSecretLabel")}</Label>
+									<div className="flex items-center gap-2">
+										<Input
+											readOnly
+											value={totpSetup.secret}
+											data-testid="totp-secret-input"
+										/>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => handleCopy(totpSetup.secret, "secret")}
+											data-testid="totp-copy-secret"
+										>
+											{copiedField === "secret" ? (
+												<Check className="h-4 w-4" />
+											) : (
+												<Copy className="h-4 w-4" />
+											)}
+										</Button>
+									</div>
+								</div>
+								<div className="flex flex-col gap-1.5">
+									<Label>{t("Admin.Security.TotpUriLabel")}</Label>
+									<div className="flex items-center gap-2">
+										<Input
+											readOnly
+											value={totpSetup.otpauth_uri}
+											data-testid="totp-uri-input"
+										/>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => handleCopy(totpSetup.otpauth_uri, "uri")}
+											data-testid="totp-copy-uri"
+										>
+											{copiedField === "uri" ? (
+												<Check className="h-4 w-4" />
+											) : (
+												<Copy className="h-4 w-4" />
+											)}
+										</Button>
+									</div>
+								</div>
+								<div className="flex flex-col gap-1.5">
+									<Label htmlFor="totp-verify-code">
+										{t("Admin.Security.TotpCodeLabel")}
+									</Label>
+									<div className="flex items-center gap-2">
+										<Input
+											id="totp-verify-code"
+											value={totpCode}
+											onChange={(e) => setTotpCode(e.target.value)}
+											placeholder="000000"
+											maxLength={6}
+											data-testid="totp-code-input"
+										/>
+										<Button
+											type="submit"
+											disabled={totpBusy}
+											data-testid="totp-confirm-enable"
+										>
+											{t("Admin.Security.ConfirmEnable")}
+										</Button>
+									</div>
+								</div>
+							</form>
+						)}
+
+						{totpEnabled && (
+							<div>
+								<Dialog
+									open={disableOpen}
+									onOpenChange={(next) => {
+										setDisableOpen(next);
+										if (!next) setDisablePassword("");
+									}}
+								>
+									<DialogTrigger asChild>
+										<Button
+											type="button"
+											variant="destructive"
+											data-testid="totp-disable-button"
+										>
+											{t("Admin.Security.DisableTotp")}
+										</Button>
+									</DialogTrigger>
+									<DialogContent>
+										<DialogHeader>
+											<DialogTitle>
+												{t("Admin.Security.DisableTotp")}
+											</DialogTitle>
+											<DialogDescription>
+												{t("Admin.Security.DisableTotpPrompt")}
+											</DialogDescription>
+										</DialogHeader>
+										<form
+											onSubmit={handleDisableTotp}
+											className="flex flex-col gap-4"
+										>
+											<div className="flex flex-col gap-1.5">
+												<Label htmlFor="totp-disable-password">
+													{t("Admin.Security.CurrentPassword")}
+												</Label>
+												<Input
+													id="totp-disable-password"
+													type="password"
+													value={disablePassword}
+													onChange={(e) => setDisablePassword(e.target.value)}
+													data-testid="totp-disable-password-input"
+												/>
+											</div>
+											<DialogFooter>
+												<DialogClose asChild>
+													<Button type="button" variant="outline">
+														{t("Close")}
+													</Button>
+												</DialogClose>
+												<Button
+													type="submit"
+													variant="destructive"
+													disabled={totpBusy}
+													data-testid="totp-confirm-disable"
+												>
+													{t("Admin.Security.ConfirmDisable")}
+												</Button>
+											</DialogFooter>
+										</form>
+									</DialogContent>
+								</Dialog>
+							</div>
+						)}
+					</CardContent>
+				</Card>
+
+				<Card data-testid="admin-security-passkeys-card">
+					<CardHeader>
+						<CardTitle className="flex gap-2 text-xl items-center">
+							<KeyRound aria-hidden="true" />
+							{t("Admin.Security.PasskeysTitle")}
+						</CardTitle>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-4">
+						<form
+							onSubmit={handleRegisterPasskey}
+							className="flex items-center gap-2"
+						>
+							<Input
+								value={passkeyName}
+								onChange={(e) => setPasskeyName(e.target.value)}
+								placeholder={t("Admin.Security.PasskeyNamePlaceholder")}
+								data-testid="passkey-name-input"
+							/>
+							<Button
+								type="submit"
+								disabled={passkeyBusy}
+								data-testid="passkey-register-button"
+							>
+								{t("Admin.Security.RegisterPasskey")}
+							</Button>
+						</form>
+
+						{passkeys.length === 0 ? (
+							<p
+								className="text-sm text-muted-foreground"
+								data-testid="passkey-empty"
+							>
+								{t("Admin.Security.PasskeyEmpty")}
+							</p>
+						) : (
+							<ul className="flex flex-col gap-2" data-testid="passkey-list">
+								{passkeys.map((pk) => (
+									<li
+										key={pk.id}
+										className="flex items-center justify-between rounded-md border px-3 py-2"
+										data-testid={`passkey-item-${pk.id}`}
+									>
+										<div className="flex flex-col">
+											<span className="font-medium">{pk.name}</span>
+											{pk.created_at && (
+												<span className="text-xs text-muted-foreground">
+													{pk.created_at}
+												</span>
+											)}
+										</div>
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											onClick={() => handleDeletePasskey(pk.id)}
+											disabled={passkeyBusy}
+											aria-label={t("Admin.Security.DeletePasskey")}
+											data-testid={`passkey-delete-${pk.id}`}
+										>
+											<Trash2 className="h-4 w-4 text-destructive" />
+										</Button>
+									</li>
+								))}
+							</ul>
+						)}
+					</CardContent>
+				</Card>
+			</div>
+		</div>
+	);
+}
