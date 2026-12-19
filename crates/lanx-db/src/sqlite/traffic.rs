@@ -29,6 +29,11 @@ pub(super) fn aggregate(
     let mut seen = Vec::with_capacity(report.metrics.networks.len());
     for network in &report.metrics.networks {
         let interface = network.interface.as_str();
+        // 跳过本地回环接口，避免将本机进程间通信计入对外流量统计
+        // Skip loopback interfaces so local inter-process traffic is not counted as external traffic
+        if is_loopback_interface(interface) {
+            continue;
+        }
         seen.push(interface);
         let current = TrafficState {
             rx_bytes: saturate(network.rx_bytes),
@@ -47,12 +52,20 @@ pub(super) fn aggregate(
             // Out-of-order report: skip the interface and keep the old baseline
             continue;
         }
+        let elapsed_seconds = (current.last_report_ts_ms - previous.last_report_ts_ms) / 1_000;
+        let uptime_delta = current
+            .last_uptime_seconds
+            .saturating_sub(previous.last_uptime_seconds);
+        // 同一主机两次上报之间的 uptime 增量不会远超实际时间间隔，留 1 小时宽限以避开时钟抖动；跳变过大说明混入了不同主机或异常基线
+        // For one host, uptime growth between consecutive reports stays near the elapsed wall time (with a 1-hour grace for clock skew); a larger jump indicates mixed hosts or an invalid baseline
+        let uptime_jumped = uptime_delta > elapsed_seconds.saturating_add(3_600);
         let reset = current.last_uptime_seconds < previous.last_uptime_seconds
             || current.rx_bytes < previous.rx_bytes
-            || current.tx_bytes < previous.tx_bytes;
+            || current.tx_bytes < previous.tx_bytes
+            || uptime_jumped;
         if reset {
-            // 计数器重置或主机重启：增量 0，基线改为当前值
-            // Counter reset or host reboot: no delta, move the baseline to the current values
+            // 计数器重置、主机重启或 uptime 异常跳变：增量 0，基线改为当前值
+            // Counter reset, host reboot or abnormal uptime jump: no delta, move the baseline to the current values
             write_state(transaction, &report.agent_id, interface, &current)?;
             continue;
         }
@@ -185,6 +198,13 @@ fn remove_missing_states(
         statement.execute(params![agent_id, interface])?;
     }
     Ok(())
+}
+
+/// 判断接口名是否为本地回环接口
+/// Return whether the interface name refers to a loopback interface
+fn is_loopback_interface(interface: &str) -> bool {
+    let lower = interface.to_ascii_lowercase();
+    lower == "lo" || lower == "lo0" || lower.starts_with("loopback")
 }
 
 /// 把 u64 饱和到 SQLite INTEGER 能表示的非负范围

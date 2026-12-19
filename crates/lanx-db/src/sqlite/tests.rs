@@ -984,6 +984,87 @@ fn traffic_daily_filters_by_interface_and_range() {
 }
 
 #[test]
+fn traffic_daily_skips_loopback_interfaces() {
+    let store = memory_store();
+    store
+        .save_report(
+            &traffic_report(
+                "example-agent",
+                1_000,
+                100,
+                &[
+                    ("example0", 1_000, 1_000),
+                    ("lo", 1_000, 1_000),
+                    ("lo0", 1_000, 1_000),
+                    ("Loopback Pseudo-Interface 1", 1_000, 1_000),
+                ],
+            ),
+            RECEIVED_BEFORE_UTC_MIDNIGHT,
+        )
+        .expect("save baseline");
+    store
+        .save_report(
+            &traffic_report(
+                "example-agent",
+                7_000,
+                106,
+                &[
+                    ("example0", 1_500, 1_200),
+                    ("lo", 9_000, 9_000),
+                    ("lo0", 9_000, 9_000),
+                    ("Loopback Pseudo-Interface 1", 9_000, 9_000),
+                ],
+            ),
+            RECEIVED_BEFORE_UTC_MIDNIGHT,
+        )
+        .expect("save deltas");
+    assert_eq!(
+        all_traffic(&store, "example-agent"),
+        vec![TrafficDay {
+            day: DAY_2023_11_14.to_owned(),
+            rx_bytes: 500,
+            tx_bytes: 200,
+        }]
+    );
+}
+
+#[test]
+fn traffic_daily_resets_baseline_when_uptime_jumps_from_mixed_hosts() {
+    let store = memory_store();
+    // 模拟两台主机共用同一 agent_id 交替上报：一台 uptime 较长且流量较大，另一台较短且流量较小
+    // Simulate two hosts alternating under the same agent_id: one with longer uptime and larger counters, one with shorter uptime and smaller counters
+    store
+        .save_report(
+            &traffic_report(
+                "example-agent",
+                1_000,
+                10_000,
+                &[("example0", 1_000_000, 1_000_000)],
+            ),
+            RECEIVED_BEFORE_UTC_MIDNIGHT,
+        )
+        .expect("save host a baseline");
+    store
+        .save_report(
+            &traffic_report("example-agent", 7_000, 200, &[("example0", 10_000, 10_000)]),
+            RECEIVED_BEFORE_UTC_MIDNIGHT,
+        )
+        .expect("save host b report");
+    store
+        .save_report(
+            &traffic_report(
+                "example-agent",
+                13_000,
+                10_012,
+                &[("example0", 1_000_500, 1_000_500)],
+            ),
+            RECEIVED_BEFORE_UTC_MIDNIGHT,
+        )
+        .expect("save host a second report");
+    assert!(all_traffic(&store, "example-agent").is_empty());
+}
+
+#[test]
 fn prune_traffic_before_removes_older_days() {
     let store = memory_store();
     store
