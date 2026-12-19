@@ -13,11 +13,10 @@
 
 <!-- Badges -->
 
-![Rust](https://img.shields.io/badge/Rust-stable%20%28edition%202024%29-000000?style=for-the-badge&logo=rust&logoColor=white)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=for-the-badge)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=for-the-badge)](LICENSE)
-[![GitHub Last Commit](https://img.shields.io/github/last-commit/MarchSnow-1/Lanx?style=for-the-badge)](https://github.com/MarchSnow-1/Lanx/commits/main/)
-![GitHub Repo stars](https://img.shields.io/github/stars/MarchSnow-1/Lanx?style=for-the-badge)
+![Rust](https://img.shields.io/badge/Rust-STABLE%202024-3a3a3c?style=for-the-badge&logo=rust&logoColor=white&labelColor=1d1d1f)
+[![GitHub Release](https://img.shields.io/github/v/release/MarchSnow-1/Lanx?style=for-the-badge&include_prereleases&labelColor=1d1d1f)](https://github.com/MarchSnow-1/Lanx/releases)
+![GitHub Repo stars](https://img.shields.io/github/stars/MarchSnow-1/Lanx?style=for-the-badge&labelColor=1d1d1f)
+[![Total Download](https://img.shields.io/github/downloads/MarchSnow-1/Lanx/total?style=for-the-badge&labelColor=1d1d1f)](https://github.com/MarchSnow-1/Lanx/releases)
 
 [English](README.md) | [简体中文](README_zh-Hans.md) | [繁體中文](README_zh-Hant.md)
 
