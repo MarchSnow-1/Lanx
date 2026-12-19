@@ -163,6 +163,36 @@ pub fn validate_profile(profile: &DdnsProfile) -> Result<(), &'static str> {
     {
         return Err("invalid_webhook_config");
     }
+    if !matches!(profile.ipv4_source.as_str(), "egress" | "interface")
+        || !matches!(profile.ipv6_source.as_str(), "egress" | "interface")
+    {
+        return Err("invalid_ip_source");
+    }
+    for iface in [&profile.ipv4_interface, &profile.ipv6_interface] {
+        if iface.len() > 64 || iface.chars().any(|character| character.is_control()) {
+            return Err("invalid_interface");
+        }
+    }
+    if profile.enable_ipv4
+        && profile.ipv4_source == "interface"
+        && profile.ipv4_interface.trim().is_empty()
+    {
+        return Err("missing_interface");
+    }
+    if profile.enable_ipv6
+        && profile.ipv6_source == "interface"
+        && profile.ipv6_interface.trim().is_empty()
+    {
+        return Err("missing_interface");
+    }
+    if profile.notification_group_id.len() > 64
+        || profile
+            .notification_group_id
+            .chars()
+            .any(|character| character.is_control())
+    {
+        return Err("invalid_notification_group");
+    }
     match profile.provider.as_str() {
         "dummy" => Ok(()),
         "webhook" => validate_webhook(profile),
@@ -281,6 +311,67 @@ pub fn addresses_from_report(report: &AgentReport) -> Addresses {
     }
 }
 
+/// 按 DDNS 配置指定的来源（出口 IP 或指定网卡）从上报中解析 IPv4 / IPv6 地址
+/// Resolve IPv4 and IPv6 addresses from a report according to each profile source (egress or named interface)
+pub fn resolve_addresses(report: &AgentReport, profile: &DdnsProfile) -> Addresses {
+    let egress = addresses_from_report(report);
+    let ipv4 = if profile.ipv4_source == "interface" {
+        pick_interface_ipv4(report, &profile.ipv4_interface)
+    } else {
+        egress.ipv4
+    };
+    let ipv6 = if profile.ipv6_source == "interface" {
+        pick_interface_ipv6(report, &profile.ipv6_interface)
+    } else {
+        egress.ipv6
+    };
+    Addresses { ipv4, ipv6 }
+}
+
+fn pick_interface_ipv4(report: &AgentReport, interface: &str) -> Option<String> {
+    let iface = report
+        .metrics
+        .networks
+        .iter()
+        .find(|net| net.interface == interface)?;
+    let mut fallback = None;
+    for raw in &iface.ipv4_addrs {
+        let trimmed = raw.trim();
+        if let Ok(addr) = trimmed.parse::<Ipv4Addr>() {
+            if !addr.is_loopback() && !addr.is_link_local() && !addr.is_unspecified() {
+                return Some(addr.to_string());
+            }
+            if fallback.is_none() {
+                fallback = Some(addr.to_string());
+            }
+        }
+    }
+    fallback
+}
+
+fn pick_interface_ipv6(report: &AgentReport, interface: &str) -> Option<String> {
+    let iface = report
+        .metrics
+        .networks
+        .iter()
+        .find(|net| net.interface == interface)?;
+    let mut fallback = None;
+    for raw in &iface.ipv6_addrs {
+        let trimmed = raw.trim().split('%').next().unwrap_or("").trim();
+        if let Ok(addr) = trimmed.parse::<Ipv6Addr>() {
+            let seg0 = addr.segments()[0];
+            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+            if !addr.is_loopback() && !addr.is_unspecified() && !is_link_local {
+                return Some(addr.to_string());
+            }
+            if fallback.is_none() {
+                fallback = Some(addr.to_string());
+            }
+        }
+    }
+    fallback
+}
+
 /// 一个 agent 与一个 DDNS 配置的同步状态
 /// Synchronisation state of one agent and one DDNS profile
 #[derive(Default)]
@@ -302,15 +393,83 @@ struct WorkerState {
 /// Build the desired-state fingerprint from the profile update time, switches, domains and addresses
 fn desired_fingerprint(profile: &DdnsProfile, addresses: &Addresses) -> String {
     format!(
-        "{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         profile.updated_ms,
         profile.provider,
         profile.enable_ipv4,
         profile.enable_ipv6,
+        profile.ipv4_source,
+        profile.ipv4_interface,
+        profile.ipv6_source,
+        profile.ipv6_interface,
         profile.domains.join(","),
         addresses.ipv4.as_deref().unwrap_or(""),
         addresses.ipv6.as_deref().unwrap_or(""),
     )
+}
+
+fn send_ddns_notification(
+    store: &dyn Store,
+    profile: &DdnsProfile,
+    agent_id: &str,
+    addresses: &Addresses,
+    error: Option<&str>,
+    now_ms: u64,
+) {
+    if profile.notification_group_id.trim().is_empty() {
+        return;
+    }
+    let mut ip_parts = Vec::new();
+    if profile.enable_ipv4
+        && let Some(ip) = addresses.ipv4.as_deref()
+    {
+        ip_parts.push(format!("IPv4: {ip}"));
+    }
+    if profile.enable_ipv6
+        && let Some(ip) = addresses.ipv6.as_deref()
+    {
+        ip_parts.push(format!("IPv6: {ip}"));
+    }
+    let ip_summary = if ip_parts.is_empty() {
+        "-".to_owned()
+    } else {
+        ip_parts.join(", ")
+    };
+    let domains = profile.domains.join(", ");
+    let (event, title, body, value) = match error {
+        None => (
+            "ddns_updated",
+            format!("DDNS updated: {}", profile.name),
+            format!(
+                "Profile: {}\nNode: {}\nDomains: {}\n{}",
+                profile.name, agent_id, domains, ip_summary
+            ),
+            ip_summary,
+        ),
+        Some(err) => (
+            "ddns_failed",
+            format!("DDNS update failed: {}", profile.name),
+            format!(
+                "Profile: {}\nNode: {}\nDomains: {}\n{}\nError: {}",
+                profile.name, agent_id, domains, ip_summary, err
+            ),
+            err.to_owned(),
+        ),
+    };
+    let payload = crate::notifications::NotificationPayload {
+        title,
+        body,
+        rule_name: profile.name.clone(),
+        target: agent_id.to_owned(),
+        event: event.to_owned(),
+        value,
+        timestamp: now_ms,
+    };
+    crate::notifications::send_notification_to_group(
+        store,
+        &profile.notification_group_id,
+        &payload,
+    );
 }
 
 /// 执行一轮 DDNS 同步，供 worker 与测试调用
@@ -360,14 +519,18 @@ where
                 continue;
             }
         };
-        let addresses = addresses_from_report(&report);
-        if addresses.ipv4.is_none() && addresses.ipv6.is_none() {
-            continue;
-        }
         for profile_id in &entry.ddns_profiles {
             let Some(profile) = profile_map.get(profile_id.as_str()) else {
                 continue;
             };
+            let addresses = resolve_addresses(&report, profile);
+            let has_needed_ip = (profile.enable_ipv4 && addresses.ipv4.is_some())
+                || (profile.enable_ipv6 && addresses.ipv6.is_some())
+                || addresses.ipv4.is_some()
+                || addresses.ipv6.is_some();
+            if !has_needed_ip {
+                continue;
+            }
             let key = (agent_id.clone(), profile_id.clone());
             active.insert(key.clone());
             let fingerprint = desired_fingerprint(profile, &addresses);
@@ -392,6 +555,9 @@ where
                     eprintln!(
                         "lanx-server: DDNS update succeeded for agent {agent_id} profile {profile_id}"
                     );
+                    if profile.notify_on_success {
+                        send_ddns_notification(store, profile, agent_id, &addresses, None, now_ms);
+                    }
                 }
                 Err(error) => {
                     task.attempts = task.attempts.saturating_add(1);
@@ -402,6 +568,16 @@ where
                         "lanx-server: DDNS update failed for agent {agent_id} profile {profile_id} attempt {}/{} ({error})",
                         task.attempts, max_attempts
                     );
+                    if profile.notify_on_failure && task.attempts >= max_attempts {
+                        send_ddns_notification(
+                            store,
+                            profile,
+                            agent_id,
+                            &addresses,
+                            Some(&error),
+                            now_ms,
+                        );
+                    }
                 }
             }
         }
@@ -466,6 +642,13 @@ mod tests {
             webhook_request_type: 1,
             webhook_request_body: String::new(),
             webhook_headers: String::new(),
+            ipv4_source: "egress".to_owned(),
+            ipv4_interface: String::new(),
+            ipv6_source: "egress".to_owned(),
+            ipv6_interface: String::new(),
+            notification_group_id: String::new(),
+            notify_on_success: false,
+            notify_on_failure: true,
             created_ms: 1_000,
             updated_ms: 1_000,
         }

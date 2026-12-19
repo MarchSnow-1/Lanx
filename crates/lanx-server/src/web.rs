@@ -3494,6 +3494,53 @@ impl WebApp {
                 .unwrap_or(1),
             webhook_request_body,
             webhook_headers,
+            ipv4_source: body
+                .ipv4_source
+                .map(|value| value.trim().to_ascii_lowercase())
+                .filter(|value| !value.is_empty())
+                .or_else(|| existing.as_ref().map(|profile| profile.ipv4_source.clone()))
+                .unwrap_or_else(|| "egress".to_owned()),
+            ipv4_interface: body
+                .ipv4_interface
+                .map(|value| value.trim().to_owned())
+                .or_else(|| {
+                    existing
+                        .as_ref()
+                        .map(|profile| profile.ipv4_interface.clone())
+                })
+                .unwrap_or_default(),
+            ipv6_source: body
+                .ipv6_source
+                .map(|value| value.trim().to_ascii_lowercase())
+                .filter(|value| !value.is_empty())
+                .or_else(|| existing.as_ref().map(|profile| profile.ipv6_source.clone()))
+                .unwrap_or_else(|| "egress".to_owned()),
+            ipv6_interface: body
+                .ipv6_interface
+                .map(|value| value.trim().to_owned())
+                .or_else(|| {
+                    existing
+                        .as_ref()
+                        .map(|profile| profile.ipv6_interface.clone())
+                })
+                .unwrap_or_default(),
+            notification_group_id: body
+                .notification_group_id
+                .map(|value| value.trim().to_owned())
+                .or_else(|| {
+                    existing
+                        .as_ref()
+                        .map(|profile| profile.notification_group_id.clone())
+                })
+                .unwrap_or_default(),
+            notify_on_success: body
+                .notify_on_success
+                .or_else(|| existing.as_ref().map(|profile| profile.notify_on_success))
+                .unwrap_or(false),
+            notify_on_failure: body
+                .notify_on_failure
+                .or_else(|| existing.as_ref().map(|profile| profile.notify_on_failure))
+                .unwrap_or(true),
             created_ms: existing
                 .as_ref()
                 .map(|profile| profile.created_ms)
@@ -4442,6 +4489,13 @@ struct DdnsProfileUpsertBody {
     webhook_request_type: Option<u8>,
     webhook_request_body: Option<String>,
     webhook_headers: Option<String>,
+    ipv4_source: Option<String>,
+    ipv4_interface: Option<String>,
+    ipv6_source: Option<String>,
+    ipv6_interface: Option<String>,
+    notification_group_id: Option<String>,
+    notify_on_success: Option<bool>,
+    notify_on_failure: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -4492,6 +4546,13 @@ struct DdnsProfileView {
     webhook_request_type: u8,
     webhook_request_body: String,
     webhook_headers: String,
+    ipv4_source: String,
+    ipv4_interface: String,
+    ipv6_source: String,
+    ipv6_interface: String,
+    notification_group_id: String,
+    notify_on_success: bool,
+    notify_on_failure: bool,
     created_ms: u64,
     updated_ms: u64,
 }
@@ -4515,6 +4576,13 @@ impl DdnsProfileView {
             webhook_request_type: profile.webhook_request_type,
             webhook_request_body: String::new(),
             webhook_headers: String::new(),
+            ipv4_source: profile.ipv4_source.clone(),
+            ipv4_interface: profile.ipv4_interface.clone(),
+            ipv6_source: profile.ipv6_source.clone(),
+            ipv6_interface: profile.ipv6_interface.clone(),
+            notification_group_id: profile.notification_group_id.clone(),
+            notify_on_success: profile.notify_on_success,
+            notify_on_failure: profile.notify_on_failure,
             created_ms: profile.created_ms,
             updated_ms: profile.updated_ms,
         }

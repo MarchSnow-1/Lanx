@@ -994,6 +994,13 @@ mod tests {
             webhook_request_type: 1,
             webhook_request_body: String::new(),
             webhook_headers: String::new(),
+            ipv4_source: "egress".to_owned(),
+            ipv4_interface: String::new(),
+            ipv6_source: "egress".to_owned(),
+            ipv6_interface: String::new(),
+            notification_group_id: String::new(),
+            notify_on_success: false,
+            notify_on_failure: true,
             created_ms: 1_000,
             updated_ms: 1_000,
         }

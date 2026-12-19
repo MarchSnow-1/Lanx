@@ -1219,6 +1219,29 @@ fn apply_alert_outcome(
     let _ = store.upsert_alert_state(&next);
 }
 
+/// 向指定通知组内所有已启用的渠道投递一次通知
+/// Deliver one notification to every enabled channel in the named group
+pub fn send_notification_to_group(
+    store: &dyn Store,
+    group_id: &str,
+    payload: &NotificationPayload,
+) {
+    if group_id.trim().is_empty() {
+        return;
+    }
+    let Ok(groups) = store.list_notification_groups() else {
+        return;
+    };
+    let Ok(channels) = store.list_notification_channels() else {
+        return;
+    };
+    let group_map: BTreeMap<String, NotificationGroup> =
+        groups.into_iter().map(|g| (g.id.clone(), g)).collect();
+    let channel_map: BTreeMap<String, NotificationChannel> =
+        channels.into_iter().map(|c| (c.id.clone(), c)).collect();
+    dispatch_to_group(group_id, payload, &group_map, &channel_map);
+}
+
 fn dispatch_to_group(
     group_id: &str,
     payload: &NotificationPayload,
