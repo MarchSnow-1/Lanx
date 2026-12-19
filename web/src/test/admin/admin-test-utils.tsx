@@ -142,6 +142,13 @@ export function makeDdnsProfile(
 ): DdnsProfile {
 	return {
 		id: "ddns-example-000001",
+		ipv4_source: "egress",
+		ipv4_interface: "",
+		ipv6_source: "egress",
+		ipv6_interface: "",
+		notification_group_id: "",
+		notify_on_success: false,
+		notify_on_failure: true,
 		name: "Example DDNS",
 		provider: "cloudflare",
 		enable_ipv4: true,

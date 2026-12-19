@@ -373,7 +373,11 @@ export default function NotificationPage({
 		try {
 			const res = await testNotificationChannel(id);
 			if (res.ok) {
-				toast.success(res.message || t("Admin.TestSendSuccess"));
+				const message =
+					res.message && res.message.trim().toLowerCase() !== "ok"
+						? res.message
+						: t("Admin.TestSendSuccess");
+				toast.success(message);
 			} else {
 				toast.error(res.message || t("Admin.TestSendFailed"));
 			}

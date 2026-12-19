@@ -221,6 +221,13 @@ export interface DdnsProfile {
 	webhook_request_type: number;
 	webhook_request_body: string;
 	webhook_headers: string;
+	ipv4_source: string;
+	ipv4_interface: string;
+	ipv6_source: string;
+	ipv6_interface: string;
+	notification_group_id: string;
+	notify_on_success: boolean;
+	notify_on_failure: boolean;
 	created_ms?: number;
 	updated_ms?: number;
 }
@@ -240,6 +247,13 @@ export interface DdnsProfileInput {
 	webhook_request_type: number;
 	webhook_request_body: string;
 	webhook_headers: string;
+	ipv4_source: string;
+	ipv4_interface: string;
+	ipv6_source: string;
+	ipv6_interface: string;
+	notification_group_id: string;
+	notify_on_success: boolean;
+	notify_on_failure: boolean;
 }
 
 export interface AdminLink {

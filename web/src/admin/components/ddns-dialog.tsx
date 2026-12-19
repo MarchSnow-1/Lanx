@@ -1,17 +1,23 @@
 // DDNS 配置弹窗：DDNS 表单布局，按 provider 展示凭据与 webhook 字段
 // DDNS profile dialog: DDNS form layout showing credential and webhook fields by provider
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { updateAgentDdnsBinding } from "@/admin/api/agents";
+import {
+	getAdminAgentDetail,
+	updateAgentDdnsBinding,
+} from "@/admin/api/agents";
 import { saveDdnsProfile } from "@/admin/api/ddns";
+import { fetchNotificationGroups } from "@/admin/api/notifications";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
 import type {
 	AdminAgent,
+	AdminAgentInterface,
 	DdnsProfile,
 	DdnsProfileInput,
+	NotificationGroup,
 } from "@/admin/types/admin";
 import { Field } from "./field";
 import { Button } from "./ui/button";
@@ -63,6 +69,7 @@ export const DDNS_REQUEST_TYPE_OPTIONS = [
 const MAX_NAME_LENGTH = 128;
 const MAX_DOMAINS = 256;
 const UNBOUND_AGENT_VALUE = "__none__";
+const NO_GROUP_VALUE = "__none__";
 
 // 将提供商内部标识转换为可读名称，未知值保留原文
 // Map internal provider identifiers to human-readable labels, keeping unknown values as-is
@@ -200,6 +207,15 @@ export function DdnsDialog({
 	const [webhookHeaders, setWebhookHeaders] = useState("");
 	const [webhookRequestBody, setWebhookRequestBody] = useState("");
 	const [boundAgentId, setBoundAgentId] = useState<string>(UNBOUND_AGENT_VALUE);
+	const [ipv4Source, setIpv4Source] = useState("egress");
+	const [ipv4Interface, setIpv4Interface] = useState("");
+	const [ipv6Source, setIpv6Source] = useState("egress");
+	const [ipv6Interface, setIpv6Interface] = useState("");
+	const [groupId, setGroupId] = useState(NO_GROUP_VALUE);
+	const [notifyOnSuccess, setNotifyOnSuccess] = useState(false);
+	const [notifyOnFailure, setNotifyOnFailure] = useState(true);
+	const [groups, setGroups] = useState<NotificationGroup[]>([]);
+	const [interfaces, setInterfaces] = useState<AdminAgentInterface[]>([]);
 	const [errors, setErrors] = useState<FieldErrors>({});
 	const [generalError, setGeneralError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -210,7 +226,14 @@ export function DdnsDialog({
 			profile?.provider ??
 				(providers.includes("dummy") ? "dummy" : (providers[0] ?? "dummy")),
 		);
-		setDomainsText((profile?.domains ?? []).join(", "));
+		setDomainsText((profile?.domains ?? []).join("\n"));
+		setIpv4Source(profile?.ipv4_source ?? "egress");
+		setIpv4Interface(profile?.ipv4_interface ?? "");
+		setIpv6Source(profile?.ipv6_source ?? "egress");
+		setIpv6Interface(profile?.ipv6_interface ?? "");
+		setGroupId(profile?.notification_group_id || NO_GROUP_VALUE);
+		setNotifyOnSuccess(profile?.notify_on_success ?? false);
+		setNotifyOnFailure(profile?.notify_on_failure ?? true);
 		setEnableIPv4(profile?.enable_ipv4 ?? true);
 		setEnableIPv6(profile?.enable_ipv6 ?? false);
 		setMaxRetries(String(profile?.max_retries ?? 3));
@@ -230,6 +253,39 @@ export function DdnsDialog({
 		setErrors({});
 		setGeneralError(null);
 	};
+
+	useEffect(() => {
+		if (!open) return;
+		let cancelled = false;
+		fetchNotificationGroups()
+			.then((items) => {
+				if (!cancelled) setGroups(items);
+			})
+			.catch(() => {
+				if (!cancelled) setGroups([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open]);
+
+	useEffect(() => {
+		if (!open || boundAgentId === UNBOUND_AGENT_VALUE) {
+			setInterfaces([]);
+			return;
+		}
+		let cancelled = false;
+		getAdminAgentDetail(boundAgentId)
+			.then((detail) => {
+				if (!cancelled) setInterfaces(detail?.interfaces ?? []);
+			})
+			.catch(() => {
+				if (!cancelled) setInterfaces([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, boundAgentId]);
 
 	const needsAccessId = provider === "tencentcloud" || provider === "webhook";
 	const needsAccessSecret = provider !== "dummy";
@@ -349,6 +405,13 @@ export function DdnsDialog({
 				webhook_request_type: requestType,
 				webhook_request_body: webhookRequestBody,
 				webhook_headers: webhookHeaders,
+				ipv4_source: ipv4Source,
+				ipv4_interface: ipv4Source === "interface" ? ipv4Interface : "",
+				ipv6_source: ipv6Source,
+				ipv6_interface: ipv6Source === "interface" ? ipv6Interface : "",
+				notification_group_id: groupId === NO_GROUP_VALUE ? "" : groupId,
+				notify_on_success: notifyOnSuccess,
+				notify_on_failure: notifyOnFailure,
 			};
 			const saved = await saveDdnsProfile(input);
 			const savedId = saved?.id ?? profile?.id;
@@ -442,31 +505,18 @@ export function DdnsDialog({
 										</SelectContent>
 									</Select>
 								</Field>
-								<Field
-									label={t("MaximumRetryAttempts")}
-									description={t("DDNSForm.MaxRetriesHint")}
-									error={errors.maxRetries}
-									htmlFor={`ddns-max-retries-${idSuffix}`}
-								>
-									<Input
-										id={`ddns-max-retries-${idSuffix}`}
-										type="number"
-										min={1}
-										max={10}
-										placeholder="3"
-										value={maxRetries}
-										onChange={(event) => setMaxRetries(event.target.value)}
-									/>
-								</Field>
 							</div>
 							<Field
-								label={`${t("Domains")}${t("SeparateWithComma")}`}
+								label={t("Domains")}
+								description={t("DDNSForm.DomainsHint")}
 								error={errors.domains}
 								htmlFor={`ddns-domains-${idSuffix}`}
 							>
-								<Input
+								<Textarea
 									id={`ddns-domains-${idSuffix}`}
-									placeholder="www.example.com, home.example.com"
+									className="resize-y"
+									rows={3}
+									placeholder={"www.example.com\nhome.example.com"}
 									value={domainsText}
 									onChange={(event) => setDomainsText(event.target.value)}
 								/>
@@ -620,43 +670,192 @@ export function DdnsDialog({
 									</Select>
 								</Field>
 							)}
-							<div className="space-y-1.5">
+							{[
+								{
+									key: "ipv4",
+									label: "IPv4",
+									enabled: enableIPv4,
+									setEnabled: setEnableIPv4,
+									source: ipv4Source,
+									setSource: setIpv4Source,
+									iface: ipv4Interface,
+									setIface: setIpv4Interface,
+								},
+								{
+									key: "ipv6",
+									label: "IPv6",
+									enabled: enableIPv6,
+									setEnabled: setEnableIPv6,
+									source: ipv6Source,
+									setSource: setIpv6Source,
+									iface: ipv6Interface,
+									setIface: setIpv6Interface,
+								},
+							].map((section) => {
+								const selectedIface = interfaces.find(
+									(item) => item.name === section.iface,
+								);
+								const previewIps = selectedIface
+									? section.key === "ipv4"
+										? selectedIface.ipv4_addrs
+										: selectedIface.ipv6_addrs
+									: [];
+								return (
+									<div
+										key={section.key}
+										className="space-y-2 rounded-md border p-3"
+									>
+										<div className="flex items-center gap-2">
+											<Checkbox
+												id={`ddns-${section.key}-${idSuffix}`}
+												checked={section.enabled}
+												onCheckedChange={(checked) =>
+													section.setEnabled(checked === true)
+												}
+											/>
+											<Label
+												htmlFor={`ddns-${section.key}-${idSuffix}`}
+												className="text-sm"
+											>
+												{`${t("Enable")} ${section.label}`}
+											</Label>
+										</div>
+										{section.enabled && (
+											<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+												<Field label={t("DDNSForm.IPSource")}>
+													<Select
+														value={section.source}
+														onValueChange={section.setSource}
+													>
+														<SelectTrigger
+															data-testid={`admin-ddns-${section.key}-source`}
+														>
+															<SelectValue />
+														</SelectTrigger>
+														<SelectContent>
+															<SelectItem value="egress">
+																{t("DDNSForm.IPSourceEgress")}
+															</SelectItem>
+															<SelectItem value="interface">
+																{t("DDNSForm.IPSourceInterface")}
+															</SelectItem>
+														</SelectContent>
+													</Select>
+												</Field>
+												{section.source === "interface" && (
+													<Field
+														label={t("DDNSForm.NetworkInterface")}
+														description={
+															previewIps.length > 0
+																? `${t("DDNSForm.CurrentIP")}: ${previewIps.join(", ")}`
+																: boundAgentId === UNBOUND_AGENT_VALUE
+																	? t("DDNSForm.SelectNodeFirst")
+																	: undefined
+														}
+													>
+														<Select
+															value={section.iface}
+															onValueChange={section.setIface}
+														>
+															<SelectTrigger
+																data-testid={`admin-ddns-${section.key}-interface`}
+															>
+																<SelectValue
+																	placeholder={t("DDNSForm.SelectInterface")}
+																/>
+															</SelectTrigger>
+															<SelectContent>
+																{interfaces.map((item) => (
+																	<SelectItem key={item.name} value={item.name}>
+																		{item.name}
+																	</SelectItem>
+																))}
+															</SelectContent>
+														</Select>
+													</Field>
+												)}
+											</div>
+										)}
+									</div>
+								);
+							})}
+							<p className="text-xs text-muted-foreground">
+								{t("DDNSForm.IPVersionHint")}
+							</p>
+							<Field label={t("DDNSForm.NotifyGroup")}>
+								<Select value={groupId} onValueChange={setGroupId}>
+									<SelectTrigger data-testid="admin-ddns-notify-group">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={NO_GROUP_VALUE}>
+											{t("DDNSForm.NoNotifyGroup")}
+										</SelectItem>
+										{groups.map((group) => (
+											<SelectItem key={group.id} value={group.id}>
+												{group.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Field>
+							{groupId !== NO_GROUP_VALUE && (
 								<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
 									<div className="flex items-center gap-2">
 										<Checkbox
-											id={`ddns-ipv4-${idSuffix}`}
-											checked={enableIPv4}
+											id={`ddns-notify-success-${idSuffix}`}
+											checked={notifyOnSuccess}
 											onCheckedChange={(checked) =>
-												setEnableIPv4(checked === true)
+												setNotifyOnSuccess(checked === true)
 											}
 										/>
 										<Label
-											htmlFor={`ddns-ipv4-${idSuffix}`}
+											htmlFor={`ddns-notify-success-${idSuffix}`}
 											className="text-sm"
 										>
-											{`${t("Enable")} IPv4`}
+											{t("DDNSForm.NotifyOnSuccess")}
 										</Label>
 									</div>
 									<div className="flex items-center gap-2">
 										<Checkbox
-											id={`ddns-ipv6-${idSuffix}`}
-											checked={enableIPv6}
+											id={`ddns-notify-failure-${idSuffix}`}
+											checked={notifyOnFailure}
 											onCheckedChange={(checked) =>
-												setEnableIPv6(checked === true)
+												setNotifyOnFailure(checked === true)
 											}
 										/>
 										<Label
-											htmlFor={`ddns-ipv6-${idSuffix}`}
+											htmlFor={`ddns-notify-failure-${idSuffix}`}
 											className="text-sm"
 										>
-											{`${t("Enable")} IPv6`}
+											{t("DDNSForm.NotifyOnFailure")}
 										</Label>
 									</div>
 								</div>
-								<p className="text-xs text-muted-foreground">
-									{t("DDNSForm.IPVersionHint")}
-								</p>
-							</div>
+							)}
+							<details className="rounded-md border p-3">
+								<summary className="cursor-pointer text-sm font-medium">
+									{t("DDNSForm.AdvancedOptions")}
+								</summary>
+								<div className="mt-3">
+									<Field
+										label={t("MaximumRetryAttempts")}
+										description={t("DDNSForm.MaxRetriesHint")}
+										error={errors.maxRetries}
+										htmlFor={`ddns-max-retries-${idSuffix}`}
+									>
+										<Input
+											id={`ddns-max-retries-${idSuffix}`}
+											type="number"
+											min={1}
+											max={10}
+											placeholder="3"
+											value={maxRetries}
+											onChange={(event) => setMaxRetries(event.target.value)}
+										/>
+									</Field>
+								</div>
+							</details>
 							{generalError ? (
 								<p
 									role="alert"

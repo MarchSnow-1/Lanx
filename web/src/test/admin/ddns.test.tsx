@@ -126,9 +126,7 @@ describe("admin DDNS page", () => {
 			await within(dialog).findByText("Admin.InvalidMaxRetries"),
 		).toBeInTheDocument();
 
-		const domainsInput = within(dialog).getByLabelText(
-			"DomainsSeparateWithComma",
-		);
+		const domainsInput = within(dialog).getByLabelText("Domains");
 		await user.type(domainsInput, "bad domain");
 		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
 		expect(
@@ -160,6 +158,13 @@ describe("admin DDNS page", () => {
 					webhook_request_type: 1,
 					webhook_request_body: "",
 					webhook_headers: "",
+					ipv4_source: "egress",
+					ipv4_interface: "",
+					ipv6_source: "egress",
+					ipv6_interface: "",
+					notification_group_id: "",
+					notify_on_success: false,
+					notify_on_failure: true,
 				},
 			]),
 		);

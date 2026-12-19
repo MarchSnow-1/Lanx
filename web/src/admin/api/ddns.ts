@@ -31,6 +31,16 @@ export function normalizeDdnsProfile(value: unknown): DdnsProfile | null {
 		webhook_request_type: asNumber(record.webhook_request_type, 1),
 		webhook_request_body: asString(record.webhook_request_body),
 		webhook_headers: asString(record.webhook_headers),
+		ipv4_source: asString(record.ipv4_source, "egress"),
+		ipv4_interface: asString(record.ipv4_interface),
+		ipv6_source: asString(record.ipv6_source, "egress"),
+		ipv6_interface: asString(record.ipv6_interface),
+		notification_group_id: asString(record.notification_group_id),
+		notify_on_success: asBoolean(record.notify_on_success),
+		notify_on_failure:
+			record.notify_on_failure === undefined
+				? true
+				: asBoolean(record.notify_on_failure),
 		created_ms:
 			typeof record.created_ms === "number" ? record.created_ms : undefined,
 		updated_ms:
