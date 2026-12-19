@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+web/src/lib/geo/geo-json-string.ts linguist-generated=true
