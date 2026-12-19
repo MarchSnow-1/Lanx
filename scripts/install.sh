@@ -1551,6 +1551,41 @@ EOF
     say "已写入 agent 配置：${_cfg_path}（权限 0600）" "wrote agent configuration: ${_cfg_path} (mode 0600)"
 }
 
+stop_existing_service() {
+    _svc="$1"
+    [ "$INSTALL_SERVICE" = "1" ] && [ "$INIT_SYSTEM" != "none" ] || return 0
+    case "$INIT_SYSTEM" in
+        systemd)
+            [ -f "/etc/systemd/system/${_svc}.service" ] || return 0
+            ;;
+        openrc)
+            [ -f "/etc/init.d/${_svc}" ] || return 0
+            ;;
+        runit)
+            [ -e "$(runit_service_dir "$_svc")" ] || return 0
+            ;;
+        sysvinit)
+            [ -x "/etc/init.d/${_svc}" ] || return 0
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+    # 覆盖二进制与服务脚本前先停止旧服务，避免 OpenRC 等管理器残留 started 状态或 pidfile 失步
+    # Stop any existing service before replacing the binary and service script to avoid stale started state or pidfile mismatch
+    say "停止已有服务：${_svc}" "stopping existing service: ${_svc}"
+    if [ "$DRY_RUN" = "1" ]; then
+        say "[dry-run] stop ${_svc}" "[dry-run] stop ${_svc}"
+        return 0
+    fi
+    case "$INIT_SYSTEM" in
+        systemd) systemctl stop "$_svc" >/dev/null 2>&1 || true ;;
+        openrc) rc-service "$_svc" stop >/dev/null 2>&1 || true ;;
+        runit) sv down "$_svc" >/dev/null 2>&1 || true ;;
+        sysvinit) "/etc/init.d/${_svc}" stop >/dev/null 2>&1 || true ;;
+    esac
+}
+
 do_install() {
     _role="$1"
     ensure_root_if_needed
@@ -1571,14 +1606,11 @@ do_install() {
         validate_agent_inputs
     fi
 
-    _was_running=0
-    if [ "$INSTALL_SERVICE" = "1" ] && [ "$INIT_SYSTEM" != "none" ] && service_is_active "$_svc"; then
-        _was_running=1
-    fi
-
     resolve_binary "$_role"
     ensure_system_user "$RUN_USER"
     _run_group=$(user_group "$RUN_USER")
+
+    stop_existing_service "$_svc"
 
     say "安装 ${_bin_name} 到 ${_bin_path}" "installing ${_bin_name} to ${_bin_path}"
     atomic_install_file "$RESOLVED_BIN" "$_bin_path" 0755
@@ -1607,13 +1639,8 @@ do_install() {
     if [ "$INSTALL_SERVICE" = "1" ] && [ "$INIT_SYSTEM" != "none" ]; then
         register_service "$_role" "$_bin_path" "$_cfg_path" "$RUN_USER" "$_run_group"
         if [ "$START_SERVICE" = "1" ]; then
-            if [ "$_was_running" = "1" ]; then
-                say "重启服务：${_svc}" "restarting service: ${_svc}"
-                service_control "$_svc" restart || die "服务重启失败，请运行 lanx logs ${_role} 查看日志" "failed to restart ${_svc}; check logs with lanx logs ${_role}"
-            else
-                say "启动服务：${_svc}" "starting service: ${_svc}"
-                service_control "$_svc" start || die "服务启动失败，请运行 lanx logs ${_role} 查看日志" "failed to start ${_svc}; check logs with lanx logs ${_role}"
-            fi
+            say "启动服务：${_svc}" "starting service: ${_svc}"
+            service_control "$_svc" start || die "服务启动失败，请运行 lanx logs ${_role} 查看日志" "failed to start ${_svc}; check logs with lanx logs ${_role}"
         else
             say "已跳过启动（--no-start），稍后运行：lanx start ${_role}" "start skipped (--no-start); run later: lanx start ${_role}"
         fi
