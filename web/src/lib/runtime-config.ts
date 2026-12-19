@@ -39,6 +39,7 @@ export interface PublicConfig {
 	theme_color: string;
 	size_unit: SizeUnit;
 	speed_unit: SpeedUnit;
+	server_version: string;
 }
 
 const DEFAULT_FETCH_INTERVAL_MS = 5000;
@@ -129,6 +130,7 @@ function buildEnvDefaults(): PublicConfig {
 		theme_color: viteEnv("THEME_COLOR") ?? "",
 		size_unit: viteEnv("SIZE_UNIT") === "binary" ? "binary" : "decimal",
 		speed_unit: viteEnv("SPEED_UNIT") === "bytes" ? "bytes" : "bits",
+		server_version: "",
 	};
 }
 
@@ -269,6 +271,11 @@ function parsePublicConfig(
 	}
 	const links = parseLinks(raw.links);
 	if (links) result.links = links;
+	// 服务端未下发 server_version 时保持为空，前台据此不显示版本号
+	// Keep server_version empty when the server withholds it so the frontend shows no version
+	if (typeof raw.server_version === "string") {
+		result.server_version = raw.server_version;
+	}
 	const interval = parseIntervalMs(raw.fetch_interval_ms);
 	if (interval !== undefined) result.fetch_interval_ms = interval;
 	return result;

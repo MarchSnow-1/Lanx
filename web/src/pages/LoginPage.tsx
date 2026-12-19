@@ -17,6 +17,7 @@ import {
 } from "@/lib/lanx-api";
 import { safeInternalPath } from "@/lib/navigation";
 import { resetQueryCache } from "@/lib/queryClient";
+import { useRuntimeConfig } from "@/lib/runtime-config";
 
 function base64UrlToArrayBuffer(base64url: string): ArrayBuffer {
 	const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/");
@@ -96,6 +97,7 @@ export function LoginPage() {
 	const navigate = useNavigate();
 	const location = useLocation();
 	const authStatus = useAuthStatus();
+	const version = useRuntimeConfig().server_version;
 	const next = safeInternalPath(
 		new URLSearchParams(location.search).get("next"),
 	);
@@ -343,6 +345,14 @@ export function LoginPage() {
 					)}
 				</form>
 			</main>
+			{version && (
+				<p
+					className="mt-6 text-[13px] font-light tracking-tight text-neutral-600/50 dark:text-neutral-300/50"
+					data-testid="login-version"
+				>
+					{`Lanx v${version}`}
+				</p>
+			)}
 		</div>
 	);
 }

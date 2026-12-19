@@ -154,7 +154,8 @@ function isAdminAgentLike(value: unknown): value is AdminAgent {
 		isNullableString(value.hostname) &&
 		isNullableString(value.os) &&
 		isNullableString(value.arch) &&
-		isNullableString(value.agent_version) &&
+		(value.agent_version === undefined ||
+			isNullableString(value.agent_version)) &&
 		isNullableFiniteNumber(value.created_at_ms)
 	);
 }
@@ -175,7 +176,8 @@ function isAgentReportLike(value: unknown): value is AgentReport {
 		typeof value.hostname !== "string" ||
 		typeof value.os !== "string" ||
 		typeof value.arch !== "string" ||
-		typeof value.agent_version !== "string" ||
+		(value.agent_version !== undefined &&
+			typeof value.agent_version !== "string") ||
 		typeof value.timestamp_ms !== "number"
 	) {
 		return false;
@@ -273,7 +275,8 @@ function isAgentSummaryLike(value: unknown): value is AgentSummary {
 		typeof value.hostname === "string" &&
 		typeof value.os === "string" &&
 		typeof value.arch === "string" &&
-		typeof value.agent_version === "string" &&
+		(value.agent_version === undefined ||
+			typeof value.agent_version === "string") &&
 		typeof value.last_seen_ms === "number" &&
 		typeof value.online === "boolean" &&
 		(value.latest === null || isAgentReportLike(value.latest))
@@ -322,7 +325,8 @@ function isPublicAgentLike(value: unknown): value is PublicAgentSummary {
 		typeof value.hostname === "string" &&
 		typeof value.os === "string" &&
 		typeof value.arch === "string" &&
-		typeof value.agent_version === "string" &&
+		(value.agent_version === undefined ||
+			typeof value.agent_version === "string") &&
 		isFiniteNumber(value.last_seen_ms) &&
 		typeof value.online === "boolean" &&
 		numericKeys.every((key) => isNullableNumber(value[key])) &&

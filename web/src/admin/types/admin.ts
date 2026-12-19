@@ -279,6 +279,7 @@ export interface AdminSettings {
 	show_ip_info: boolean;
 	show_server_detail_summary: boolean;
 	show_online_periods: boolean;
+	show_version: boolean;
 	offline_after_seconds: number;
 	fetch_interval_ms: number;
 	font_family: string;
@@ -308,6 +309,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	show_ip_info: false,
 	show_server_detail_summary: false,
 	show_online_periods: false,
+	show_version: true,
 	offline_after_seconds: 180,
 	fetch_interval_ms: 5000,
 	font_family: "Inter, system-ui, sans-serif",

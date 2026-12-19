@@ -874,6 +874,7 @@
 		"DisableIndex": "隱藏顯示序號",
 		"ShowIpInfo": "顯示 IP 資訊",
 		"ShowServerDetailSummary": "顯示主機詳情摘要",
+		"ShowVersion": "顯示版本號",
 		"ShowOnlinePeriods": "登入後顯示線上/離線詳細時段",
 		"OfflineAfterSeconds": "離線等待期（秒）",
 		"OfflineAfterSecondsHint": "連續多久未收到有效回報才判定為離線（5–3600 秒，預設 180 秒）",

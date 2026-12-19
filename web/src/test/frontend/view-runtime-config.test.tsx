@@ -215,6 +215,7 @@ describe("运行时配置与环境映射", () => {
 							disable_index: true,
 							show_ip_info: true,
 							show_server_detail_summary: true,
+							server_version: "1.2.3",
 							fetch_interval_ms: 8000,
 							font_family: "Example Sans",
 							theme_color: "#ff0000",
@@ -228,6 +229,7 @@ describe("运行时配置与环境映射", () => {
 			{ name: "Docs", url: "https://example.com/docs" },
 		]);
 		expect(config.default_locale).toBe("en-US");
+		expect(config.server_version).toBe("1.2.3");
 		expect(getRuntimeConfig().fetch_interval_ms).toBe(8000);
 		expect(document.title).toBe("Example Dashboard");
 		expect(getEnv("NEXT_PUBLIC_ShowFlag")).toBe("true");
@@ -284,6 +286,7 @@ describe("运行时配置与环境映射", () => {
 		expect(config.show_tag).toBe(false);
 		expect(config.fetch_interval_ms).toBe(5000);
 		expect(config.theme_color).toBe("");
+		expect(config.server_version).toBe("");
 		expect(config.links).toEqual([]);
 		expect(getEnv("NEXT_PUBLIC_ShowTag")).toBe("false");
 		expect(getEnv("NEXT_PUBLIC_Unknown")).toBeUndefined();

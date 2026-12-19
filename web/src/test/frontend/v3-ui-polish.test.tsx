@@ -20,7 +20,10 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { ModeToggle } from "@/components/ThemeSwitcher";
 import { detectBrowserLanguage } from "@/i18n";
 import { setAuthStatus } from "@/lib/auth";
-import { getRuntimeConfig } from "@/lib/runtime-config";
+import {
+	getRuntimeConfig,
+	resetPublicConfigForTests,
+} from "@/lib/runtime-config";
 
 const mockNavigate = vi.fn();
 
@@ -36,6 +39,7 @@ afterEach(() => {
 	cleanup();
 	localStorage.clear();
 	setAuthStatus("anonymous");
+	resetPublicConfigForTests();
 	mockNavigate.mockReset();
 	vi.restoreAllMocks();
 });
@@ -104,8 +108,8 @@ describe("frontend UI polish", () => {
 		expect(localStorage.getItem("test-theme")).toBe("light");
 	});
 
-	it("hides version in Footer when anonymous and shows it when authenticated", () => {
-		setAuthStatus("anonymous");
+	it("shows version in Footer only when the server sends it", () => {
+		resetPublicConfigForTests();
 		const { rerender } = render(<Footer />);
 
 		expect(screen.getByText("Lanx -")).toBeInTheDocument();
@@ -118,11 +122,9 @@ describe("frontend UI polish", () => {
 			"https://github.com/MarchSnow-1/Lanx",
 		);
 
-		setAuthStatus("authenticated");
+		resetPublicConfigForTests({ server_version: "1.2.3" });
 		rerender(<Footer />);
-		expect(
-			screen.getByText(new RegExp(`Lanx v\\d+\\.\\d+\\.\\d+.* -`)),
-		).toBeInTheDocument();
+		expect(screen.getByText(/Lanx v1\.2\.3.* -/)).toBeInTheDocument();
 	});
 
 	it("navigates to /admin on user icon click and shows LogOut button when authenticated", async () => {

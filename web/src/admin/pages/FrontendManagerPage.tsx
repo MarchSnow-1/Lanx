@@ -201,6 +201,7 @@ export default function FrontendManagerPage() {
 			| "show_ip_info"
 			| "show_server_detail_summary"
 			| "show_online_periods"
+			| "show_version"
 		>,
 		label: string,
 		checked: boolean,
@@ -361,6 +362,11 @@ export default function FrontendManagerPage() {
 							"show_online_periods",
 							t("Admin.ShowOnlinePeriods"),
 							form.show_online_periods,
+						)}
+						{checkRow(
+							"show_version",
+							t("Admin.ShowVersion"),
+							form.show_version,
 						)}
 					</div>
 					{generalError ? (

@@ -54,7 +54,8 @@ describe("admin settings", () => {
 			3000,
 		);
 		const switches = screen.getByTestId("admin-setting-switches");
-		expect(within(switches).getAllByRole("checkbox").length).toBe(12);
+		expect(within(switches).getAllByRole("checkbox").length).toBe(13);
+		expect(screen.getByTestId("admin-setting-show_version")).toBeChecked();
 		expect(
 			screen.getByTestId("admin-custom-code-user-tip"),
 		).toBeInTheDocument();

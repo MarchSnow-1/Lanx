@@ -74,7 +74,7 @@ export interface AgentReport {
 	hostname: string;
 	os: string;
 	arch: string;
-	agent_version: string;
+	agent_version?: string;
 	timestamp_ms: number;
 	os_name?: string | null;
 	os_version?: string | null;
@@ -90,7 +90,7 @@ export interface AgentSummary {
 	hostname: string;
 	os: string;
 	arch: string;
-	agent_version: string;
+	agent_version?: string;
 	last_seen_ms: number;
 	online: boolean;
 	latest: AgentReport | null;
@@ -142,7 +142,7 @@ export interface PublicAgentSummary {
 	hostname: string;
 	os: string;
 	arch: string;
-	agent_version: string;
+	agent_version?: string;
 	last_seen_ms: number;
 	online: boolean;
 	uptime_seconds: number | null;
