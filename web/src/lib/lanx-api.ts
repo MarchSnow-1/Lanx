@@ -344,7 +344,9 @@ export const fetchSession = async (
 	const expires = data.expires_in_seconds;
 	if (
 		typeof data.authenticated !== "boolean" ||
-		!(expires === null || typeof expires === "number")
+		!(expires === null || typeof expires === "number") ||
+		(data.server_version !== undefined &&
+			typeof data.server_version !== "string")
 	) {
 		throw invalidResponse();
 	}
@@ -352,6 +354,8 @@ export const fetchSession = async (
 		ok: true,
 		authenticated: data.authenticated,
 		expires_in_seconds: expires,
+		server_version:
+			typeof data.server_version === "string" ? data.server_version : undefined,
 	};
 };
 

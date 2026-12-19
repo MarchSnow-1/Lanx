@@ -276,6 +276,11 @@ function parsePublicConfig(
 	if (typeof raw.server_version === "string") {
 		result.server_version = raw.server_version;
 	}
+	// 站点显式关闭版本显示时清空会话里可能残留的版本号
+	// Clear any version left from the session when the site explicitly disables version display
+	if (raw.show_version === false || raw.show_version === "false") {
+		result.server_version = "";
+	}
 	const interval = parseIntervalMs(raw.fetch_interval_ms);
 	if (interval !== undefined) result.fetch_interval_ms = interval;
 	return result;
@@ -311,6 +316,14 @@ export function subscribeRuntimeConfig(listener: () => void): () => void {
 	return () => {
 		listeners.delete(listener);
 	};
+}
+
+// 用会话接口返回的版本号更新运行时配置，未下发时清空以便隐藏登录页版本
+// Update the runtime config version from the session response and clear it when withheld so the login page hides the version
+export function setServerVersion(version: string | undefined): void {
+	const next = version ?? "";
+	if (snapshot.server_version === next) return;
+	emit({ ...snapshot, server_version: next });
 }
 
 export function useRuntimeConfig(): PublicConfig {

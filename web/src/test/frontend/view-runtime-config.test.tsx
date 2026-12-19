@@ -12,6 +12,7 @@ import {
 	getRuntimeConfig,
 	loadPublicConfig,
 	resetPublicConfigForTests,
+	setServerVersion,
 	useRuntimeConfig,
 } from "@/lib/runtime-config";
 import {
@@ -300,6 +301,14 @@ describe("运行时配置与环境映射", () => {
 		expect(config.site_title).toBe("");
 		expect(config.fetch_interval_ms).toBe(5000);
 		resetPublicConfigForTests();
+	});
+
+	it("会话下发的版本号写入运行时配置并在不下发时清空", () => {
+		resetPublicConfigForTests();
+		setServerVersion("1.2.3");
+		expect(getRuntimeConfig().server_version).toBe("1.2.3");
+		setServerVersion(undefined);
+		expect(getRuntimeConfig().server_version).toBe("");
 	});
 
 	it("历史请求返回 413 时图表历史回退为空且不抛出", async () => {

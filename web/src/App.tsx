@@ -21,7 +21,11 @@ import { consumeLoginRequired, setAuthStatus, useAuthStatus } from "@/lib/auth";
 import { isUnauthorizedError } from "@/lib/http";
 import { fetchSession } from "@/lib/lanx-api";
 import { buildLoginPath } from "@/lib/navigation";
-import { loadPublicConfig, useRuntimeConfig } from "@/lib/runtime-config";
+import {
+	loadPublicConfig,
+	setServerVersion,
+	useRuntimeConfig,
+} from "@/lib/runtime-config";
 import { safeLocalStorage } from "@/lib/storage";
 import HomePage from "@/pages/HomePage";
 import LoginPage from "@/pages/LoginPage";
@@ -116,6 +120,7 @@ const App: React.FC = () => {
 		setAuthStatus("checking");
 		try {
 			const session = await fetchSession();
+			setServerVersion(session.server_version);
 			setAuthStatus(session.authenticated ? "authenticated" : "anonymous");
 		} catch (error: unknown) {
 			setAuthStatus(isUnauthorizedError(error) ? "anonymous" : "error");

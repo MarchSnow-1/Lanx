@@ -124,6 +124,7 @@ export interface SessionResponse {
 	ok: true;
 	authenticated: boolean;
 	expires_in_seconds: number | null;
+	server_version?: string;
 }
 
 export interface LoginResponse {
