@@ -28,6 +28,8 @@ pub(super) fn upsert_profile(connection: &Connection, profile: &DdnsProfile) -> 
     let max_retries = i64::from(profile.max_retries);
     let webhook_method = i64::from(profile.webhook_method);
     let webhook_request_type = i64::from(profile.webhook_request_type);
+    let notify_on_success = if profile.notify_on_success { 1_i64 } else { 0 };
+    let notify_on_failure = if profile.notify_on_failure { 1_i64 } else { 0 };
     let created_ms = super::to_i64(profile.created_ms, "created_ms")?;
     let updated_ms = super::to_i64(profile.updated_ms, "updated_ms")?;
     let mut statement = connection.prepare(schema::UPSERT_DDNS_PROFILE)?;
@@ -46,6 +48,13 @@ pub(super) fn upsert_profile(connection: &Connection, profile: &DdnsProfile) -> 
         webhook_request_type,
         profile.webhook_request_body,
         profile.webhook_headers,
+        profile.ipv4_source,
+        profile.ipv4_interface,
+        profile.ipv6_source,
+        profile.ipv6_interface,
+        profile.notification_group_id,
+        notify_on_success,
+        notify_on_failure,
         created_ms,
         updated_ms,
     ])?;
@@ -83,6 +92,8 @@ fn read_profile(row: &Row<'_>) -> Result<DdnsProfile> {
     let max_retries: i64 = row.get(5)?;
     let webhook_method: i64 = row.get(10)?;
     let webhook_request_type: i64 = row.get(11)?;
+    let notify_on_success: i64 = row.get(19)?;
+    let notify_on_failure: i64 = row.get(20)?;
     Ok(DdnsProfile {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -106,7 +117,14 @@ fn read_profile(row: &Row<'_>) -> Result<DdnsProfile> {
         })?,
         webhook_request_body: row.get(12)?,
         webhook_headers: row.get(13)?,
-        created_ms: super::to_u64(row.get(14)?, "ddns_profiles.created_ms")?,
-        updated_ms: super::to_u64(row.get(15)?, "ddns_profiles.updated_ms")?,
+        ipv4_source: row.get(14)?,
+        ipv4_interface: row.get(15)?,
+        ipv6_source: row.get(16)?,
+        ipv6_interface: row.get(17)?,
+        notification_group_id: row.get(18)?,
+        notify_on_success: notify_on_success != 0,
+        notify_on_failure: notify_on_failure != 0,
+        created_ms: super::to_u64(row.get(21)?, "ddns_profiles.created_ms")?,
+        updated_ms: super::to_u64(row.get(22)?, "ddns_profiles.updated_ms")?,
     })
 }

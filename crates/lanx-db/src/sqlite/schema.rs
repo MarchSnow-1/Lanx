@@ -3,7 +3,7 @@
 
 /// 当前 schema 版本，存放于 `PRAGMA user_version`
 /// Current schema version, stored in `PRAGMA user_version`
-pub(super) const SCHEMA_VERSION: i32 = 1;
+pub(super) const SCHEMA_VERSION: i32 = 2;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
 /// Initial schema, using IF NOT EXISTS so it also runs safely when the tables already exist
@@ -163,9 +163,28 @@ CREATE TABLE IF NOT EXISTS ddns_profiles (
     webhook_request_type INTEGER NOT NULL DEFAULT 1,
     webhook_request_body TEXT NOT NULL DEFAULT '',
     webhook_headers TEXT NOT NULL DEFAULT '',
+    ipv4_source TEXT NOT NULL DEFAULT 'egress',
+    ipv4_interface TEXT NOT NULL DEFAULT '',
+    ipv6_source TEXT NOT NULL DEFAULT 'egress',
+    ipv6_interface TEXT NOT NULL DEFAULT '',
+    notification_group_id TEXT NOT NULL DEFAULT '',
+    notify_on_success INTEGER NOT NULL DEFAULT 0,
+    notify_on_failure INTEGER NOT NULL DEFAULT 1,
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
+"#;
+
+/// v1 升级到 v2：为 ddns_profiles 补充 IP 来源网卡与通知配置列
+/// Upgrade v1 to v2: add IP source interface and notification columns to ddns_profiles
+pub(super) const MIGRATION_V2: &str = r#"
+ALTER TABLE ddns_profiles ADD COLUMN ipv4_source TEXT NOT NULL DEFAULT 'egress';
+ALTER TABLE ddns_profiles ADD COLUMN ipv4_interface TEXT NOT NULL DEFAULT '';
+ALTER TABLE ddns_profiles ADD COLUMN ipv6_source TEXT NOT NULL DEFAULT 'egress';
+ALTER TABLE ddns_profiles ADD COLUMN ipv6_interface TEXT NOT NULL DEFAULT '';
+ALTER TABLE ddns_profiles ADD COLUMN notification_group_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE ddns_profiles ADD COLUMN notify_on_success INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ddns_profiles ADD COLUMN notify_on_failure INTEGER NOT NULL DEFAULT 1;
 "#;
 
 /// 写入或更新 agent 汇总，元数据与 latest 快照只在时间戳不早于已存值时替换
@@ -657,7 +676,10 @@ pub(super) const DELETE_ALERT_STATES_BY_RULE: &str = "DELETE FROM alert_states W
 pub(super) const LIST_DDNS_PROFILES: &str = r#"
 SELECT id, name, provider, enable_ipv4, enable_ipv6, max_retries, domains_json,
        access_id, access_secret, webhook_url, webhook_method, webhook_request_type,
-       webhook_request_body, webhook_headers, created_ms, updated_ms
+       webhook_request_body, webhook_headers,
+       ipv4_source, ipv4_interface, ipv6_source, ipv6_interface,
+       notification_group_id, notify_on_success, notify_on_failure,
+       created_ms, updated_ms
 FROM ddns_profiles
 ORDER BY created_ms ASC, id ASC
 "#;
@@ -668,8 +690,11 @@ pub(super) const UPSERT_DDNS_PROFILE: &str = r#"
 INSERT INTO ddns_profiles (
     id, name, provider, enable_ipv4, enable_ipv6, max_retries, domains_json,
     access_id, access_secret, webhook_url, webhook_method, webhook_request_type,
-    webhook_request_body, webhook_headers, created_ms, updated_ms
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+    webhook_request_body, webhook_headers,
+    ipv4_source, ipv4_interface, ipv6_source, ipv6_interface,
+    notification_group_id, notify_on_success, notify_on_failure,
+    created_ms, updated_ms
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     provider = excluded.provider,
@@ -684,6 +709,13 @@ ON CONFLICT(id) DO UPDATE SET
     webhook_request_type = excluded.webhook_request_type,
     webhook_request_body = excluded.webhook_request_body,
     webhook_headers = excluded.webhook_headers,
+    ipv4_source = excluded.ipv4_source,
+    ipv4_interface = excluded.ipv4_interface,
+    ipv6_source = excluded.ipv6_source,
+    ipv6_interface = excluded.ipv6_interface,
+    notification_group_id = excluded.notification_group_id,
+    notify_on_success = excluded.notify_on_success,
+    notify_on_failure = excluded.notify_on_failure,
     updated_ms = excluded.updated_ms
 "#;
 

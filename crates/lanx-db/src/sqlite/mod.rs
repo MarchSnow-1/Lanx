@@ -635,10 +635,10 @@ fn run_migrations(connection: &mut Connection) -> Result<()> {
             supported,
         });
     }
-    // 只保留一个完整的初始 schema，空库或版本 0 的库一次创建全部结构
-    // Only one complete initial schema is kept, so an empty or version 0 database gets the full structure in one step
     if version < 1 {
-        apply_migration(connection, schema::INITIAL_SCHEMA, 1)?;
+        apply_migration(connection, schema::INITIAL_SCHEMA, schema::SCHEMA_VERSION)?;
+    } else if version < 2 {
+        apply_migration(connection, schema::MIGRATION_V2, 2)?;
     }
     Ok(())
 }

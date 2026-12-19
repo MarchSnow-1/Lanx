@@ -2400,6 +2400,13 @@ fn ddns_profiles_round_trip_and_batch_delete() {
         webhook_request_type: 1,
         webhook_request_body: r##"{"ip":"#ip#"}"##.to_owned(),
         webhook_headers: r#"{"X-Example":"value"}"#.to_owned(),
+        ipv4_source: "egress".to_owned(),
+        ipv4_interface: String::new(),
+        ipv6_source: "interface".to_owned(),
+        ipv6_interface: "eth0".to_owned(),
+        notification_group_id: "grp-1".to_owned(),
+        notify_on_success: true,
+        notify_on_failure: true,
         created_ms: 1_000,
         updated_ms: 1_000,
     };
@@ -2412,6 +2419,9 @@ fn ddns_profiles_round_trip_and_batch_delete() {
     let updated = DdnsProfile {
         name: "Example DDNS Renamed".to_owned(),
         access_secret: "example-rotated-secret".to_owned(),
+        ipv4_source: "interface".to_owned(),
+        ipv4_interface: "ens3".to_owned(),
+        notify_on_success: false,
         created_ms: 9_999,
         updated_ms: 2_000,
         ..profile.clone()
@@ -2423,6 +2433,13 @@ fn ddns_profiles_round_trip_and_batch_delete() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name, "Example DDNS Renamed");
     assert_eq!(listed[0].access_secret, "example-rotated-secret");
+    assert_eq!(listed[0].ipv4_source, "interface");
+    assert_eq!(listed[0].ipv4_interface, "ens3");
+    assert_eq!(listed[0].ipv6_source, "interface");
+    assert_eq!(listed[0].ipv6_interface, "eth0");
+    assert_eq!(listed[0].notification_group_id, "grp-1");
+    assert!(!listed[0].notify_on_success);
+    assert!(listed[0].notify_on_failure);
     assert_eq!(listed[0].created_ms, 1_000);
     assert_eq!(listed[0].updated_ms, 2_000);
     assert_eq!(listed[0].domains, profile.domains);

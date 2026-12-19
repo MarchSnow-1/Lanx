@@ -951,6 +951,27 @@ pub struct DdnsProfile {
     /// Webhook 请求头 JSON 模板
     /// Webhook header JSON template
     pub webhook_headers: String,
+    /// IPv4 地址来源，egress 使用上报出口地址，interface 使用指定网卡地址
+    /// IPv4 address source: egress uses the reported egress address and interface uses a named NIC address
+    pub ipv4_source: String,
+    /// IPv4 指定网卡名称，来源为 interface 时生效
+    /// Named IPv4 interface used when ipv4_source is interface
+    pub ipv4_interface: String,
+    /// IPv6 地址来源，egress 使用上报出口地址，interface 使用指定网卡地址
+    /// IPv6 address source: egress uses the reported egress address and interface uses a named NIC address
+    pub ipv6_source: String,
+    /// IPv6 指定网卡名称，来源为 interface 时生效
+    /// Named IPv6 interface used when ipv6_source is interface
+    pub ipv6_interface: String,
+    /// 更新结果发送到的通知组标识，为空表示不发送
+    /// Notification group identifier receiving update results; empty disables notifications
+    pub notification_group_id: String,
+    /// 更新成功时是否发送通知
+    /// Whether to notify when an update succeeds
+    pub notify_on_success: bool,
+    /// 更新失败时是否发送通知
+    /// Whether to notify when an update fails
+    pub notify_on_failure: bool,
     /// 创建时刻的 Unix 毫秒时间戳
     /// Unix timestamp in milliseconds when the profile was created
     pub created_ms: u64,
