@@ -14,7 +14,6 @@ import type {
 	DdnsProfileInput,
 } from "@/admin/types/admin";
 import { Field } from "./field";
-import { MultiSelect, type MultiSelectOption } from "./multi-select";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -63,6 +62,7 @@ export const DDNS_REQUEST_TYPE_OPTIONS = [
 
 const MAX_NAME_LENGTH = 128;
 const MAX_DOMAINS = 256;
+const UNBOUND_AGENT_VALUE = "__none__";
 
 // 将提供商内部标识转换为可读名称，未知值保留原文
 // Map internal provider identifiers to human-readable labels, keeping unknown values as-is
@@ -199,7 +199,7 @@ export function DdnsDialog({
 	const [webhookRequestType, setWebhookRequestType] = useState("1");
 	const [webhookHeaders, setWebhookHeaders] = useState("");
 	const [webhookRequestBody, setWebhookRequestBody] = useState("");
-	const [boundAgentIds, setBoundAgentIds] = useState<string[]>([]);
+	const [boundAgentId, setBoundAgentId] = useState<string>(UNBOUND_AGENT_VALUE);
 	const [errors, setErrors] = useState<FieldErrors>({});
 	const [generalError, setGeneralError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -221,12 +221,11 @@ export function DdnsDialog({
 		setWebhookRequestType(String(profile?.webhook_request_type ?? 1));
 		setWebhookHeaders("");
 		setWebhookRequestBody("");
-		setBoundAgentIds(
+		setBoundAgentId(
 			profile
-				? agents
-						.filter((agent) => agent.ddns_profiles?.includes(profile.id))
-						.map((agent) => agent.agent_id)
-				: [],
+				? (agents.find((agent) => agent.ddns_profiles?.includes(profile.id))
+						?.agent_id ?? UNBOUND_AGENT_VALUE)
+				: UNBOUND_AGENT_VALUE,
 		);
 		setErrors({});
 		setGeneralError(null);
@@ -240,10 +239,6 @@ export function DdnsDialog({
 	const providerOptions = providers.includes(provider)
 		? providers
 		: [...providers, provider];
-	const agentOptions: MultiSelectOption[] = agents.map((agent) => ({
-		value: agent.agent_id,
-		label: agent.display_name || agent.hostname || agent.agent_id,
-	}));
 	const accessIdLabel =
 		provider === "tencentcloud"
 			? "SecretId"
@@ -358,12 +353,13 @@ export function DdnsDialog({
 			const saved = await saveDdnsProfile(input);
 			const savedId = saved?.id ?? profile?.id;
 			if (savedId && agents.length > 0) {
-				const selectedSet = new Set(boundAgentIds);
+				const selectedId =
+					boundAgentId === UNBOUND_AGENT_VALUE ? null : boundAgentId;
 				const updates: Promise<void>[] = [];
 				for (const agent of agents) {
 					const current = agent.ddns_profiles ?? [];
 					const wasBound = current.includes(savedId);
-					const shouldBind = selectedSet.has(agent.agent_id);
+					const shouldBind = selectedId === agent.agent_id;
 					if (wasBound === shouldBind) continue;
 					const nextProfiles = shouldBind
 						? [...current, savedId]
@@ -603,13 +599,25 @@ export function DdnsDialog({
 									label={t("DDNSForm.BoundAgents")}
 									description={t("DDNSForm.BoundAgentsHint")}
 								>
-									<MultiSelect
-										options={agentOptions}
-										selected={boundAgentIds}
-										onValueChange={setBoundAgentIds}
-										placeholder={t("DDNSForm.SelectAgents")}
-										testId={`admin-ddns-agents-${idSuffix}`}
-									/>
+									<Select value={boundAgentId} onValueChange={setBoundAgentId}>
+										<SelectTrigger
+											data-testid={`admin-ddns-agents-${idSuffix}`}
+										>
+											<SelectValue placeholder={t("DDNSForm.SelectAgents")} />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value={UNBOUND_AGENT_VALUE}>
+												{t("DDNSForm.NoAgentBound")}
+											</SelectItem>
+											{agents.map((agent) => (
+												<SelectItem key={agent.agent_id} value={agent.agent_id}>
+													{agent.display_name ||
+														agent.hostname ||
+														agent.agent_id}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
 								</Field>
 							)}
 							<div className="space-y-1.5">
