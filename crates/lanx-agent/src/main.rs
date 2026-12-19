@@ -172,7 +172,8 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
     };
     let server_urls = config.server_urls();
     eprintln!(
-        "lanx-agent: starting: config={} server={} servers={} agent_id={} interval_seconds={} timeout_seconds={} allow_insecure={} region={} dns_resolvers={} ca_cert={} tls={}",
+        "lanx-agent: starting: version={} config={} server={} servers={} agent_id={} interval_seconds={} timeout_seconds={} allow_insecure={} region={} dns_resolvers={} ca_cert={} tls={}",
+        agent_version(),
         config_path.display(),
         config.server,
         server_urls.len(),
@@ -337,21 +338,8 @@ fn unix_timestamp_ms() -> Result<u64, &'static str> {
 /// 把主机信息、地区、公网 IP、采集指标与服务探测结果组装成待上报的 AgentReport
 /// Assemble host details, region, public IP, metrics and service probe results into an AgentReport ready to be sent
 #[allow(clippy::too_many_arguments)]
-// 优先使用 CI 构建时注入的版本号并去掉前导 v，本地未注入时回退 Cargo 包版本
-// Prefer the version injected at CI build time without a leading v, falling back to the Cargo package version locally
 fn agent_version() -> &'static str {
-    match option_env!("LANX_VERSION") {
-        Some(value) => {
-            let trimmed = value.trim();
-            let normalized = trimmed.strip_prefix('v').unwrap_or(trimmed);
-            if normalized.is_empty() {
-                env!("CARGO_PKG_VERSION")
-            } else {
-                normalized
-            }
-        }
-        None => env!("CARGO_PKG_VERSION"),
-    }
+    lanx_proto::version()
 }
 
 struct RegionSnapshot {

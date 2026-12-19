@@ -156,6 +156,7 @@ impl std::error::Error for StartupError {}
 /// Run the server until a listener fails; it does not return while the service runs normally
 pub fn run() -> Result<(), StartupError> {
     let config = config::load().map_err(StartupError::Config)?;
+    println!("lanx-server: version {}", lanx_proto::version());
 
     let store = lanx_db::open(&config.database)
         .map_err(|error| StartupError::Database(db_error_category(&error)))?;
