@@ -104,12 +104,12 @@ describe("frontend UI polish", () => {
 		expect(localStorage.getItem("test-theme")).toBe("light");
 	});
 
-	it("renders Footer with the version and a single GitHub link", () => {
-		render(<Footer />);
+	it("hides version in Footer when anonymous and shows it when authenticated", () => {
+		setAuthStatus("anonymous");
+		const { rerender } = render(<Footer />);
 
-		expect(
-			screen.getByText(new RegExp(`Lanx v\\d+\\.\\d+\\.\\d+.* -`)),
-		).toBeInTheDocument();
+		expect(screen.getByText("Lanx -")).toBeInTheDocument();
+		expect(screen.queryByText(/Lanx v\d+\.\d+\.\d+/)).toBeNull();
 		const links = screen.getAllByRole("link");
 		expect(links).toHaveLength(1);
 		expect(links[0]).toHaveTextContent("GitHub");
@@ -117,6 +117,12 @@ describe("frontend UI polish", () => {
 			"href",
 			"https://github.com/MarchSnow-1/Lanx",
 		);
+
+		setAuthStatus("authenticated");
+		rerender(<Footer />);
+		expect(
+			screen.getByText(new RegExp(`Lanx v\\d+\\.\\d+\\.\\d+.* -`)),
+		).toBeInTheDocument();
 	});
 
 	it("navigates to /admin on user icon click and shows LogOut button when authenticated", async () => {

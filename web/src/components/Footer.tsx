@@ -1,6 +1,7 @@
 // 页脚展示左侧开源仓库与版本入口以及右侧快捷键提示
 // Footer shows the open-source repository and version links on the left and the shortcut hint on the right
 
+import { useAuthStatus } from "@/lib/auth";
 import { useTranslations } from "@/lib/use-translations";
 
 const REPOSITORY_URL = "https://github.com/MarchSnow-1/Lanx";
@@ -29,10 +30,11 @@ const FooterLink = ({ href, children }: FooterLinkProps) => (
 
 export default function Footer() {
 	const t = useTranslations("Footer");
+	const authenticated = useAuthStatus() === "authenticated";
 	return (
 		<footer className="mx-auto flex w-full max-w-5xl items-center justify-between">
 			<p className={`mt-3 flex items-center gap-1 ${baseTextStyles}`}>
-				<span>Lanx v{LANX_VERSION} -</span>
+				<span>{authenticated ? `Lanx v${LANX_VERSION} -` : "Lanx -"}</span>
 				<FooterLink href={REPOSITORY_URL}>{t("a_303-585_GitHub")}</FooterLink>
 			</p>
 			<p className={`mt-1 ${baseTextStyles}`}>

@@ -122,7 +122,7 @@ export default function Header() {
 								" !text-foreground hover:opacity-60 transition-opacity"
 							}
 						>
-							<Link to="/admin">{brand}</Link>
+							<Link to="/">{brand}</Link>
 						</NavigationMenuLink>
 
 						<div className="flex items-center gap-1">
@@ -256,7 +256,7 @@ export default function Header() {
 					</DrawerContent>
 				</Drawer>
 			</div>
-			<Link className="mx-2 my-2 inline-flex w-full items-center" to="/admin">
+			<Link className="mx-2 my-2 inline-flex w-full items-center" to="/">
 				{brand}
 			</Link>
 			<div className="ml-auto flex items-center gap-1">

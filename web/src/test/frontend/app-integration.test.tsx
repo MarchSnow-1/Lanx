@@ -178,7 +178,8 @@ describe("前台公开访问", () => {
 		expect(screen.queryByText(/Host\s+monitoring/i)).toBeNull();
 		expect((await screen.findAllByText("Docs")).length).toBeGreaterThan(0);
 		expect(document.querySelector('img[alt="site-logo"]')).toBeNull();
-		expect(screen.getByText(/Lanx v\d+\.\d+\.\d+/)).toBeInTheDocument();
+		expect(screen.getByText("Lanx -")).toBeInTheDocument();
+		expect(screen.queryByText(/Lanx v\d+\.\d+\.\d+/)).toBeNull();
 		expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute(
 			"href",
 			"https://github.com/MarchSnow-1/Lanx",
@@ -290,7 +291,8 @@ describe("前台公开访问", () => {
 		renderApp("/");
 		expect(await screen.findByText("Overview")).toBeInTheDocument();
 		expect(screen.queryByText("Simple and beautiful dashboard")).toBeNull();
-		expect(screen.getByText(/Lanx v\d+\.\d+\.\d+/)).toBeInTheDocument();
+		expect(screen.getByText("Lanx -")).toBeInTheDocument();
+		expect(screen.queryByText(/Lanx v\d+\.\d+\.\d+/)).toBeNull();
 		expect(localStorage.getItem("language")).toBeNull();
 	});
 
@@ -308,7 +310,8 @@ describe("前台公开访问", () => {
 				.length,
 		).toBeGreaterThan(0);
 		expect(screen.getByText("概览")).toBeInTheDocument();
-		expect(screen.getByText(/Lanx v\d+\.\d+\.\d+/)).toBeInTheDocument();
+		expect(screen.getByText("Lanx -")).toBeInTheDocument();
+		expect(screen.queryByText(/Lanx v\d+\.\d+\.\d+/)).toBeNull();
 		expect(window.location.pathname).toBe("/");
 		expect(screen.queryByText(translate("lanx.login.title"))).toBeNull();
 	});

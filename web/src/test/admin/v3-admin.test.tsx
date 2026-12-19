@@ -39,6 +39,10 @@ describe("admin UI", () => {
 		expect(screen.queryByRole("link", { name: "NATT" })).toBeNull();
 		expect(screen.queryByRole("link", { name: "Transfer.Title" })).toBeNull();
 		expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /Lanx/ })).toHaveAttribute(
+			"href",
+			"/",
+		);
 		expect(
 			screen.getByRole("button", { name: "Admin.ToggleLanguage" }),
 		).toBeInTheDocument();
