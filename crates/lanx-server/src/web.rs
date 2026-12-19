@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use lanx_connect::{HttpAppFn, HttpRequest, HttpResponse};
@@ -178,7 +179,7 @@ pub struct WebApp {
     admin: RwLock<AdminCredentials>,
     sessions: SessionStore,
     limiter: LoginLimiter,
-    offline_after_seconds: u64,
+    offline_after_seconds: Arc<AtomicU64>,
     session_ttl_seconds: u64,
     public_homepage: bool,
     online_retention_days: u64,
@@ -196,7 +197,10 @@ impl fmt::Debug for WebApp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WebApp")
             .field("admin", &self.admin)
-            .field("offline_after_seconds", &self.offline_after_seconds)
+            .field(
+                "offline_after_seconds",
+                &self.effective_offline_after_seconds(),
+            )
             .field("session_ttl_seconds", &self.session_ttl_seconds)
             .field("public_homepage", &self.public_homepage)
             .field("online_retention_days", &self.online_retention_days)
@@ -276,6 +280,15 @@ impl WebApp {
     ) -> Self {
         let (admin_username, admin_password_hash) =
             resolve_admin_credentials(store.as_ref(), admin_username, admin_password_hash);
+        // 若后台已手动保存过离线等待期，则启动时优先沿用该值
+        // Prefer the dashboard-saved offline grace window on startup when present and valid
+        let effective_offline_after = store
+            .setting("offline_after_seconds")
+            .ok()
+            .flatten()
+            .and_then(|raw| raw.parse::<u64>().ok())
+            .filter(|seconds| (5..=3600).contains(seconds))
+            .unwrap_or(offline_after_seconds);
         Self {
             store,
             static_server,
@@ -285,7 +298,7 @@ impl WebApp {
             )),
             sessions: SessionStore::new(session_ttl_seconds),
             limiter: LoginLimiter::new(),
-            offline_after_seconds,
+            offline_after_seconds: Arc::new(AtomicU64::new(effective_offline_after)),
             session_ttl_seconds,
             public_homepage,
             online_retention_days,
@@ -302,6 +315,16 @@ impl WebApp {
             mfa_challenges: ChallengeStore::new(),
             pending_totp_secret: Mutex::new(None),
         }
+    }
+
+    /// 返回可共享的离线等待期句柄，供摄入器与告警评估线程实时读取
+    /// Return the shared offline grace window handle so ingest and alert evaluation read live updates
+    pub fn offline_after_seconds_handle(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.offline_after_seconds)
+    }
+
+    fn effective_offline_after_seconds(&self) -> u64 {
+        self.offline_after_seconds.load(Ordering::Relaxed)
     }
 
     /// 把自身转换为连接层使用的 HTTP App 回调
@@ -579,7 +602,7 @@ impl WebApp {
             ("history", "GET") => self.history(request, raw_agent_id),
             ("online-history", "GET") => match decode_component(raw_agent_id) {
                 Some(agent_id) if is_valid_agent_id(&agent_id) => {
-                    self.online_history(request, &agent_id)
+                    self.online_history(request, &agent_id, true)
                 }
                 _ => self.api_error(400, "bad_request"),
             },
@@ -1244,7 +1267,8 @@ impl WebApp {
                 return self.api_error(500, "internal_error");
             }
         };
-        let offline_after_ms = self.offline_after_seconds.saturating_mul(1000);
+        let offline_after_seconds = self.effective_offline_after_seconds();
+        let offline_after_ms = offline_after_seconds.saturating_mul(1000);
         let items: Vec<AgentView<'_>> = agents
             .iter()
             .map(|agent| {
@@ -1295,7 +1319,7 @@ impl WebApp {
             &AgentsBody {
                 ok: true,
                 server_time_ms: now,
-                offline_after_seconds: self.offline_after_seconds,
+                offline_after_seconds,
                 agents: items,
             },
         )
@@ -1323,7 +1347,8 @@ impl WebApp {
                 return self.api_error(500, "internal_error");
             }
         };
-        let offline_after_ms = self.offline_after_seconds.saturating_mul(1000);
+        let offline_after_seconds = self.effective_offline_after_seconds();
+        let offline_after_ms = offline_after_seconds.saturating_mul(1000);
         let items: Vec<PublicAgentView<'_>> = agents
             .iter()
             .filter(|agent| {
@@ -1341,7 +1366,7 @@ impl WebApp {
             &PublicAgentsBody {
                 ok: true,
                 server_time_ms: now,
-                offline_after_seconds: self.offline_after_seconds,
+                offline_after_seconds,
                 agents: items,
             },
         )
@@ -1422,7 +1447,7 @@ impl WebApp {
                     }
                 }
             }
-            Some("online-history") => self.online_history(request, &agent_id),
+            Some("online-history") => self.online_history(request, &agent_id, false),
             Some("traffic") => self.traffic_for_agent(request, &agent_id),
             Some("service-series") => self.service_series(&agent_id),
             _ => self.api_error(404, "not_found"),
@@ -1435,7 +1460,8 @@ impl WebApp {
         metadata: Option<&AgentMetadata>,
     ) -> HttpResponse {
         let now = (self.clock)();
-        let offline_after_ms = self.offline_after_seconds.saturating_mul(1000);
+        let offline_after_seconds = self.effective_offline_after_seconds();
+        let offline_after_ms = offline_after_seconds.saturating_mul(1000);
         let online = now.saturating_sub(agent.last_seen_ms) <= offline_after_ms;
         let summary = public_agent_view(agent, online, metadata);
         let latest = agent.latest.as_ref().map(|report| PublicLatest {
@@ -1447,13 +1473,18 @@ impl WebApp {
             &PublicAgentDetailBody {
                 ok: true,
                 server_time_ms: now,
-                offline_after_seconds: self.offline_after_seconds,
+                offline_after_seconds,
                 agent: PublicAgentDetail { summary, latest },
             },
         )
     }
 
-    fn online_history(&self, request: &HttpRequest, agent_id: &str) -> HttpResponse {
+    fn online_history(
+        &self,
+        request: &HttpRequest,
+        agent_id: &str,
+        authenticated: bool,
+    ) -> HttpResponse {
         let Some(days) = parse_days_param(request.query.as_deref(), 7, self.online_retention_days)
         else {
             return self.api_error(400, "bad_request");
@@ -1461,40 +1492,74 @@ impl WebApp {
         let now = (self.clock)();
         let window_ms = days.saturating_mul(MILLIS_PER_DAY);
         let window_start_ms = now.saturating_sub(window_ms);
-        let data = match self.store.online_history(
-            agent_id,
-            window_start_ms,
-            now,
-            now,
-            self.offline_after_seconds.saturating_mul(1000),
-        ) {
-            Ok(data) => data,
+        let offline_after_ms = self.effective_offline_after_seconds().saturating_mul(1000);
+        let data =
+            match self
+                .store
+                .online_history(agent_id, window_start_ms, now, now, offline_after_ms)
+            {
+                Ok(data) => data,
+                Err(error) => {
+                    eprintln!(
+                        "lanx-server: failed to read online history ({})",
+                        db_error_category(&error)
+                    );
+                    return self.api_error(500, "internal_error");
+                }
+            };
+        let first_seen_ms = match self.store.find_agent(agent_id) {
+            Ok(agent) => agent.map(|summary| summary.first_seen_ms),
             Err(error) => {
                 eprintln!(
-                    "lanx-server: failed to read online history ({})",
+                    "lanx-server: failed to read agent summary ({})",
                     db_error_category(&error)
                 );
                 return self.api_error(500, "internal_error");
             }
         };
+        let show_online_periods = self
+            .store
+            .setting("show_online_periods")
+            .ok()
+            .flatten()
+            .is_some_and(|raw| raw == "true");
+        let periods_visible = authenticated && show_online_periods;
         let total_online_ms = data
             .daily
             .iter()
             .fold(0u64, |sum, day| sum.saturating_add(day.online_ms));
-        let sla_percent = if window_ms == 0 {
-            0.0
-        } else {
-            (total_online_ms as f64 / window_ms as f64 * 100.0).clamp(0.0, 100.0)
+        let currently_online = data.periods.iter().any(|period| period.ongoing);
+        // 以首次有效上报与最早会话起点的较早值作为观测起点，避免把创建前的无数据期计入离线与 SLA 分母
+        // Anchor the observation window at the earlier of first_seen_ms and the earliest session so pre-creation time is not counted as offline or in the SLA denominator
+        let earliest_period_start = data.periods.first().map(|period| period.start_ms);
+        let raw_start = match (first_seen_ms, earliest_period_start) {
+            (Some(first), Some(earliest)) => Some(first.min(earliest)),
+            (Some(first), None) => Some(first),
+            (None, Some(earliest)) => Some(earliest),
+            (None, None) => None,
         };
-        let periods: Vec<OnlinePeriodView> = data
-            .periods
-            .iter()
-            .map(|period| OnlinePeriodView {
-                start_ms: period.start_ms,
-                end_ms: period.end_ms,
-                ongoing: period.ongoing,
-            })
-            .collect();
+        let observed_start_ms = raw_start.map(|start| start.max(window_start_ms));
+        let (total_offline_ms, sla_percent) = match observed_start_ms {
+            Some(start) if now > start => {
+                let observed_ms = now.saturating_sub(start);
+                let offline_ms = observed_ms.saturating_sub(total_online_ms);
+                let sla = (total_online_ms as f64 / observed_ms as f64 * 100.0).clamp(0.0, 100.0);
+                (offline_ms, Some(sla))
+            }
+            _ => (0, None),
+        };
+        let periods: Vec<OnlinePeriodView> = if periods_visible {
+            data.periods
+                .iter()
+                .map(|period| OnlinePeriodView {
+                    start_ms: period.start_ms,
+                    end_ms: period.end_ms,
+                    ongoing: period.ongoing,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let daily: Vec<OnlineDayView> = data
             .daily
             .iter()
@@ -1513,9 +1578,12 @@ impl WebApp {
                 timezone: "UTC",
                 window_start_ms,
                 window_end_ms: now,
+                observed_start_ms,
                 total_online_ms,
+                total_offline_ms,
                 sla_percent,
-                currently_online: data.periods.iter().any(|period| period.ongoing),
+                currently_online,
+                periods_visible,
                 periods,
                 daily,
             },
@@ -1924,7 +1992,7 @@ impl WebApp {
         };
 
         let now = (self.clock)();
-        let offline_after_ms = self.offline_after_seconds.saturating_mul(1000);
+        let offline_after_ms = self.effective_offline_after_seconds().saturating_mul(1000);
         let mut views: BTreeMap<String, AdminAgentView> = BTreeMap::new();
         for credential in &credentials {
             match views.get_mut(&credential.agent_id) {
@@ -2139,7 +2207,7 @@ impl WebApp {
         };
 
         let now = (self.clock)();
-        let offline_after_ms = self.offline_after_seconds.saturating_mul(1000);
+        let offline_after_ms = self.effective_offline_after_seconds().saturating_mul(1000);
         let online = now.saturating_sub(summary.last_seen_ms) <= offline_after_ms;
         let report = latest.as_ref();
         let interfaces = report
@@ -3544,13 +3612,15 @@ impl WebApp {
 
     fn admin_settings(&self) -> HttpResponse {
         match self.store.all_settings() {
-            Ok(raw) => self.json_response(
-                200,
-                &SettingsBody {
-                    ok: true,
-                    settings: decode_settings(&raw, true),
-                },
-            ),
+            Ok(raw) => {
+                let mut settings = decode_settings(&raw, true);
+                settings
+                    .entry("offline_after_seconds".to_owned())
+                    .or_insert_with(|| {
+                        serde_json::Value::from(self.effective_offline_after_seconds())
+                    });
+                self.json_response(200, &SettingsBody { ok: true, settings })
+            }
             Err(error) => {
                 eprintln!(
                     "lanx-server: failed to read settings ({})",
@@ -3584,6 +3654,13 @@ impl WebApp {
                     db_error_category(&error)
                 );
                 return self.api_error(500, "internal_error");
+            }
+            if let Some(seconds) = encoded
+                .get("offline_after_seconds")
+                .and_then(|value| value.parse::<u64>().ok())
+                .filter(|seconds| (5..=3600).contains(seconds))
+            {
+                self.offline_after_seconds.store(seconds, Ordering::Relaxed);
             }
         }
         self.admin_settings()
@@ -4832,6 +4909,7 @@ fn extract_challenge_from_client_data(client_data_b64: &str) -> Option<String> {
 enum SettingKind {
     Bool,
     Interval,
+    OfflineAfter,
     Locale,
     Links,
     LogoUrl,
@@ -4860,8 +4938,10 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         | "fixed_top_server_name"
         | "disable_index"
         | "show_ip_info"
-        | "show_server_detail_summary" => Some(SettingKind::Bool),
+        | "show_server_detail_summary"
+        | "show_online_periods" => Some(SettingKind::Bool),
         "fetch_interval_ms" => Some(SettingKind::Interval),
+        "offline_after_seconds" => Some(SettingKind::OfflineAfter),
         "font_family" => Some(SettingKind::FontFamily),
         "theme_color" => Some(SettingKind::Color),
         "size_unit" => Some(SettingKind::SizeUnit),
@@ -4878,6 +4958,10 @@ fn encode_setting(key: &str, value: &serde_json::Value) -> Option<String> {
             .as_u64()
             .filter(|interval| (1000..=60_000).contains(interval))
             .map(|interval| interval.to_string()),
+        SettingKind::OfflineAfter => value
+            .as_u64()
+            .filter(|seconds| (5..=3600).contains(seconds))
+            .map(|seconds| seconds.to_string()),
         SettingKind::Locale => value
             .as_str()
             .filter(|locale| matches!(*locale, "zh-Hans" | "zh-Hant" | "en-US"))
@@ -4951,7 +5035,8 @@ fn decode_settings(
         let Some(kind) = setting_kind(key) else {
             continue;
         };
-        if !include_admin_only && matches!(kind, SettingKind::ReportUrl) {
+        if !include_admin_only && matches!(kind, SettingKind::ReportUrl | SettingKind::OfflineAfter)
+        {
             continue;
         }
         let value = match kind {
@@ -4960,6 +5045,11 @@ fn decode_settings(
                 .parse::<u64>()
                 .ok()
                 .filter(|interval| (1000..=60_000).contains(interval))
+                .map(serde_json::Value::from),
+            SettingKind::OfflineAfter => stored
+                .parse::<u64>()
+                .ok()
+                .filter(|seconds| (5..=3600).contains(seconds))
                 .map(serde_json::Value::from),
             SettingKind::Locale
             | SettingKind::Text(_)
@@ -4982,6 +5072,9 @@ fn decode_settings(
     decoded
         .entry("disable_cartoon".to_owned())
         .or_insert(serde_json::Value::Bool(true));
+    decoded
+        .entry("show_online_periods".to_owned())
+        .or_insert(serde_json::Value::Bool(false));
     decoded
 }
 
@@ -5180,9 +5273,12 @@ struct OnlineHistoryBody<'a> {
     timezone: &'static str,
     window_start_ms: u64,
     window_end_ms: u64,
+    observed_start_ms: Option<u64>,
     total_online_ms: u64,
-    sla_percent: f64,
+    total_offline_ms: u64,
+    sla_percent: Option<f64>,
     currently_online: bool,
+    periods_visible: bool,
     periods: Vec<OnlinePeriodView>,
     daily: Vec<OnlineDayView>,
 }
@@ -7750,16 +7846,49 @@ mod tests {
         assert_eq!(json.get("max_days"), Some(&Value::from(30u64)));
         assert_eq!(json.get("timezone").and_then(Value::as_str), Some("UTC"));
         assert_eq!(
+            json.get("observed_start_ms").and_then(Value::as_u64),
+            Some(START_MS - 10_000)
+        );
+        assert_eq!(
             json.get("total_online_ms").and_then(Value::as_u64),
             Some(10_000)
+        );
+        assert_eq!(
+            json.get("total_offline_ms").and_then(Value::as_u64),
+            Some(0)
         );
         assert_eq!(json.get("currently_online"), Some(&Value::Bool(true)));
         let sla = json
             .get("sla_percent")
             .and_then(Value::as_f64)
             .expect("SLA percentage");
-        assert!(sla > 0.0 && sla < 1.0);
-        let periods = json
+        assert!((sla - 100.0).abs() < 1e-6, "unexpected sla: {sla}");
+        // 默认不返回详细在线时间段，即使已登录也是空数组
+        // Detailed online periods stay hidden by default even when authenticated
+        assert_eq!(json.get("periods_visible"), Some(&Value::Bool(false)));
+        assert_eq!(
+            json.get("periods").and_then(Value::as_array).map(Vec::len),
+            Some(0)
+        );
+
+        // 显式开启 show_online_periods 后，已登录请求可见明细，未登录公开请求仍隐藏
+        // After enabling show_online_periods, authenticated requests receive periods while public requests stay hidden
+        let enable = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/settings",
+            &cookie,
+            "{\"settings\":{\"show_online_periods\":true}}",
+        ));
+        assert_eq!(enable.status, 200);
+        let authed_enabled = body_json(&harness.app.handle(&get_with_cookie(
+            "/api/v1/agents/example-agent-01/online-history",
+            Some("days=1"),
+            &cookie,
+        )));
+        assert_eq!(
+            authed_enabled.get("periods_visible"),
+            Some(&Value::Bool(true))
+        );
+        let periods = authed_enabled
             .get("periods")
             .and_then(Value::as_array)
             .expect("periods array");
@@ -7770,6 +7899,25 @@ mod tests {
         );
         assert_eq!(periods[0].get("end_ms"), Some(&Value::from(START_MS)));
         assert_eq!(periods[0].get("ongoing"), Some(&Value::Bool(true)));
+        let public_enabled = body_json(&harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/agents/example-agent-01/online-history",
+            Some("days=1"),
+            &[],
+            b"",
+            false,
+        )));
+        assert_eq!(
+            public_enabled.get("periods_visible"),
+            Some(&Value::Bool(false))
+        );
+        assert_eq!(
+            public_enabled
+                .get("periods")
+                .and_then(Value::as_array)
+                .map(Vec::len),
+            Some(0)
+        );
         let daily = json
             .get("daily")
             .and_then(Value::as_array)
@@ -7778,6 +7926,24 @@ mod tests {
         assert_eq!(
             daily[0].get("online_ms").and_then(Value::as_u64),
             Some(10_000)
+        );
+
+        // 无上报数据的实例返回 null SLA 与 null 观测起点，不计为低 SLA
+        // An agent without reports returns null SLA and observed start instead of a low SLA
+        let empty = body_json(&harness.app.handle(&get_with_cookie(
+            "/api/v1/agents/example-empty/online-history",
+            Some("days=7"),
+            &cookie,
+        )));
+        assert_eq!(empty.get("observed_start_ms"), Some(&Value::Null));
+        assert_eq!(empty.get("sla_percent"), Some(&Value::Null));
+        assert_eq!(
+            empty.get("total_online_ms").and_then(Value::as_u64),
+            Some(0)
+        );
+        assert_eq!(
+            empty.get("total_offline_ms").and_then(Value::as_u64),
+            Some(0)
         );
 
         let clamped = harness.app.handle(&get_with_cookie(
@@ -8065,7 +8231,46 @@ mod tests {
         assert_eq!(initial.status, 200);
         assert_eq!(
             body_json(&initial).get("settings"),
-            Some(&serde_json::json!({ "disable_cartoon": true }))
+            Some(&serde_json::json!({
+                "disable_cartoon": true,
+                "show_online_periods": false,
+                "offline_after_seconds": OFFLINE_AFTER_SECONDS
+            }))
+        );
+
+        let invalid_offline = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/settings",
+            &cookie,
+            "{\"settings\":{\"offline_after_seconds\":4}}",
+        ));
+        assert_error(&invalid_offline, 400, "bad_request");
+        let updated_offline = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/settings",
+            &cookie,
+            "{\"settings\":{\"offline_after_seconds\":240}}",
+        ));
+        assert_eq!(updated_offline.status, 200);
+        assert_eq!(
+            body_json(&updated_offline)
+                .get("settings")
+                .and_then(|s| s.get("offline_after_seconds"))
+                .and_then(Value::as_u64),
+            Some(240)
+        );
+        assert_eq!(harness.app.effective_offline_after_seconds(), 240);
+        let public_cfg = body_json(&harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/config",
+            None,
+            &[],
+            b"",
+            false,
+        )));
+        assert!(
+            public_cfg
+                .get("config")
+                .and_then(|c| c.get("offline_after_seconds"))
+                .is_none()
         );
 
         let response = harness.app.handle(&admin_json_request(
@@ -8733,7 +8938,11 @@ mod tests {
         )));
         assert_eq!(
             settings.get("settings"),
-            Some(&serde_json::json!({ "disable_cartoon": true }))
+            Some(&serde_json::json!({
+                "disable_cartoon": true,
+                "show_online_periods": false,
+                "offline_after_seconds": OFFLINE_AFTER_SECONDS
+            }))
         );
         assert_eq!(
             harness

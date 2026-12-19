@@ -29,7 +29,7 @@ listen = "127.0.0.1:9529"
 # ws_listen = ""
 # tcp_listen = ""
 # allow_insecure = false
-# offline_after_seconds = 30
+# offline_after_seconds = 180
 
 # 可选：为 Agent 上报启用 TLS（若与 web.listen 相同且此处留空，则自动继承 [web.tls]）
 #

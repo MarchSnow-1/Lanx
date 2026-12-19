@@ -298,12 +298,6 @@ pub fn run() -> Result<(), StartupError> {
             online_window_ms: config.offline_after_seconds.saturating_mul(1000),
         },
     ));
-    let on_report: ReportFn = {
-        let ingest = Arc::clone(&ingest);
-        let store = Arc::clone(&store);
-        Arc::new(move |report| handle_report(&ingest, store.as_ref(), report, server_now_ms()))
-    };
-
     let web_app = Arc::new(WebApp::new(
         Arc::clone(&store),
         static_server,
@@ -314,6 +308,20 @@ pub fn run() -> Result<(), StartupError> {
         config.public_homepage,
         config.online_retention_days,
     ));
+    let offline_after_handle = web_app.offline_after_seconds_handle();
+    let on_report: ReportFn = {
+        let ingest = Arc::clone(&ingest);
+        let store = Arc::clone(&store);
+        let offline_after = Arc::clone(&offline_after_handle);
+        Arc::new(move |report| {
+            ingest.set_online_window_ms(
+                offline_after
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    .saturating_mul(1000),
+            );
+            handle_report(&ingest, store.as_ref(), report, server_now_ms())
+        })
+    };
     let app: HttpAppFn = Arc::clone(&web_app).into_app_fn();
 
     let options = ServerOptions {
@@ -474,7 +482,7 @@ pub fn run() -> Result<(), StartupError> {
 
     let _alert_evaluator = crate::notifications::spawn_alert_evaluator(
         Arc::clone(&store),
-        config.offline_after_seconds,
+        offline_after_handle,
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     );
     let _ddns_worker = crate::ddns::spawn_worker(

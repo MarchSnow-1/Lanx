@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -590,12 +590,16 @@ fn parse_http_status(bytes: &[u8]) -> Option<u16> {
 /// Spawn the background alert rule evaluation thread
 pub fn spawn_alert_evaluator(
     store: Arc<dyn Store>,
-    offline_after_seconds: u64,
+    offline_after_seconds: Arc<AtomicU64>,
     shutdown: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
         while !shutdown.load(Ordering::Relaxed) {
-            evaluate_alert_rules(store.as_ref(), offline_after_seconds, current_unix_ms());
+            evaluate_alert_rules(
+                store.as_ref(),
+                offline_after_seconds.load(Ordering::Relaxed),
+                current_unix_ms(),
+            );
             for _ in 0..EVALUATOR_INTERVAL_SECS {
                 if shutdown.load(Ordering::Relaxed) {
                     break;

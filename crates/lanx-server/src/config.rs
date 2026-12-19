@@ -35,7 +35,7 @@ const DEFAULT_MAX_INFLIGHT_BYTES: u64 = 64 * 1024 * 1024;
 const DEFAULT_MIN_REPORT_INTERVAL_MS: u64 = 1000;
 const DEFAULT_REPORTS_PER_AGENT: u64 = 1000;
 const DEFAULT_REPORTS_MAX_BYTES_PER_AGENT: u64 = 16 * 1024 * 1024;
-const DEFAULT_OFFLINE_AFTER_SECONDS: u64 = 30;
+const DEFAULT_OFFLINE_AFTER_SECONDS: u64 = 180;
 const DEFAULT_SESSION_TTL_SECONDS: u64 = 86_400;
 const DEFAULT_PUBLIC_HOMEPAGE: bool = true;
 const DEFAULT_TRAFFIC_RETENTION_DAYS: u64 = 365;
@@ -1314,7 +1314,7 @@ mod tests {
         assert_eq!(config.admin_username, None);
         assert_eq!(config.admin_password_hash, None);
         assert_eq!(config.web_dir, None);
-        assert_eq!(config.offline_after_seconds, 30);
+        assert_eq!(config.offline_after_seconds, 180);
         assert_eq!(config.session_ttl_seconds, 86_400);
         assert_eq!(config.web_csp, None);
         assert!(config.public_homepage);

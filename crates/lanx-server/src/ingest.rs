@@ -5,6 +5,7 @@
 //! Every rejection returns the same generic text to the connection layer, while internal details only go to the log
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -135,7 +136,7 @@ impl Default for IngestOptions {
             traffic_retention_days: 365,
             online_retention_days: 30,
             service_retention_days: 30,
-            online_window_ms: 30_000,
+            online_window_ms: 180_000,
         }
     }
 }
@@ -145,6 +146,7 @@ impl Default for IngestOptions {
 pub struct Ingest {
     store: Arc<dyn Store>,
     options: IngestOptions,
+    online_window_ms: AtomicU64,
     last_accepted: Mutex<HashMap<String, u64>>,
     last_traffic_prune_day: Mutex<Option<String>>,
     last_online_prune_day: Mutex<Option<String>>,
@@ -157,12 +159,19 @@ impl Ingest {
     pub fn new(store: Arc<dyn Store>, options: IngestOptions) -> Self {
         Self {
             store,
+            online_window_ms: AtomicU64::new(options.online_window_ms),
             options,
             last_accepted: Mutex::new(HashMap::new()),
             last_traffic_prune_day: Mutex::new(None),
             last_online_prune_day: Mutex::new(None),
             last_service_prune_day: Mutex::new(None),
         }
+    }
+
+    /// 运行期更新在线会话等待期，供后台修改设置后立即生效
+    /// Update the online session grace window at runtime so dashboard setting changes apply immediately
+    pub fn set_online_window_ms(&self, window_ms: u64) {
+        self.online_window_ms.store(window_ms, Ordering::Relaxed);
     }
 
     /// 使用服务端当前时间处理一份上报
@@ -235,10 +244,11 @@ impl Ingest {
     /// 记录在线会话，失败只记录固定类别而不影响已保存的上报
     /// Record the online session, logging only a fixed category on failure without affecting the saved report
     fn record_online(&self, agent_id: &str, now_ms: u64) {
-        if let Err(error) =
-            self.store
-                .record_online(agent_id, now_ms, self.options.online_window_ms)
-        {
+        if let Err(error) = self.store.record_online(
+            agent_id,
+            now_ms,
+            self.online_window_ms.load(Ordering::Relaxed),
+        ) {
             eprintln!(
                 "lanx-server: failed to record online state ({})",
                 db_error_category(&error)
