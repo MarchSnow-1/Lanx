@@ -1241,6 +1241,7 @@ impl WebApp {
             return self.api_error(405, "method_not_allowed");
         }
         let now = (self.clock)();
+        let server_version = self.show_version_enabled().then(lanx_proto::version);
         match self.authenticate_at(request, now) {
             Some(expires_at_ms) => self.json_response(
                 200,
@@ -1248,6 +1249,7 @@ impl WebApp {
                     ok: true,
                     authenticated: true,
                     expires_in_seconds: Some(remaining_seconds(expires_at_ms, now)),
+                    server_version,
                 },
             ),
             None => self.json_response(
@@ -1256,6 +1258,7 @@ impl WebApp {
                     ok: true,
                     authenticated: false,
                     expires_in_seconds: None,
+                    server_version,
                 },
             ),
         }
@@ -3964,6 +3967,8 @@ struct SessionBody {
     ok: bool,
     authenticated: bool,
     expires_in_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_version: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -6782,7 +6787,7 @@ mod tests {
     #[test]
     fn static_and_json_responses_share_the_global_response_budget() {
         let directory = TempWebDir::new("budget");
-        std::fs::write(directory.path().join("index.html"), vec![b'a'; 64])
+        std::fs::write(directory.path().join("index.html"), vec![b'a'; 128])
             .expect("write the example index");
         #[cfg(unix)]
         {
@@ -6797,7 +6802,7 @@ mod tests {
             StaticServer::from_directory(directory.path(), None).expect("valid static directory");
         let store = lanx_db::open("sqlite://:memory:").expect("in-memory store");
         store.migrate().expect("migrate the in-memory store");
-        let budget = Arc::new(ResponseBudget::new(64));
+        let budget = Arc::new(ResponseBudget::new(128));
         let now = Arc::new(AtomicU64::new(START_MS));
         let clock_now = Arc::clone(&now);
         let app = WebApp::with_limits(
@@ -6816,12 +6821,12 @@ mod tests {
 
         let first = app.handle(&request("GET", "/", None, &[], b"", false));
         assert_eq!(first.status, 200);
-        assert_eq!(first.body.len(), 64);
-        assert_eq!(budget.used(), 64);
+        assert_eq!(first.body.len(), 128);
+        assert_eq!(budget.used(), 128);
 
         let blocked_static = app.handle(&request("GET", "/", None, &[], b"", false));
         assert_error(&blocked_static, 503, "internal_error");
-        assert_eq!(budget.used(), 64);
+        assert_eq!(budget.used(), 128);
         let blocked_session = app.handle(&request(
             "GET",
             "/api/v1/auth/session",
@@ -6831,13 +6836,13 @@ mod tests {
             false,
         ));
         assert_error(&blocked_session, 503, "internal_error");
-        assert_eq!(budget.used(), 64);
+        assert_eq!(budget.used(), 128);
 
         drop(first);
         assert_eq!(budget.used(), 0);
         let again = app.handle(&request("GET", "/", None, &[], b"", false));
         assert_eq!(again.status, 200);
-        assert_eq!(budget.used(), 64);
+        assert_eq!(budget.used(), 128);
         drop(again);
         assert_eq!(budget.used(), 0);
 
@@ -6850,7 +6855,7 @@ mod tests {
             false,
         ));
         assert_eq!(session.status, 200);
-        assert!(budget.used() > 0 && budget.used() <= 64);
+        assert!(budget.used() > 0 && budget.used() <= 128);
         assert_eq!(budget.used(), session.body.len());
         drop(session);
         assert_eq!(budget.used(), 0);
@@ -9553,6 +9558,20 @@ mod tests {
                 .and_then(Value::as_str),
             Some(lanx_proto::version())
         );
+        let enabled_session = harness.app.handle(&request(
+            "GET",
+            "/api/v1/auth/session",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        assert_eq!(
+            body_json(&enabled_session)
+                .get("server_version")
+                .and_then(Value::as_str),
+            Some(lanx_proto::version())
+        );
 
         let mut settings = std::collections::BTreeMap::new();
         settings.insert("show_version".to_owned(), "false".to_owned());
@@ -9574,6 +9593,15 @@ mod tests {
                 .pointer("/config/server_version")
                 .is_none()
         );
+        let disabled_session = harness.app.handle(&request(
+            "GET",
+            "/api/v1/auth/session",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        assert!(body_json(&disabled_session).get("server_version").is_none());
 
         for (path, cookie) in [
             ("/api/v1/agents", Some(cookie.as_str())),
