@@ -5,6 +5,8 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ServerDetailOnlineHistory from "@/components/ServerDetailOnlineHistory";
+import { setAuthStatus } from "@/lib/auth";
+import { resetPublicConfigForTests } from "@/lib/runtime-config";
 import { fail, installFetchMock, lanxRoutes, ok } from "@/test/fetch-mock";
 import {
 	BASE_TIMESTAMP_MS,
@@ -24,9 +26,11 @@ vi.unmock("react-i18next");
 describe("在线历史面板", () => {
 	beforeEach(async () => {
 		await useRealChineseLocale();
+		setAuthStatus("anonymous");
+		resetPublicConfigForTests({ show_online_periods: false });
 	});
 
-	it("展示 SLA、在线与离线区间、每日时长并请求所选天数", async () => {
+	it("默认隐藏详细时间段，展示 SLA 与每日时长并请求所选天数", async () => {
 		const windowStart = BASE_TIMESTAMP_MS - 7 * 86_400_000;
 		const customHistory = createOnlineHistoryResponse("example-agent-01", {
 			window_start_ms: windowStart,
@@ -73,12 +77,11 @@ describe("在线历史面板", () => {
 			screen.getAllByText(translate("serverOnlineHistory.dailyOnline")).length,
 		).toBeGreaterThan(0);
 		expect(
-			screen.getAllByText(new RegExp(translate("serverOnlineHistory.ongoing")))
-				.length,
-		).toBeGreaterThan(0);
+			screen.queryByText(translate("serverOnlineHistory.offlinePeriods")),
+		).toBeNull();
 		expect(
-			screen.getByText(translate("serverOnlineHistory.offlinePeriods")),
-		).toBeInTheDocument();
+			screen.queryByText(translate("serverOnlineHistory.periods")),
+		).toBeNull();
 		expect(screen.getByText("2023-11-08")).toBeInTheDocument();
 		expect(screen.getByText("2023-11-10")).toBeInTheDocument();
 		expect(screen.getByText("2023-11-14")).toBeInTheDocument();
@@ -105,8 +108,82 @@ describe("在线历史面板", () => {
 		).toBe(true);
 	});
 
+	it("登录后仅在显式开启时展示详细在线与离线时间段，并按秒显示短时长", async () => {
+		setAuthStatus("authenticated");
+		resetPublicConfigForTests({ show_online_periods: true });
+		const windowStart = BASE_TIMESTAMP_MS - 7 * 86_400_000;
+		const observedStart = BASE_TIMESTAMP_MS - 3_600_000;
+		installFetchMock(
+			lanxRoutes({
+				authenticated: () => true,
+				onlineHistory: () =>
+					ok(
+						createOnlineHistoryResponse("example-agent-01", {
+							window_start_ms: windowStart,
+							window_end_ms: BASE_TIMESTAMP_MS,
+							observed_start_ms: observedStart,
+							total_online_ms: 3_565_000,
+							total_offline_ms: 35_000,
+							sla_percent: 99.0,
+							periods_visible: true,
+							periods: [
+								{
+									start_ms: observedStart,
+									end_ms: observedStart + 1_000_000,
+									ongoing: false,
+								},
+								{
+									start_ms: observedStart + 1_035_000,
+									end_ms: BASE_TIMESTAMP_MS,
+									ongoing: true,
+								},
+							],
+							daily: [{ day: "2023-11-14", online_ms: 3_565_000 }],
+						}),
+					),
+			}),
+		);
+		renderWithQuery(<ServerDetailOnlineHistory agent_id="example-agent-01" />);
+		expect(await screen.findByText("99.0%")).toBeInTheDocument();
+		expect(screen.getAllByText("35s").length).toBeGreaterThan(0);
+		expect(
+			screen.getAllByText(translate("serverOnlineHistory.notYetRecorded"))
+				.length,
+		).toBeGreaterThan(0);
+		expect(
+			screen.getAllByText(new RegExp(translate("serverOnlineHistory.ongoing")))
+				.length,
+		).toBeGreaterThan(0);
+		expect(
+			screen.getByText(translate("serverOnlineHistory.offlinePeriods")),
+		).toBeInTheDocument();
+	});
+
+	it("无上报数据时 SLA 显示占位符而不显示 0%", async () => {
+		installFetchMock(
+			lanxRoutes({
+				authenticated: () => false,
+				publicOnlineHistory: () =>
+					ok(
+						createOnlineHistoryResponse("example-agent-01", {
+							observed_start_ms: null,
+							total_online_ms: 0,
+							total_offline_ms: 0,
+							sla_percent: null,
+							currently_online: false,
+							periods_visible: false,
+							periods: [],
+							daily: [],
+						}),
+					),
+			}),
+		);
+		renderWithQuery(<ServerDetailOnlineHistory agent_id="example-agent-01" />);
+		expect(await screen.findByText("—")).toBeInTheDocument();
+		expect(screen.queryByText("0.0%")).toBeNull();
+	});
+
 	it("私有会话下改走私有在线历史端点", async () => {
-		const { setAuthStatus } = await import("@/lib/auth");
 		setAuthStatus("authenticated");
 		const { requests } = installFetchMock(
 			lanxRoutes({

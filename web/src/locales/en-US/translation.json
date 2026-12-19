@@ -194,6 +194,7 @@
 		"periods": "Online periods",
 		"ongoing": "Ongoing",
 		"noData": "No online records",
+		"observedSince": "Observed since {{time}} UTC (no earlier data)",
 		"loginRequired": "This window requires login; guests can switch to 1d",
 		"offlinePeriods": "Offline periods",
 		"periodsOnline": "Online",

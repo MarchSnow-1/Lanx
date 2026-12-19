@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOnlineHistory } from "@/hooks/use-online-history";
+import { useAuthStatus } from "@/lib/auth";
+import { useRuntimeConfig } from "@/lib/runtime-config";
 import { cn } from "@/lib/utils";
 import type { OnlinePeriod } from "@/types/lanx-api";
 
@@ -22,7 +24,8 @@ function formatDuration(milliseconds: number): string {
 	const minutes = Math.floor((totalSeconds % 3600) / 60);
 	if (days > 0) return `${days}d ${hours}h ${minutes}m`;
 	if (hours > 0) return `${hours}h ${minutes}m`;
-	return `${minutes}m`;
+	if (minutes > 0) return `${minutes}m`;
+	return `${totalSeconds}s`;
 }
 
 function formatUtc(ms: number): string {
@@ -59,28 +62,58 @@ export default function ServerDetailOnlineHistory({
 	const { t } = useTranslation();
 	const [days, setDays] = useState<number>(7);
 	const query = useOnlineHistory(agent_id, days);
+	const authenticated = useAuthStatus() === "authenticated";
+	const runtimeConfig = useRuntimeConfig();
 	const data = query.data;
 
-	const offlineSeconds = useMemo(() => {
-		if (!data) return 0;
-		const windowMs = Math.max(0, data.window_end_ms - data.window_start_ms);
-		return Math.max(0, windowMs - data.total_online_ms);
+	// 仅在数据携带观测起点时以之为准；旧响应无该字段时回退到首个在线段或窗口起点
+	// Use observed_start_ms when provided; fall back to the first period or window start only for legacy responses lacking the field
+	const observedStart = useMemo(() => {
+		if (!data) return null;
+		if (data.observed_start_ms !== undefined) return data.observed_start_ms;
+		return data.periods.length > 0
+			? data.periods[0].start_ms
+			: data.window_start_ms;
 	}, [data]);
 
+	const observedMs = useMemo(() => {
+		if (!data || observedStart === null) return 0;
+		return Math.max(0, data.window_end_ms - observedStart);
+	}, [data, observedStart]);
+
+	const offlineSeconds = useMemo(() => {
+		if (!data || observedStart === null) return 0;
+		if (data.total_offline_ms !== undefined) {
+			return Math.max(0, data.total_offline_ms);
+		}
+		return Math.max(0, observedMs - data.total_online_ms);
+	}, [data, observedStart, observedMs]);
+
 	const offlinePeriods = useMemo(() => {
-		if (!data) return [];
+		if (!data || observedStart === null) return [];
 		return computeOfflinePeriods(
-			data.window_start_ms,
+			observedStart,
 			data.window_end_ms,
 			data.periods,
 		);
-	}, [data]);
+	}, [data, observedStart]);
 
 	const dailyRows = useMemo(() => {
 		if (!data) return [];
 		const byDay = new Map(data.daily.map((day) => [day.day, day.online_ms]));
 		const startDay = new Date(data.window_start_ms);
 		const endDay = new Date(data.window_end_ms);
+		const observedStartDay =
+			observedStart !== null
+				? (() => {
+						const d = new Date(observedStart);
+						return Date.UTC(
+							d.getUTCFullYear(),
+							d.getUTCMonth(),
+							d.getUTCDate(),
+						);
+					})()
+				: null;
 		const cursor = Date.UTC(
 			startDay.getUTCFullYear(),
 			startDay.getUTCMonth(),
@@ -91,13 +124,15 @@ export default function ServerDetailOnlineHistory({
 			endDay.getUTCMonth(),
 			endDay.getUTCDate(),
 		);
-		const rows: Array<{ day: string; online_ms: number }> = [];
+		const rows: Array<{ day: string; online_ms: number; hasData: boolean }> =
+			[];
 		for (let time = cursor; time <= last; time += 86_400_000) {
 			const day = new Date(time).toISOString().slice(0, 10);
-			rows.push({ day, online_ms: byDay.get(day) ?? 0 });
+			const hasData = observedStartDay !== null && time >= observedStartDay;
+			rows.push({ day, online_ms: byDay.get(day) ?? 0, hasData });
 		}
 		return rows;
-	}, [data]);
+	}, [data, observedStart]);
 
 	if (query.isPending) {
 		return (
@@ -122,9 +157,16 @@ export default function ServerDetailOnlineHistory({
 	}
 
 	const windowMs = Math.max(0, data.window_end_ms - data.window_start_ms);
-	const sla = Number.isFinite(data.sla_percent)
-		? Math.min(100, Math.max(0, data.sla_percent))
-		: 0;
+	const sla =
+		data.sla_percent !== null && Number.isFinite(data.sla_percent)
+			? Math.min(100, Math.max(0, data.sla_percent))
+			: null;
+	const showDetailedPeriods =
+		authenticated &&
+		runtimeConfig.show_online_periods &&
+		data.periods_visible !== false;
+	const hasPartialWindow =
+		observedStart !== null && observedStart > data.window_start_ms;
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -164,17 +206,24 @@ export default function ServerDetailOnlineHistory({
 
 			<Card>
 				<CardContent className="px-5 py-4">
-					<div className="grid grid-cols-2 gap-x-4 gap-y-4 md:grid-cols-4">
+					<div
+						className={cn(
+							"grid grid-cols-2 gap-x-4 gap-y-4",
+							showDetailedPeriods ? "md:grid-cols-4" : "md:grid-cols-3",
+						)}
+					>
 						<div className="flex min-w-0 flex-col gap-1.5">
 							<span className="text-muted-foreground text-xs">SLA</span>
 							<span className="text-lg font-medium tracking-tight tabular-nums md:text-[22px]">
-								{sla.toFixed(1)}%
+								{sla !== null ? `${sla.toFixed(1)}%` : "—"}
 							</span>
 							<div className="h-1 w-20 overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
-								<div
-									className="h-full rounded-full bg-green-500"
-									style={{ width: `${sla}%` }}
-								/>
+								{sla !== null ? (
+									<div
+										className="h-full rounded-full bg-green-500"
+										style={{ width: `${sla}%` }}
+									/>
+								) : null}
 							</div>
 						</div>
 						<div className="flex min-w-0 flex-col gap-1.5">
@@ -185,8 +234,11 @@ export default function ServerDetailOnlineHistory({
 								{formatDuration(data.total_online_ms)}
 							</span>
 							<span className="text-muted-foreground text-[11px] tabular-nums">
-								{formatUtc(data.window_start_ms)} –{" "}
-								{formatUtc(data.window_end_ms)}
+								{hasPartialWindow
+									? t("serverOnlineHistory.observedSince", {
+											time: formatUtc(observedStart),
+										})
+									: `${formatUtc(data.window_start_ms)} – ${formatUtc(data.window_end_ms)}`}
 							</span>
 						</div>
 						<div className="flex min-w-0 flex-col gap-1.5">
@@ -197,20 +249,23 @@ export default function ServerDetailOnlineHistory({
 								{formatDuration(offlineSeconds)}
 							</span>
 							<span className="text-muted-foreground text-[11px] tabular-nums">
-								{data.timezone} · {formatDuration(windowMs)}
+								{data.timezone} ·{" "}
+								{formatDuration(observedStart !== null ? observedMs : windowMs)}
 							</span>
 						</div>
-						<div className="flex min-w-0 flex-col gap-1.5">
-							<span className="text-muted-foreground text-xs">
-								{t("serverOnlineHistory.periods")}
-							</span>
-							<span className="text-lg font-medium tracking-tight tabular-nums md:text-[22px]">
-								{data.periods.length}
-							</span>
-							<span className="text-muted-foreground text-[11px]">
-								{t("serverOnlineHistory.dailyOnline")}
-							</span>
-						</div>
+						{showDetailedPeriods ? (
+							<div className="flex min-w-0 flex-col gap-1.5">
+								<span className="text-muted-foreground text-xs">
+									{t("serverOnlineHistory.periods")}
+								</span>
+								<span className="text-lg font-medium tracking-tight tabular-nums md:text-[22px]">
+									{data.periods.length}
+								</span>
+								<span className="text-muted-foreground text-[11px]">
+									{t("serverOnlineHistory.dailyOnline")}
+								</span>
+							</div>
+						) : null}
 					</div>
 				</CardContent>
 			</Card>
@@ -247,14 +302,25 @@ export default function ServerDetailOnlineHistory({
 												{day.day}
 											</span>
 											<span className="text-muted-foreground tabular-nums">
-												{formatDuration(day.online_ms)}
+												{day.hasData
+													? formatDuration(day.online_ms)
+													: t("serverOnlineHistory.notYetRecorded")}
 											</span>
 										</div>
-										<div className="relative h-2 overflow-hidden rounded-full bg-stone-200/70 dark:bg-stone-700">
-											<div
-												className="h-full rounded-full bg-green-500/90"
-												style={{ width: `${percent}%` }}
-											/>
+										<div
+											className={cn(
+												"relative h-2 overflow-hidden rounded-full",
+												day.hasData
+													? "bg-stone-200/70 dark:bg-stone-700"
+													: "border border-dashed border-stone-300/80 bg-transparent dark:border-stone-700/80",
+											)}
+										>
+											{day.hasData ? (
+												<div
+													className="h-full rounded-full bg-green-500/90"
+													style={{ width: `${percent}%` }}
+												/>
+											) : null}
 										</div>
 									</div>
 								);
@@ -264,74 +330,78 @@ export default function ServerDetailOnlineHistory({
 				</CardContent>
 			</Card>
 
-			<Card>
-				<CardContent className="px-4 py-3 sm:px-5">
-					<p className="text-base font-medium">
-						{t("serverOnlineHistory.periods")}
-					</p>
-					{data.periods.length === 0 ? (
-						<p className="text-muted-foreground py-6 text-center text-sm">
-							{t("serverOnlineHistory.noData")}
-						</p>
-					) : (
-						<div className="mt-3 flex flex-wrap gap-1.5">
-							{data.periods.map((period, index) => (
-								<span
-									key={`${period.start_ms}-${index}`}
-									className={cn(
-										"inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-xs tabular-nums",
-										period.ongoing
-											? "bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-400"
-											: "bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300",
-									)}
-								>
-									{period.ongoing && (
-										<span className="size-1.5 shrink-0 rounded-full bg-current" />
-									)}
-									{formatUtc(period.start_ms)} →{" "}
-									{period.ongoing
-										? t("serverOnlineHistory.ongoing")
-										: formatUtc(period.end_ms)}
-									<span className="text-muted-foreground">
-										{formatDuration(period.end_ms - period.start_ms)}
-									</span>
-								</span>
-							))}
-						</div>
-					)}
-				</CardContent>
-			</Card>
+			{showDetailedPeriods ? (
+				<>
+					<Card>
+						<CardContent className="px-4 py-3 sm:px-5">
+							<p className="text-base font-medium">
+								{t("serverOnlineHistory.periods")}
+							</p>
+							{data.periods.length === 0 ? (
+								<p className="text-muted-foreground py-6 text-center text-sm">
+									{t("serverOnlineHistory.noData")}
+								</p>
+							) : (
+								<div className="mt-3 flex flex-wrap gap-1.5">
+									{data.periods.map((period, index) => (
+										<span
+											key={`${period.start_ms}-${index}`}
+											className={cn(
+												"inline-flex max-w-full items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-xs tabular-nums",
+												period.ongoing
+													? "bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-400"
+													: "bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300",
+											)}
+										>
+											{period.ongoing && (
+												<span className="size-1.5 shrink-0 rounded-full bg-current" />
+											)}
+											{formatUtc(period.start_ms)} →{" "}
+											{period.ongoing
+												? t("serverOnlineHistory.ongoing")
+												: formatUtc(period.end_ms)}
+											<span className="text-muted-foreground">
+												{formatDuration(period.end_ms - period.start_ms)}
+											</span>
+										</span>
+									))}
+								</div>
+							)}
+						</CardContent>
+					</Card>
 
-			<Card>
-				<CardContent className="px-4 py-3 sm:px-5">
-					<p className="text-base font-medium">
-						{t("serverOnlineHistory.offlinePeriods")}
-					</p>
-					{offlinePeriods.length === 0 ? (
-						<p className="text-muted-foreground py-6 text-center text-sm">
-							{t("serverOnlineHistory.noData")}
-						</p>
-					) : (
-						<div className="mt-3 flex flex-wrap gap-1.5">
-							{offlinePeriods.map((period, index) => (
-								<span
-									key={`${period.start_ms}-${index}`}
-									className="inline-flex max-w-full items-center gap-1.5 rounded-[6px] bg-stone-100 px-2 py-1.5 text-xs text-stone-600 tabular-nums dark:bg-stone-800 dark:text-stone-300"
-								>
-									{formatUtc(period.start_ms)} → {formatUtc(period.end_ms)}
-									<span className="text-muted-foreground">
-										{formatDuration(period.end_ms - period.start_ms)}
-									</span>
-								</span>
-							))}
-						</div>
-					)}
-					<p className="text-muted-foreground mt-3 text-[11px] tabular-nums">
-						{formatUtc(data.window_start_ms)} – {formatUtc(data.window_end_ms)}{" "}
-						UTC
-					</p>
-				</CardContent>
-			</Card>
+					<Card>
+						<CardContent className="px-4 py-3 sm:px-5">
+							<p className="text-base font-medium">
+								{t("serverOnlineHistory.offlinePeriods")}
+							</p>
+							{offlinePeriods.length === 0 ? (
+								<p className="text-muted-foreground py-6 text-center text-sm">
+									{t("serverOnlineHistory.noData")}
+								</p>
+							) : (
+								<div className="mt-3 flex flex-wrap gap-1.5">
+									{offlinePeriods.map((period, index) => (
+										<span
+											key={`${period.start_ms}-${index}`}
+											className="inline-flex max-w-full items-center gap-1.5 rounded-[6px] bg-stone-100 px-2 py-1.5 text-xs text-stone-600 tabular-nums dark:bg-stone-800 dark:text-stone-300"
+										>
+											{formatUtc(period.start_ms)} → {formatUtc(period.end_ms)}
+											<span className="text-muted-foreground">
+												{formatDuration(period.end_ms - period.start_ms)}
+											</span>
+										</span>
+									))}
+								</div>
+							)}
+							<p className="text-muted-foreground mt-3 text-[11px] tabular-nums">
+								{formatUtc(observedStart ?? data.window_start_ms)} –{" "}
+								{formatUtc(data.window_end_ms)} UTC
+							</p>
+						</CardContent>
+					</Card>
+				</>
+			) : null}
 		</div>
 	);
 }

@@ -237,8 +237,8 @@ describe("前台公开访问", () => {
 			screen.getAllByText(translate("serverOnlineHistory.dailyOnline")).length,
 		).toBeGreaterThan(0);
 		expect(
-			screen.getByText(translate("serverOnlineHistory.offlinePeriods")),
-		).toBeInTheDocument();
+			screen.queryByText(translate("serverOnlineHistory.offlinePeriods")),
+		).toBeNull();
 		expect(
 			requests.some((request) =>
 				request.url.includes(

@@ -207,9 +207,12 @@ export interface OnlineHistoryResponse {
 	timezone: string;
 	window_start_ms: number;
 	window_end_ms: number;
+	observed_start_ms?: number | null;
 	total_online_ms: number;
-	sla_percent: number;
+	total_offline_ms?: number;
+	sla_percent: number | null;
 	currently_online: boolean;
+	periods_visible?: boolean;
 	periods: OnlinePeriod[];
 	daily: OnlineDay[];
 }

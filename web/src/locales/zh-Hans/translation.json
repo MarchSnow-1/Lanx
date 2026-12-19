@@ -194,6 +194,7 @@
 		"periods": "在线时间段",
 		"ongoing": "进行中",
 		"noData": "暂无在线记录",
+		"observedSince": "统计自 {{time}} UTC（此前无数据）",
 		"loginRequired": "当前窗口需要登录后查看，游客可切换到 1 天",
 		"offlinePeriods": "不在线时间段",
 		"periodsOnline": "在线",

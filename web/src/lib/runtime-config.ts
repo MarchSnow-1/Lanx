@@ -33,6 +33,7 @@ export interface PublicConfig {
 	disable_index: boolean;
 	show_ip_info: boolean;
 	show_server_detail_summary: boolean;
+	show_online_periods: boolean;
 	fetch_interval_ms: number;
 	font_family: string;
 	theme_color: string;
@@ -115,6 +116,10 @@ function buildEnvDefaults(): PublicConfig {
 		show_ip_info: parseBooleanFlag(viteEnv("SHOW_IP_INFO"), false),
 		show_server_detail_summary: parseBooleanFlag(
 			viteEnv("SHOW_SERVER_DETAIL_SUMMARY"),
+			false,
+		),
+		show_online_periods: parseBooleanFlag(
+			viteEnv("SHOW_ONLINE_PERIODS"),
 			false,
 		),
 		fetch_interval_ms:
@@ -250,6 +255,7 @@ function parsePublicConfig(
 		"disable_index",
 		"show_ip_info",
 		"show_server_detail_summary",
+		"show_online_periods",
 	] as const) {
 		if (raw[key] !== undefined) {
 			result[key] = parseBooleanFlag(raw[key], snapshot[key]);

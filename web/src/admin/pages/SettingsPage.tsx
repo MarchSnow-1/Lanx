@@ -26,6 +26,7 @@ interface SettingsErrors {
 	report_http_url?: string;
 	report_ws_url?: string;
 	report_tcp_url?: string;
+	offline_after_seconds?: string;
 }
 
 function isUrlWithProtocols(value: string, protocols: string[]): boolean {
@@ -99,6 +100,16 @@ export default function SettingsPage() {
 			) {
 				nextErrors.report_tcp_url = t("Admin.ValidationReportTcpUrl");
 			}
+			const offlineAfter = Math.round(Number(candidate.offline_after_seconds));
+			if (
+				!Number.isFinite(offlineAfter) ||
+				offlineAfter < 5 ||
+				offlineAfter > 3600
+			) {
+				nextErrors.offline_after_seconds = t(
+					"Admin.ValidationOfflineAfterSeconds",
+				);
+			}
 			setErrors(nextErrors);
 			return {
 				valid: Object.keys(nextErrors).length === 0,
@@ -109,6 +120,7 @@ export default function SettingsPage() {
 					report_http_url: reportHttpUrl,
 					report_ws_url: reportWsUrl,
 					report_tcp_url: reportTcpUrl,
+					offline_after_seconds: offlineAfter,
 				},
 			};
 		},
@@ -220,6 +232,22 @@ export default function SettingsPage() {
 						</Select>
 					</Field>
 				</div>
+				<Field
+					label={t("Admin.OfflineAfterSeconds")}
+					description={t("Admin.OfflineAfterSecondsHint")}
+					error={errors.offline_after_seconds}
+				>
+					<Input
+						data-testid="admin-setting-offline-after-seconds"
+						type="number"
+						min={5}
+						max={3600}
+						value={String(form.offline_after_seconds)}
+						onChange={(event) =>
+							update("offline_after_seconds", Number(event.target.value))
+						}
+					/>
+				</Field>
 				<div
 					className="border-t pt-4 space-y-3"
 					data-testid="admin-setting-report-channels"

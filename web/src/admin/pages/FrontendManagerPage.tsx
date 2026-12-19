@@ -200,6 +200,7 @@ export default function FrontendManagerPage() {
 			| "disable_index"
 			| "show_ip_info"
 			| "show_server_detail_summary"
+			| "show_online_periods"
 		>,
 		label: string,
 		checked: boolean,
@@ -355,6 +356,11 @@ export default function FrontendManagerPage() {
 							"show_server_detail_summary",
 							t("Admin.ShowServerDetailSummary"),
 							form.show_server_detail_summary,
+						)}
+						{checkRow(
+							"show_online_periods",
+							t("Admin.ShowOnlinePeriods"),
+							form.show_online_periods,
 						)}
 					</div>
 					{generalError ? (

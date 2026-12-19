@@ -194,6 +194,7 @@
 		"periods": "線上時間段",
 		"ongoing": "進行中",
 		"noData": "暫無線上紀錄",
+		"observedSince": "統計自 {{time}} UTC（此前無資料）",
 		"loginRequired": "此視窗需要登入後查看，訪客可切換到 1 天",
 		"offlinePeriods": "離線時段",
 		"periodsOnline": "在線",

@@ -106,6 +106,14 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.show_server_detail_summary,
 			DEFAULT_ADMIN_SETTINGS.show_server_detail_summary,
 		),
+		show_online_periods: parseBooleanLike(
+			record.show_online_periods,
+			DEFAULT_ADMIN_SETTINGS.show_online_periods,
+		),
+		offline_after_seconds: asNumber(
+			record.offline_after_seconds,
+			DEFAULT_ADMIN_SETTINGS.offline_after_seconds,
+		),
 		fetch_interval_ms: asNumber(
 			record.fetch_interval_ms,
 			DEFAULT_ADMIN_SETTINGS.fetch_interval_ms,

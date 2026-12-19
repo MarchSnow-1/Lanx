@@ -740,7 +740,14 @@ async function requestOnlineHistory(
 		typeof data.window_start_ms !== "number" ||
 		typeof data.window_end_ms !== "number" ||
 		typeof data.total_online_ms !== "number" ||
-		typeof data.sla_percent !== "number" ||
+		(data.sla_percent !== null && typeof data.sla_percent !== "number") ||
+		(data.observed_start_ms !== undefined &&
+			data.observed_start_ms !== null &&
+			typeof data.observed_start_ms !== "number") ||
+		(data.total_offline_ms !== undefined &&
+			typeof data.total_offline_ms !== "number") ||
+		(data.periods_visible !== undefined &&
+			typeof data.periods_visible !== "boolean") ||
 		typeof data.currently_online !== "boolean" ||
 		!Array.isArray(data.periods) ||
 		!data.periods.every(isOnlinePeriodLike) ||
@@ -757,9 +764,21 @@ async function requestOnlineHistory(
 		timezone: data.timezone,
 		window_start_ms: data.window_start_ms,
 		window_end_ms: data.window_end_ms,
+		observed_start_ms:
+			data.observed_start_ms === undefined
+				? undefined
+				: (data.observed_start_ms as number | null),
 		total_online_ms: data.total_online_ms,
+		total_offline_ms:
+			data.total_offline_ms === undefined
+				? undefined
+				: (data.total_offline_ms as number),
 		sla_percent: data.sla_percent,
 		currently_online: data.currently_online,
+		periods_visible:
+			data.periods_visible === undefined
+				? undefined
+				: (data.periods_visible as boolean),
 		periods: data.periods as OnlinePeriod[],
 		daily: data.daily as OnlineDay[],
 	};
