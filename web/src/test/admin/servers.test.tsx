@@ -1,7 +1,7 @@
 // 管理后台主机页测试：列表字段、元数据编辑与 Agent 凭据的创建、轮换、删除
 // Admin server page tests: list fields, metadata editing and agent credential create, rotate and delete
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -67,8 +67,8 @@ describe("admin server list", () => {
 		);
 		renderAdmin("/admin");
 		const row = await screen.findByTestId("admin-agent-row-example-agent-01");
-		expect(within(row).getByText("example-agent-01(2)")).toBeInTheDocument();
 		expect(within(row).getByText("Example Edge")).toBeInTheDocument();
+		expect(within(row).queryByText(/example-agent-01/)).toBeNull();
 		expect(within(row).getByText("example-group")).toBeInTheDocument();
 		expect(within(row).getByText("example, edge")).toBeInTheDocument();
 		expect(within(row).getByText("US")).toBeInTheDocument();
@@ -81,10 +81,62 @@ describe("admin server list", () => {
 
 		const fallbackRow = screen.getByTestId("admin-agent-row-example-agent-02");
 		expect(
-			within(fallbackRow).getByText("example-agent-02(0)"),
+			within(fallbackRow).getByText("example-agent-02"),
 		).toBeInTheDocument();
 		expect(within(fallbackRow).getByText("Admin.Offline")).toBeInTheDocument();
 		expect(within(fallbackRow).getAllByText("-").length).toBeGreaterThan(0);
+	});
+
+	it("reorders agents by dragging the left handle and updates display_index", async () => {
+		const updates = new Map<string, number>();
+		const { requests } = installAdminFetchMock(
+			adminRoutes({
+				agents: () => [configAgent, webuiAgent],
+				onUpdateMetadata: (agentId, body) => {
+					const weight = Number(body.display_index);
+					updates.set(agentId, weight);
+					return ok({
+						ok: true,
+						metadata: { display_index: weight },
+					});
+				},
+			}),
+		);
+		renderAdmin("/admin");
+		const firstRow = await screen.findByTestId(
+			"admin-agent-row-example-agent-01",
+		);
+		const secondRow = screen.getByTestId("admin-agent-row-example-agent-02");
+		const dragHandle = screen.getByTestId("admin-agent-drag-example-agent-02");
+		const dataTransfer = {
+			data: new Map<string, string>(),
+			effectAllowed: "",
+			dropEffect: "",
+			setData(type: string, value: string) {
+				this.data.set(type, value);
+			},
+			getData(type: string) {
+				return this.data.get(type) ?? "";
+			},
+		};
+
+		fireEvent.pointerDown(dragHandle);
+		fireEvent.dragStart(secondRow, { dataTransfer });
+		fireEvent.dragOver(firstRow, { dataTransfer });
+		fireEvent.drop(firstRow, { dataTransfer });
+		fireEvent.dragEnd(secondRow, { dataTransfer });
+
+		await waitFor(() => {
+			expect(updates.get("example-agent-02")).toBe(2);
+			expect(updates.get("example-agent-01")).toBe(1);
+		});
+		expect(
+			requests.some(
+				(item) =>
+					item.method === "POST" &&
+					item.url === "/api/v1/admin/agents/example-agent-02/metadata",
+			),
+		).toBe(true);
 	});
 
 	it("allows credential rotation and deletion for database-managed agents", async () => {

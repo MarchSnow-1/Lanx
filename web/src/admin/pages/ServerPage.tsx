@@ -1,7 +1,7 @@
 // 主机管理页：服务器列表布局，接 Lanx 的 Agent 列表、元数据编辑与凭据管理
 // Server management page: server list layout wired to Lanx agent listing, metadata edits and credentials
 
-import { Info, Loader2, Plus } from "lucide-react";
+import { GripVertical, Info, Loader2, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -10,6 +10,7 @@ import {
 	fetchAdminAgents,
 	fetchAgentInstall,
 	rotateAdminAgent,
+	updateAgentDisplayIndex,
 } from "@/admin/api/agents";
 import { AgentDetailDialog } from "@/admin/components/agent-detail-dialog";
 import { AgentEditDialog } from "@/admin/components/agent-edit-dialog";
@@ -47,11 +48,14 @@ import { IconButton } from "@/admin/components/xui/icon-button";
 import { useAsyncResource } from "@/admin/hooks/useAsyncResource";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
-import { formatDateTimeIso } from "@/admin/lib/utils";
+import { cn, formatDateTimeIso } from "@/admin/lib/utils";
 import type { AdminAgent } from "@/admin/types/admin";
 
+// 若设置了显示名称则仅显示名称，未设置时在名称位置回退显示 ID
+// Show only the display name when configured; fall back to the agent ID in that slot otherwise
 function agentDisplayName(agent: AdminAgent): string {
-	return agent.display_name || agent.hostname || "-";
+	const name = agent.display_name?.trim();
+	return name || agent.agent_id;
 }
 
 function systemLabel(agent: AdminAgent): string {
@@ -70,16 +74,33 @@ export default function ServerPage() {
 	const allAgents = useMemo(() => data ?? [], [data]);
 	const [filter, setFilter] = useState("");
 	const [sort, setSort] = useState<{
-		key: "created" | "region" | "version";
+		key: "weight" | "created" | "region" | "version";
 		desc: boolean;
-	}>({ key: "created", desc: false });
+	}>({ key: "weight", desc: false });
+	const [weightOverrides, setWeightOverrides] = useState<Map<
+		string,
+		number
+	> | null>(null);
+	const [dragArmedId, setDragArmedId] = useState<string | null>(null);
+	const [draggingId, setDraggingId] = useState<string | null>(null);
+	const [dragOverId, setDragOverId] = useState<string | null>(null);
+	const [reordering, setReordering] = useState(false);
 
-	// 动态刷新：每 5 秒静默重载列表
-	// Dynamic refresh: silently reload the list every 5s
+	// 动态刷新：每 5 秒静默重载列表，拖拽或保存权重期间暂停避免跳行
+	// Dynamic refresh: silently reload the list every 5s, skipping ticks while dragging or saving weights
 	useEffect(() => {
-		const timer = window.setInterval(refresh, 5000);
+		const timer = window.setInterval(() => {
+			if (!draggingId && !reordering) refresh();
+		}, 5000);
 		return () => window.clearInterval(timer);
-	}, [refresh]);
+	}, [refresh, draggingId, reordering]);
+
+	useEffect(() => {
+		if (!dragArmedId) return;
+		const reset = () => setDragArmedId(null);
+		window.addEventListener("pointerup", reset);
+		return () => window.removeEventListener("pointerup", reset);
+	}, [dragArmedId]);
 
 	const filterOptions = useMemo(() => {
 		const groups = new Set<string>();
@@ -91,6 +112,12 @@ export default function ServerPage() {
 		return { groups: [...groups].sort(), tags: [...tags].sort() };
 	}, [allAgents]);
 
+	const effectiveWeight = useCallback(
+		(agent: AdminAgent) =>
+			weightOverrides?.get(agent.agent_id) ?? agent.display_index ?? 0,
+		[weightOverrides],
+	);
+
 	const agents = useMemo(() => {
 		const list = allAgents.filter((a) => {
 			if (!filter) return true;
@@ -100,6 +127,12 @@ export default function ServerPage() {
 		const created = (a: AdminAgent) => a.created_at_ms ?? 0;
 		return [...list].sort((a, b) => {
 			let r = 0;
+			if (sort.key === "weight") {
+				r = effectiveWeight(b) - effectiveWeight(a);
+				if (r === 0) r = created(a) - created(b);
+				if (r === 0) r = a.agent_id.localeCompare(b.agent_id);
+				return sort.desc ? -r : r;
+			}
 			if (sort.key === "region")
 				r = (a.region ?? "").localeCompare(b.region ?? "");
 			else if (sort.key === "version")
@@ -111,8 +144,9 @@ export default function ServerPage() {
 			if (r === 0) r = created(a) - created(b);
 			return sort.desc ? -r : r;
 		});
-	}, [allAgents, filter, sort]);
-	const toggleSort = (key: "created" | "region" | "version") =>
+	}, [allAgents, filter, sort, effectiveWeight]);
+	const canDrag = !filter && sort.key === "weight" && !sort.desc && !reordering;
+	const toggleSort = (key: "weight" | "created" | "region" | "version") =>
 		setSort((cur) => ({ key, desc: cur.key === key ? !cur.desc : false }));
 	const sortMark = (key: string) =>
 		sort.key === key ? (sort.desc ? " ↓" : " ↑") : "";
@@ -167,6 +201,56 @@ export default function ServerPage() {
 			else next.delete(agentId);
 			return next;
 		});
+	};
+
+	const clearDragState = () => {
+		setDragArmedId(null);
+		setDraggingId(null);
+		setDragOverId(null);
+	};
+
+	const handleDropOn = async (targetId: string) => {
+		const sourceId = draggingId;
+		clearDragState();
+		if (!canDrag || !sourceId || sourceId === targetId) return;
+		const fromIndex = agents.findIndex((item) => item.agent_id === sourceId);
+		const toIndex = agents.findIndex((item) => item.agent_id === targetId);
+		if (fromIndex < 0 || toIndex < 0) return;
+		const nextOrder = [...agents];
+		const [moved] = nextOrder.splice(fromIndex, 1);
+		nextOrder.splice(toIndex, 0, moved);
+
+		const nextWeights = new Map<string, number>();
+		const changed: Array<{ agentId: string; displayIndex: number }> = [];
+		const total = nextOrder.length;
+		for (let i = 0; i < total; i += 1) {
+			const agent = nextOrder[i];
+			const weight = total - i;
+			nextWeights.set(agent.agent_id, weight);
+			if ((agent.display_index ?? 0) !== weight) {
+				changed.push({ agentId: agent.agent_id, displayIndex: weight });
+			}
+		}
+		if (changed.length === 0) return;
+		setWeightOverrides(nextWeights);
+		setReordering(true);
+		try {
+			await Promise.all(
+				changed.map((item) =>
+					updateAgentDisplayIndex(item.agentId, item.displayIndex),
+				),
+			);
+			toast.success(t("Admin.OrderSaved"));
+			setWeightOverrides(null);
+			refresh();
+		} catch (caught) {
+			setWeightOverrides(null);
+			toast(t("Error"), {
+				description: adminErrorMessage(caught),
+			});
+		} finally {
+			setReordering(false);
+		}
 	};
 
 	const handleCreate = async () => {
@@ -285,6 +369,10 @@ export default function ServerPage() {
 				<Table className="min-w-[1440px]" data-testid="admin-agents-table">
 					<TableHeader className="sticky top-0 bg-background z-10">
 						<TableRow>
+							<TableHead
+								className="w-8 px-2"
+								aria-label={t("Admin.DragToReorder")}
+							/>
 							<TableHead className="text-sm">
 								<Checkbox
 									checked={
@@ -294,7 +382,6 @@ export default function ServerPage() {
 									aria-label={t("Admin.SelectAll")}
 								/>
 							</TableHead>
-							<TableHead className="whitespace-nowrap text-sm">ID</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
 								{t("Name")}
 							</TableHead>
@@ -351,7 +438,71 @@ export default function ServerPage() {
 									key={agent.agent_id}
 									data-state={selected.has(agent.agent_id) && "selected"}
 									data-testid={`admin-agent-row-${agent.agent_id}`}
+									draggable={canDrag && dragArmedId === agent.agent_id}
+									onDragStart={(event) => {
+										if (!canDrag) {
+											event.preventDefault();
+											return;
+										}
+										setDraggingId(agent.agent_id);
+										event.dataTransfer?.setData("text/plain", agent.agent_id);
+										if (event.dataTransfer) {
+											event.dataTransfer.effectAllowed = "move";
+										}
+									}}
+									onDragOver={(event) => {
+										if (
+											!canDrag ||
+											!draggingId ||
+											draggingId === agent.agent_id
+										) {
+											return;
+										}
+										event.preventDefault();
+										if (event.dataTransfer) {
+											event.dataTransfer.dropEffect = "move";
+										}
+										if (dragOverId !== agent.agent_id) {
+											setDragOverId(agent.agent_id);
+										}
+									}}
+									onDrop={(event) => {
+										if (!canDrag || !draggingId) return;
+										event.preventDefault();
+										void handleDropOn(agent.agent_id);
+									}}
+									onDragEnd={clearDragState}
+									className={cn(
+										draggingId === agent.agent_id && "opacity-50",
+										dragOverId === agent.agent_id &&
+											draggingId !== agent.agent_id &&
+											"border-t-2 border-t-primary bg-accent/40",
+									)}
 								>
+									<TableCell className="w-8 px-2">
+										<button
+											type="button"
+											data-testid={`admin-agent-drag-${agent.agent_id}`}
+											aria-label={t("Admin.DragToReorder")}
+											title={
+												canDrag
+													? t("Admin.DragToReorder")
+													: t("Admin.DragDisabledHint")
+											}
+											disabled={!canDrag}
+											onPointerDown={() => {
+												if (canDrag) setDragArmedId(agent.agent_id);
+											}}
+											className={cn(
+												"inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors",
+												canDrag
+													? "cursor-grab hover:bg-muted hover:text-foreground active:cursor-grabbing"
+													: "cursor-not-allowed opacity-40",
+											)}
+										>
+											<GripVertical className="size-4" aria-hidden="true" />
+										</button>
+									</TableCell>
 									<TableCell className="text-xsm">
 										<Checkbox
 											checked={selected.has(agent.agent_id)}
@@ -360,9 +511,6 @@ export default function ServerPage() {
 											}
 											aria-label={t("Admin.SelectRow")}
 										/>
-									</TableCell>
-									<TableCell className="text-xsm">
-										{agent.agent_id}({agent.display_index})
 									</TableCell>
 									<TableCell className="text-xsm">
 										<div className="max-w-24 whitespace-normal break-words">

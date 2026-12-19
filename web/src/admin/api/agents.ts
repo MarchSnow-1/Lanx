@@ -122,6 +122,18 @@ export async function updateAgentMetadata(
 	return normalizeMetadata(record.metadata ?? record);
 }
 
+// 局部更新显示权重，服务端保留未传入的其他元数据字段
+// Partially update display weight while the server keeps all other metadata fields unchanged
+export async function updateAgentDisplayIndex(
+	agentId: string,
+	displayIndex: number,
+): Promise<void> {
+	await adminRequest(
+		`/api/v1/admin/agents/${encodeURIComponent(agentId)}/metadata`,
+		{ method: "POST", body: { display_index: displayIndex } },
+	);
+}
+
 function normalizeCredential(value: unknown): IssuedAgentCredential {
 	const record = asRecord(value);
 	if (!record) throw new Error("Invalid credential response");
