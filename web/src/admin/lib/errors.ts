@@ -17,6 +17,7 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
 	auth_not_configured: "Admin.Error.notConfigured",
 	invalid_credentials: "Admin.Error.invalidCredentials",
 	token_unavailable: "Admin.Error.tokenUnavailable",
+	duplicate_display_name: "Admin.Error.duplicateDisplayName",
 };
 
 // 返回用于展示的翻译键；原始 message 与 code 只保留在 AdminApiError 中供调试

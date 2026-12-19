@@ -894,7 +894,8 @@
 			"notConfigured": "服务端尚未配置管理员凭据",
 			"generic": "操作失败，请稍后重试",
 			"invalidCredentials": "当前密码不正确",
-			"tokenUnavailable": "该 Agent 未保存 token，请轮换凭据以获取新的安装链接"
+			"tokenUnavailable": "该 Agent 未保存 token，请轮换凭据以获取新的安装链接",
+			"duplicateDisplayName": "名称已被其他节点使用，请换一个名称"
 		},
 		"PlaceholderWeight": "0",
 		"PlaceholderInterval": "60",

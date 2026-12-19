@@ -894,7 +894,8 @@
 			"notConfigured": "伺服器尚未設定管理員憑證",
 			"generic": "操作失敗，請稍後重試",
 			"invalidCredentials": "目前密碼不正確",
-			"tokenUnavailable": "此 Agent 未儲存 token，請輪換憑證以取得新的安裝連結"
+			"tokenUnavailable": "此 Agent 未儲存 token，請輪換憑證以取得新的安裝連結",
+			"duplicateDisplayName": "名稱已被其他節點使用，請換一個名稱"
 		},
 		"PlaceholderWeight": "0",
 		"PlaceholderInterval": "60",

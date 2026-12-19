@@ -2944,11 +2944,12 @@ impl WebApp {
                 return self.api_error(500, "internal_error");
             }
         }
-        let existing = match self.store.list_agent_metadata() {
-            Ok(entries) => entries
-                .into_iter()
-                .find(|(id, _)| id == agent_id)
-                .map(|(_, metadata)| metadata),
+        let _metadata_guard = self
+            .revision_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let all_metadata = match self.store.list_agent_metadata() {
+            Ok(entries) => entries,
             Err(error) => {
                 eprintln!(
                     "lanx-server: failed to list agent metadata ({})",
@@ -2957,6 +2958,10 @@ impl WebApp {
                 return self.api_error(500, "internal_error");
             }
         };
+        let existing = all_metadata
+            .iter()
+            .find(|(id, _)| id == agent_id)
+            .map(|(_, metadata)| metadata.clone());
         let mut input = AgentMetadataInput {
             display_name: existing
                 .as_ref()
@@ -2984,14 +2989,27 @@ impl WebApp {
         };
         if let Some(display_name) = body.display_name {
             input.display_name = match display_name {
-                Some(value) if !value.is_empty() => {
-                    if !is_safe_admin_text(&value, 128, false) {
+                Some(value) if !value.trim().is_empty() => {
+                    let trimmed = value.trim().to_owned();
+                    if !is_safe_admin_text(&trimmed, 128, false) {
                         return self.api_error(400, "bad_request");
                     }
-                    Some(value)
+                    Some(trimmed)
                 }
                 _ => None,
             };
+        }
+        if let Some(name) = input.display_name.as_deref() {
+            let normalized = name.trim();
+            if all_metadata.iter().any(|(other_id, metadata)| {
+                other_id != agent_id
+                    && metadata
+                        .display_name
+                        .as_deref()
+                        .is_some_and(|other| other.trim() == normalized)
+            }) {
+                return self.api_error(409, "duplicate_display_name");
+            }
         }
         if let Some(tags) = body.tags {
             if tags.len() > MAX_AGENT_TAGS
@@ -3089,6 +3107,7 @@ impl WebApp {
                 return self.api_error(500, "internal_error");
             }
         };
+        drop(_metadata_guard);
         self.invalidate_public_services_cache();
         self.json_response(
             200,
@@ -8563,6 +8582,42 @@ mod tests {
             &too_many_tags,
         ));
         assert_error(&invalid, 400, "bad_request");
+    }
+
+    #[test]
+    fn admin_metadata_rejects_duplicate_display_names() {
+        let harness = harness(Some(ADMIN_PASSWORD));
+        save_example_report(&harness.store, "example-agent-01");
+        save_example_report(&harness.store, "example-agent-02");
+        let cookie = login_cookie(&harness.app, ADMIN_PASSWORD, false);
+
+        let first = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/agents/example-agent-01/metadata",
+            &cookie,
+            "{\"display_name\":\"Example Host\"}",
+        ));
+        assert_eq!(first.status, 200);
+
+        let same_agent = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/agents/example-agent-01/metadata",
+            &cookie,
+            "{\"display_name\":\" Example Host \"}",
+        ));
+        assert_eq!(same_agent.status, 200);
+
+        let duplicate = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/agents/example-agent-02/metadata",
+            &cookie,
+            "{\"display_name\":\"Example Host\"}",
+        ));
+        assert_error(&duplicate, 409, "duplicate_display_name");
+
+        let other = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/agents/example-agent-02/metadata",
+            &cookie,
+            "{\"display_name\":\"Example Host 2\"}",
+        ));
+        assert_eq!(other.status, 200);
     }
 
     #[test]
