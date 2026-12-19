@@ -631,6 +631,8 @@ describe("admin agent credentials", () => {
 		await user.click(
 			within(row).getByRole("button", { name: "Admin.MoreActions" }),
 		);
+		await screen.findByRole("menuitem", { name: "Admin.DeleteAgent" });
+		expect(document.body.style.pointerEvents).not.toBe("none");
 		await user.click(
 			await screen.findByRole("menuitem", { name: "Admin.DeleteAgent" }),
 		);
@@ -644,6 +646,7 @@ describe("admin agent credentials", () => {
 		expect(
 			screen.getByTestId("admin-agent-row-example-agent-01"),
 		).toBeInTheDocument();
+		expect(document.body.style.pointerEvents).not.toBe("none");
 		const deleteRequest = requests.find(
 			(item) =>
 				item.url === "/api/v1/admin/agents/example-agent-02/delete" &&

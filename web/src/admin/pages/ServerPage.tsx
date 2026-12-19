@@ -573,7 +573,9 @@ export default function ServerPage() {
 									<TableCell className="text-xsm">
 										<div className="flex items-center gap-1">
 											<AgentEditDialog agent={agent} onSaved={refresh} />
-											<DropdownMenu>
+											{/* 非模态菜单避免与随后打开的模态确认框争抢 body 的 pointer-events */}
+											{/* A non-modal menu avoids fighting the modal confirmation dialog over body pointer-events */}
+											<DropdownMenu modal={false}>
 												<DropdownMenuTrigger asChild>
 													<IconButton
 														icon="more"
