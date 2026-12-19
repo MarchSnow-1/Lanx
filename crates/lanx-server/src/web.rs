@@ -327,6 +327,22 @@ impl WebApp {
         self.offline_after_seconds.load(Ordering::Relaxed)
     }
 
+    // 版本显示开关未显式配置时默认开启，读取失败时保持开启以免误隐藏版本
+    // The version display switch defaults to on when unset; a read failure keeps it on so version data is not hidden by accident
+    fn show_version_enabled(&self) -> bool {
+        match self.store.setting("show_version") {
+            Ok(Some(value)) => value == "true",
+            Ok(None) => true,
+            Err(error) => {
+                eprintln!(
+                    "lanx-server: failed to read the version display setting ({})",
+                    db_error_category(&error)
+                );
+                true
+            }
+        }
+    }
+
     /// 把自身转换为连接层使用的 HTTP App 回调
     /// Convert this app into the HTTP app callback used by the connection layer
     pub fn into_app_fn(self: Arc<Self>) -> HttpAppFn {
@@ -1269,6 +1285,7 @@ impl WebApp {
         };
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
+        let show_version = self.show_version_enabled();
         let items: Vec<AgentView<'_>> = agents
             .iter()
             .map(|agent| {
@@ -1279,7 +1296,7 @@ impl WebApp {
                     hostname: &agent.hostname,
                     os: &agent.os,
                     arch: &agent.arch,
-                    agent_version: &agent.agent_version,
+                    agent_version: show_version.then_some(agent.agent_version.as_str()),
                     os_name: agent
                         .latest
                         .as_ref()
@@ -1349,6 +1366,7 @@ impl WebApp {
         };
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
+        let show_version = self.show_version_enabled();
         let items: Vec<PublicAgentView<'_>> = agents
             .iter()
             .filter(|agent| {
@@ -1358,7 +1376,7 @@ impl WebApp {
             })
             .map(|agent| {
                 let online = now.saturating_sub(agent.last_seen_ms) <= offline_after_ms;
-                public_agent_view(agent, online, metadata.get(&agent.agent_id))
+                public_agent_view(agent, online, metadata.get(&agent.agent_id), show_version)
             })
             .collect();
         self.json_response(
@@ -1463,7 +1481,7 @@ impl WebApp {
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
         let online = now.saturating_sub(agent.last_seen_ms) <= offline_after_ms;
-        let summary = public_agent_view(agent, online, metadata);
+        let summary = public_agent_view(agent, online, metadata, self.show_version_enabled());
         let latest = agent.latest.as_ref().map(|report| PublicLatest {
             timestamp_ms: report.timestamp_ms,
             metrics: &report.metrics,
@@ -1901,13 +1919,18 @@ impl WebApp {
 
     fn public_config(&self) -> HttpResponse {
         match self.store.all_settings() {
-            Ok(raw) => self.json_response(
-                200,
-                &PublicConfigBody {
-                    ok: true,
-                    config: decode_settings(&raw, false),
-                },
-            ),
+            Ok(raw) => {
+                let mut config = decode_settings(&raw, false);
+                // 仅在版本显示开启时下发服务端版本，关闭时字段整体省略
+                // Send the server version only when version display is enabled and omit the field entirely otherwise
+                if show_version_setting(&raw) {
+                    config.insert(
+                        "server_version".to_owned(),
+                        serde_json::Value::String(lanx_proto::version().to_owned()),
+                    );
+                }
+                self.json_response(200, &PublicConfigBody { ok: true, config })
+            }
             Err(error) => {
                 eprintln!(
                     "lanx-server: failed to read settings ({})",
@@ -1960,6 +1983,7 @@ impl WebApp {
     }
 
     fn admin_agents(&self) -> HttpResponse {
+        let show_version = self.show_version_enabled();
         let metadata = match self.metadata_map() {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -2020,7 +2044,7 @@ impl WebApp {
             view.hostname = Some(summary.hostname.clone());
             view.os = Some(summary.os.clone());
             view.arch = Some(summary.arch.clone());
-            view.agent_version = Some(summary.agent_version.clone());
+            view.agent_version = show_version.then(|| summary.agent_version.clone());
             view.last_seen_ms = Some(summary.last_seen_ms);
             view.online = now.saturating_sub(summary.last_seen_ms) <= offline_after_ms;
             if let Some(latest) = summary.latest.as_ref() {
@@ -2160,6 +2184,7 @@ impl WebApp {
     }
 
     fn admin_agent_detail(&self, agent_id: &str) -> HttpResponse {
+        let show_version = self.show_version_enabled();
         let summary = match self.store.find_agent(agent_id) {
             Ok(Some(summary)) => summary,
             Ok(None) => return self.api_error(404, "not_found"),
@@ -2236,7 +2261,11 @@ impl WebApp {
             os_version: report.and_then(|r| r.os_version.clone()),
             arch: summary.arch,
             cpu_model: report.and_then(|r| r.cpu_model.clone()),
-            agent_version: report.map(|r| r.agent_version.clone()),
+            agent_version: if show_version {
+                report.map(|r| r.agent_version.clone())
+            } else {
+                None
+            },
             region: report.and_then(|r| r.region.clone()),
             online,
             last_seen_ms: summary.last_seen_ms,
@@ -3793,7 +3822,8 @@ impl WebApp {
         agent_id: &str,
         history: &[lanx_proto::AgentReport],
     ) -> HttpResponse {
-        match build_history_body(agent_id, history, self.json_limit) {
+        let show_version = self.show_version_enabled();
+        match build_history_body(agent_id, history, self.json_limit, show_version) {
             Some(body) => self.finish_json(200, body),
             None => self.api_error(503, "internal_error"),
         }
@@ -3950,7 +3980,8 @@ struct AgentView<'a> {
     hostname: &'a str,
     os: &'a str,
     arch: &'a str,
-    agent_version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_version: Option<&'a str>,
     os_name: Option<&'a str>,
     os_version: Option<&'a str>,
     cpu_model: Option<&'a str>,
@@ -3981,7 +4012,8 @@ struct PublicAgentView<'a> {
     hostname: &'a str,
     os: &'a str,
     arch: &'a str,
-    agent_version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_version: Option<&'a str>,
     os_name: Option<&'a str>,
     os_version: Option<&'a str>,
     cpu_model: Option<&'a str>,
@@ -4207,6 +4239,7 @@ struct AdminAgentDetail {
     os_version: Option<String>,
     arch: String,
     cpu_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     agent_version: Option<String>,
     region: Option<String>,
     online: bool,
@@ -4242,6 +4275,7 @@ struct AdminAgentView {
     hostname: Option<String>,
     os: Option<String>,
     arch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     agent_version: Option<String>,
     created_at_ms: Option<u64>,
     region: Option<String>,
@@ -5026,7 +5060,8 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         | "disable_index"
         | "show_ip_info"
         | "show_server_detail_summary"
-        | "show_online_periods" => Some(SettingKind::Bool),
+        | "show_online_periods"
+        | "show_version" => Some(SettingKind::Bool),
         "fetch_interval_ms" => Some(SettingKind::Interval),
         "offline_after_seconds" => Some(SettingKind::OfflineAfter),
         "font_family" => Some(SettingKind::FontFamily),
@@ -5163,6 +5198,17 @@ fn decode_settings(
         .entry("show_online_periods".to_owned())
         .or_insert(serde_json::Value::Bool(false));
     decoded
+        .entry("show_version".to_owned())
+        .or_insert(serde_json::Value::Bool(true));
+    decoded
+}
+
+// 判断版本显示开关是否开启，未配置时默认开启
+// Decide whether the version display switch is on, defaulting to on when unset
+fn show_version_setting(raw: &BTreeMap<String, String>) -> bool {
+    raw.get("show_version")
+        .map(|value| value == "true")
+        .unwrap_or(true)
 }
 
 fn is_hex_color(value: &str) -> bool {
@@ -5196,6 +5242,7 @@ fn public_agent_view<'a>(
     agent: &'a AgentSummary,
     online: bool,
     metadata: Option<&AgentMetadata>,
+    show_version: bool,
 ) -> PublicAgentView<'a> {
     let metrics = agent.latest.as_ref().map(|report| &report.metrics);
     PublicAgentView {
@@ -5203,7 +5250,7 @@ fn public_agent_view<'a>(
         hostname: &agent.hostname,
         os: &agent.os,
         arch: &agent.arch,
-        agent_version: &agent.agent_version,
+        agent_version: show_version.then_some(agent.agent_version.as_str()),
         os_name: agent
             .latest
             .as_ref()
@@ -5572,6 +5619,7 @@ fn build_history_body(
     agent_id: &str,
     history: &[lanx_proto::AgentReport],
     limit: usize,
+    include_version: bool,
 ) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     body.extend_from_slice(b"{\"ok\":true,\"agent_id\":");
@@ -5595,7 +5643,18 @@ fn build_history_body(
         else {
             break;
         };
-        let Some(entry) = serialize_limited(report, max_entry) else {
+        // 版本显示关闭时从历史条目中移除 agent_version，而不是下发空字符串
+        // Remove agent_version from history entries when version display is disabled instead of sending an empty string
+        let entry = if include_version {
+            serialize_limited(report, max_entry)
+        } else {
+            let mut value = serde_json::to_value(report).ok()?;
+            if let Some(object) = value.as_object_mut() {
+                object.remove("agent_version");
+            }
+            serialize_limited(&value, max_entry)
+        };
+        let Some(entry) = entry else {
             break;
         };
         if comma == 1 {
@@ -6898,14 +6957,14 @@ mod tests {
             sample_report("example-agent-01", 2_000),
             sample_report("example-agent-01", 1_000),
         ];
-        let full = build_history_body("example-agent-01", &reports, MAX_API_JSON_BYTES)
+        let full = build_history_body("example-agent-01", &reports, MAX_API_JSON_BYTES, true)
             .expect("full history body");
         assert!(full.len() < MAX_API_JSON_BYTES);
-        assert!(build_history_body("example-agent-01", &reports, 4).is_none());
+        assert!(build_history_body("example-agent-01", &reports, 4, true).is_none());
 
         let limit = full.len() - 1;
         let truncated =
-            build_history_body("example-agent-01", &reports, limit).expect("truncated body");
+            build_history_body("example-agent-01", &reports, limit, true).expect("truncated body");
         assert!(truncated.len() <= limit);
         let json: Value = serde_json::from_slice(&truncated).expect("valid JSON");
         let entries = json
@@ -8321,6 +8380,7 @@ mod tests {
             Some(&serde_json::json!({
                 "disable_cartoon": true,
                 "show_online_periods": false,
+                "show_version": true,
                 "offline_after_seconds": OFFLINE_AFTER_SECONDS
             }))
         );
@@ -9064,6 +9124,7 @@ mod tests {
             Some(&serde_json::json!({
                 "disable_cartoon": true,
                 "show_online_periods": false,
+                "show_version": true,
                 "offline_after_seconds": OFFLINE_AFTER_SECONDS
             }))
         );
@@ -9466,6 +9527,99 @@ mod tests {
                 .and_then(Value::as_bool),
             Some(true)
         );
+    }
+
+    #[test]
+    fn version_display_setting_withholds_version_data_server_side() {
+        let harness = harness_with_homepage(Some(ADMIN_PASSWORD), true);
+        let report = sample_report("example-agent-01", START_MS);
+        harness
+            .store
+            .save_report(&report, START_MS)
+            .expect("save report");
+        let cookie = login_cookie(&harness.app, ADMIN_PASSWORD, false);
+
+        let enabled_response = harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/config",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        assert_eq!(
+            body_json(&enabled_response)
+                .pointer("/config/server_version")
+                .and_then(Value::as_str),
+            Some(lanx_proto::version())
+        );
+
+        let mut settings = std::collections::BTreeMap::new();
+        settings.insert("show_version".to_owned(), "false".to_owned());
+        harness
+            .store
+            .set_settings(&settings, START_MS)
+            .expect("store the version display setting");
+
+        let public_config = harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/config",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        assert!(
+            body_json(&public_config)
+                .pointer("/config/server_version")
+                .is_none()
+        );
+
+        for (path, cookie) in [
+            ("/api/v1/agents", Some(cookie.as_str())),
+            ("/api/v1/public/agents", None),
+            ("/api/v1/admin/agents", Some(cookie.as_str())),
+        ] {
+            let response = if let Some(cookie) = cookie {
+                harness.app.handle(&get_with_cookie(path, None, cookie))
+            } else {
+                harness
+                    .app
+                    .handle(&request("GET", path, None, &[], b"", false))
+            };
+            let body = body_json(&response);
+            let agent = body
+                .get("agents")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first())
+                .expect("one agent");
+            assert!(
+                agent.get("agent_version").is_none(),
+                "{path} leaked a version"
+            );
+        }
+
+        let detail = harness.app.handle(&get_with_cookie(
+            "/api/v1/admin/agents/example-agent-01/detail",
+            None,
+            &cookie,
+        ));
+        assert!(body_json(&detail).pointer("/agent/agent_version").is_none());
+
+        let history = harness.app.handle(&get_with_cookie(
+            "/api/v1/agents/example-agent-01/history",
+            None,
+            &cookie,
+        ));
+        let entries = body_json(&history)
+            .get("history")
+            .and_then(Value::as_array)
+            .cloned()
+            .expect("history array");
+        assert!(!entries.is_empty());
+        for entry in entries {
+            assert!(entry.get("agent_version").is_none());
+        }
     }
 
     #[test]
