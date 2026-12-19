@@ -1002,28 +1002,33 @@ export default function NotificationPage({
 											{(cond.rule_type === "cpu_usage" ||
 												cond.rule_type === "memory_usage" ||
 												cond.rule_type === "disk_usage") && (
-												<Input
-													type="number"
-													className="w-24"
-													placeholder={t("Admin.ParamThreshold")}
-													value={Number(cond.params.threshold ?? 90)}
-													onChange={(e) => {
-														const val = Number(e.target.value);
-														setRuleConditions((prev) =>
-															prev.map((item, i) =>
-																i === idx
-																	? {
-																			...item,
-																			params: {
-																				...item.params,
-																				threshold: val,
-																			},
-																		}
-																	: item,
-															),
-														);
-													}}
-												/>
+												<div className="flex items-center gap-1.5">
+													<Input
+														type="number"
+														className="w-24"
+														placeholder={t("Admin.ParamThreshold")}
+														value={Number(cond.params.threshold ?? 90)}
+														onChange={(e) => {
+															const val = Number(e.target.value);
+															setRuleConditions((prev) =>
+																prev.map((item, i) =>
+																	i === idx
+																		? {
+																				...item,
+																				params: {
+																					...item.params,
+																					threshold: val,
+																				},
+																			}
+																		: item,
+																),
+															);
+														}}
+													/>
+													<span className="text-xs text-muted-foreground">
+														%
+													</span>
+												</div>
 											)}
 											{cond.rule_type === "load_average" && (
 												<>
@@ -1049,39 +1054,118 @@ export default function NotificationPage({
 															);
 														}}
 													/>
-													<Select
-														value={String(cond.params.period ?? "1m")}
-														onValueChange={(v) => {
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: { ...item.params, period: v },
-																			}
-																		: item,
-																),
-															);
-														}}
-													>
-														<SelectTrigger className="w-20">
-															<SelectValue />
-														</SelectTrigger>
-														<SelectContent>
-															<SelectItem value="1m">1m</SelectItem>
-															<SelectItem value="5m">5m</SelectItem>
-															<SelectItem value="15m">15m</SelectItem>
-														</SelectContent>
-													</Select>
+													<div className="flex items-center gap-1.5">
+														<span className="text-xs text-muted-foreground">
+															{t("Admin.ParamPeriod")}
+														</span>
+														<Select
+															value={String(cond.params.period ?? "1m")}
+															onValueChange={(v) => {
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: { ...item.params, period: v },
+																				}
+																			: item,
+																	),
+																);
+															}}
+														>
+															<SelectTrigger className="w-20">
+																<SelectValue />
+															</SelectTrigger>
+															<SelectContent>
+																<SelectItem value="1m">1m</SelectItem>
+																<SelectItem value="5m">5m</SelectItem>
+																<SelectItem value="15m">15m</SelectItem>
+															</SelectContent>
+														</Select>
+													</div>
 												</>
 											)}
 											{cond.rule_type === "agent_sla" && (
 												<>
+													<div className="flex items-center gap-1.5">
+														<Input
+															type="number"
+															className="w-24"
+															placeholder={t("Admin.ParamThreshold")}
+															value={Number(cond.params.threshold ?? 99)}
+															onChange={(e) => {
+																const val = Number(e.target.value);
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: {
+																						...item.params,
+																						threshold: val,
+																					},
+																				}
+																			: item,
+																	),
+																);
+															}}
+														/>
+														<span className="text-xs text-muted-foreground">
+															%
+														</span>
+													</div>
+													<div className="flex items-center gap-1.5">
+														<span className="text-xs text-muted-foreground">
+															{t("Admin.ParamWindowLabel")}
+														</span>
+														<Select
+															value={String(cond.params.window_days ?? 1)}
+															onValueChange={(v) => {
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: {
+																						...item.params,
+																						window_days: Number(v),
+																					},
+																				}
+																			: item,
+																	),
+																);
+															}}
+														>
+															<SelectTrigger className="w-24">
+																<SelectValue />
+															</SelectTrigger>
+															<SelectContent>
+																<SelectItem value="1">
+																	1{t("Admin.UnitDay")}
+																</SelectItem>
+																<SelectItem value="7">
+																	7{t("Admin.UnitDay")}
+																</SelectItem>
+																<SelectItem value="30">
+																	30{t("Admin.UnitDay")}
+																</SelectItem>
+															</SelectContent>
+														</Select>
+													</div>
+												</>
+											)}
+											{cond.rule_type === "service_down" && (
+												<div className="flex items-center gap-1.5">
+													<span className="text-xs text-muted-foreground">
+														{t("Admin.ParamConsecutiveFailures")}
+													</span>
 													<Input
 														type="number"
 														className="w-24"
-														placeholder={t("Admin.ParamThreshold")}
-														value={Number(cond.params.threshold ?? 99)}
+														placeholder={t("Admin.ParamConsecutiveFailures")}
+														value={Number(
+															cond.params.consecutive_failures ?? 1,
+														)}
 														onChange={(e) => {
 															const val = Number(e.target.value);
 															setRuleConditions((prev) =>
@@ -1091,7 +1175,7 @@ export default function NotificationPage({
 																				...item,
 																				params: {
 																					...item.params,
-																					threshold: val,
+																					consecutive_failures: val,
 																				},
 																			}
 																		: item,
@@ -1099,8 +1183,140 @@ export default function NotificationPage({
 															);
 														}}
 													/>
+													<span className="text-xs text-muted-foreground">
+														{t("Admin.UnitTimes")}
+													</span>
+												</div>
+											)}
+											{cond.rule_type === "service_sla" && (
+												<>
+													<div className="flex items-center gap-1.5">
+														<Input
+															type="number"
+															className="w-24"
+															placeholder={t("Admin.ParamThreshold")}
+															value={Number(cond.params.threshold ?? 99)}
+															onChange={(e) => {
+																const val = Number(e.target.value);
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: {
+																						...item.params,
+																						threshold: val,
+																					},
+																				}
+																			: item,
+																	),
+																);
+															}}
+														/>
+														<span className="text-xs text-muted-foreground">
+															%
+														</span>
+													</div>
+													<div className="flex items-center gap-1.5">
+														<span className="text-xs text-muted-foreground">
+															{t("Admin.ParamWindowLabel")}
+														</span>
+														<Input
+															type="number"
+															className="w-24"
+															placeholder={t("Admin.ParamWindowHours")}
+															value={Number(cond.params.window_hours ?? 24)}
+															onChange={(e) => {
+																const val = Number(e.target.value);
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: {
+																						...item.params,
+																						window_hours: val,
+																					},
+																				}
+																			: item,
+																	),
+																);
+															}}
+														/>
+														<span className="text-xs text-muted-foreground">
+															{t("Admin.UnitHour")}
+														</span>
+													</div>
+												</>
+											)}
+											{cond.rule_type === "service_packet_loss" && (
+												<>
+													<div className="flex items-center gap-1.5">
+														<Input
+															type="number"
+															className="w-24"
+															placeholder={t("Admin.ParamThreshold")}
+															value={Number(cond.params.threshold ?? 20)}
+															onChange={(e) => {
+																const val = Number(e.target.value);
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: {
+																						...item.params,
+																						threshold: val,
+																					},
+																				}
+																			: item,
+																	),
+																);
+															}}
+														/>
+														<span className="text-xs text-muted-foreground">
+															%
+														</span>
+													</div>
+													<div className="flex items-center gap-1.5">
+														<span className="text-xs text-muted-foreground">
+															{t("Admin.ParamWindowLabel")}
+														</span>
+														<Input
+															type="number"
+															className="w-24"
+															placeholder={t("Admin.ParamWindowMinutes")}
+															value={Number(cond.params.window_minutes ?? 10)}
+															onChange={(e) => {
+																const val = Number(e.target.value);
+																setRuleConditions((prev) =>
+																	prev.map((item, i) =>
+																		i === idx
+																			? {
+																					...item,
+																					params: {
+																						...item.params,
+																						window_minutes: val,
+																					},
+																				}
+																			: item,
+																	),
+																);
+															}}
+														/>
+														<span className="text-xs text-muted-foreground">
+															{t("Admin.UnitMinute")}
+														</span>
+													</div>
+												</>
+											)}
+											{cond.rule_type === "egress_ip_change" && (
+												<div className="flex items-center gap-1.5">
+													<span className="text-xs text-muted-foreground">
+														{t("Admin.ParamIpFamily")}
+													</span>
 													<Select
-														value={String(cond.params.window_days ?? 1)}
+														value={String(cond.params.ip_family ?? "any")}
 														onValueChange={(v) => {
 															setRuleConditions((prev) =>
 																prev.map((item, i) =>
@@ -1109,7 +1325,7 @@ export default function NotificationPage({
 																				...item,
 																				params: {
 																					...item.params,
-																					window_days: Number(v),
+																					ip_family: v,
 																				},
 																			}
 																		: item,
@@ -1121,160 +1337,14 @@ export default function NotificationPage({
 															<SelectValue />
 														</SelectTrigger>
 														<SelectContent>
-															<SelectItem value="1">1d</SelectItem>
-															<SelectItem value="7">7d</SelectItem>
-															<SelectItem value="30">30d</SelectItem>
+															<SelectItem value="any">
+																{t("Admin.ParamIpFamilyAny")}
+															</SelectItem>
+															<SelectItem value="ipv4">IPv4</SelectItem>
+															<SelectItem value="ipv6">IPv6</SelectItem>
 														</SelectContent>
 													</Select>
-												</>
-											)}
-											{cond.rule_type === "service_down" && (
-												<Input
-													type="number"
-													className="w-24"
-													placeholder={t("Admin.ParamConsecutiveFailures")}
-													value={Number(cond.params.consecutive_failures ?? 1)}
-													onChange={(e) => {
-														const val = Number(e.target.value);
-														setRuleConditions((prev) =>
-															prev.map((item, i) =>
-																i === idx
-																	? {
-																			...item,
-																			params: {
-																				...item.params,
-																				consecutive_failures: val,
-																			},
-																		}
-																	: item,
-															),
-														);
-													}}
-												/>
-											)}
-											{cond.rule_type === "service_sla" && (
-												<>
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamThreshold")}
-														value={Number(cond.params.threshold ?? 99)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					threshold: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamWindowHours")}
-														value={Number(cond.params.window_hours ?? 24)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					window_hours: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-												</>
-											)}
-											{cond.rule_type === "service_packet_loss" && (
-												<>
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamThreshold")}
-														value={Number(cond.params.threshold ?? 20)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					threshold: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamWindowMinutes")}
-														value={Number(cond.params.window_minutes ?? 10)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					window_minutes: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-												</>
-											)}
-											{cond.rule_type === "egress_ip_change" && (
-												<Select
-													value={String(cond.params.ip_family ?? "any")}
-													onValueChange={(v) => {
-														setRuleConditions((prev) =>
-															prev.map((item, i) =>
-																i === idx
-																	? {
-																			...item,
-																			params: { ...item.params, ip_family: v },
-																		}
-																	: item,
-															),
-														);
-													}}
-												>
-													<SelectTrigger className="w-24">
-														<SelectValue />
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="any">
-															{t("Admin.ParamIpFamilyAny")}
-														</SelectItem>
-														<SelectItem value="ipv4">IPv4</SelectItem>
-														<SelectItem value="ipv6">IPv6</SelectItem>
-													</SelectContent>
-												</Select>
+												</div>
 											)}
 											<Button
 												type="button"
@@ -1312,26 +1382,30 @@ export default function NotificationPage({
 								</Button>
 							</div>
 						</section>
-						<div className="flex items-center gap-2">
-							<span className="text-sm text-muted-foreground">
-								{t("Admin.RuleLogicPrefix")}
-							</span>
-							<Select
-								value={ruleLogic}
-								onValueChange={(v) => setRuleLogic(v as RuleLogic)}
-							>
-								<SelectTrigger
-									className="h-8 w-auto min-w-[140px] rounded-full border-emerald-500/40 px-3 text-xs text-emerald-700 dark:text-emerald-300"
-									data-testid="rule-logic-select"
+						{ruleConditions.length > 1 && (
+							<div className="flex items-center gap-2">
+								<span className="text-sm text-muted-foreground">
+									{t("Admin.RuleLogicPrefix")}
+								</span>
+								<Select
+									value={ruleLogic}
+									onValueChange={(v) => setRuleLogic(v as RuleLogic)}
 								>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="and">{t("Admin.RuleLogicAll")}</SelectItem>
-									<SelectItem value="or">{t("Admin.RuleLogicAny")}</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
+									<SelectTrigger
+										className="h-8 w-auto min-w-[170px] rounded-full border-emerald-500/40 px-3 text-xs text-emerald-700 dark:text-emerald-300"
+										data-testid="rule-logic-select"
+									>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="and">
+											{t("Admin.RuleLogicAnd")}
+										</SelectItem>
+										<SelectItem value="or">{t("Admin.RuleLogicOr")}</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
+						)}
 						<section className="space-y-2">
 							<p className="text-sm font-medium">
 								{t("Admin.RuleActionHeading")}
