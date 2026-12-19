@@ -3,12 +3,18 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { updateAgentDdnsBinding } from "@/admin/api/agents";
 import { saveDdnsProfile } from "@/admin/api/ddns";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
-import type { DdnsProfile, DdnsProfileInput } from "@/admin/types/admin";
+import type {
+	AdminAgent,
+	DdnsProfile,
+	DdnsProfileInput,
+} from "@/admin/types/admin";
 import { Field } from "./field";
+import { MultiSelect, type MultiSelectOption } from "./multi-select";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -57,6 +63,15 @@ export const DDNS_REQUEST_TYPE_OPTIONS = [
 
 const MAX_NAME_LENGTH = 128;
 const MAX_DOMAINS = 256;
+
+// 将提供商内部标识转换为可读名称，未知值保留原文
+// Map internal provider identifiers to human-readable labels, keeping unknown values as-is
+export function formatDdnsProviderLabel(
+	provider: string,
+	t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+	return t(`DDNSForm.ProviderLabels.${provider}`, { defaultValue: provider });
+}
 
 // 按逗号或换行拆分域名列表并去掉空白项
 // Split the comma or newline separated domain list and drop empty entries
@@ -161,10 +176,12 @@ interface FieldErrors {
 export function DdnsDialog({
 	profile,
 	providers,
+	agents = [],
 	onSaved,
 }: {
 	profile?: DdnsProfile;
 	providers: string[];
+	agents?: AdminAgent[];
 	onSaved: () => void;
 }) {
 	const { t } = useAdminTranslation();
@@ -182,6 +199,7 @@ export function DdnsDialog({
 	const [webhookRequestType, setWebhookRequestType] = useState("1");
 	const [webhookHeaders, setWebhookHeaders] = useState("");
 	const [webhookRequestBody, setWebhookRequestBody] = useState("");
+	const [boundAgentIds, setBoundAgentIds] = useState<string[]>([]);
 	const [errors, setErrors] = useState<FieldErrors>({});
 	const [generalError, setGeneralError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -193,7 +211,7 @@ export function DdnsDialog({
 				(providers.includes("dummy") ? "dummy" : (providers[0] ?? "dummy")),
 		);
 		setDomainsText((profile?.domains ?? []).join(", "));
-		setEnableIPv4(profile?.enable_ipv4 ?? false);
+		setEnableIPv4(profile?.enable_ipv4 ?? true);
 		setEnableIPv6(profile?.enable_ipv6 ?? false);
 		setMaxRetries(String(profile?.max_retries ?? 3));
 		setAccessId(profile?.access_id ?? "");
@@ -203,6 +221,13 @@ export function DdnsDialog({
 		setWebhookRequestType(String(profile?.webhook_request_type ?? 1));
 		setWebhookHeaders("");
 		setWebhookRequestBody("");
+		setBoundAgentIds(
+			profile
+				? agents
+						.filter((agent) => agent.ddns_profiles?.includes(profile.id))
+						.map((agent) => agent.agent_id)
+				: [],
+		);
 		setErrors({});
 		setGeneralError(null);
 	};
@@ -215,6 +240,43 @@ export function DdnsDialog({
 	const providerOptions = providers.includes(provider)
 		? providers
 		: [...providers, provider];
+	const agentOptions: MultiSelectOption[] = agents.map((agent) => ({
+		value: agent.agent_id,
+		label: agent.display_name || agent.hostname || agent.agent_id,
+	}));
+	const accessIdLabel =
+		provider === "tencentcloud"
+			? "SecretId"
+			: provider === "webhook"
+				? t("DDNSForm.WebhookAccessIdLabel")
+				: `${t("Credential")} 1`;
+	const accessIdPlaceholder =
+		provider === "tencentcloud"
+			? t("DDNSForm.TencentSecretIdPlaceholder")
+			: "example-id";
+	const accessIdHint =
+		provider === "webhook" ? t("DDNSForm.WebhookAccessIdHint") : undefined;
+	const accessSecretLabel =
+		provider === "cloudflare"
+			? "API Token"
+			: provider === "tencentcloud"
+				? "SecretKey"
+				: provider === "he"
+					? "DDNS Key"
+					: provider === "webhook"
+						? t("DDNSForm.WebhookAccessSecretLabel")
+						: `${t("Credential")} 2`;
+	const accessSecretPlaceholder = profile
+		? keepHint
+		: provider === "cloudflare"
+			? t("DDNSForm.CloudflareTokenPlaceholder")
+			: provider === "tencentcloud"
+				? t("DDNSForm.TencentSecretKeyPlaceholder")
+				: provider === "he"
+					? t("DDNSForm.HeKeyPlaceholder")
+					: "example-secret";
+	const accessSecretHint =
+		provider === "webhook" ? t("DDNSForm.WebhookAccessSecretHint") : undefined;
 
 	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -293,7 +355,25 @@ export function DdnsDialog({
 				webhook_request_body: webhookRequestBody,
 				webhook_headers: webhookHeaders,
 			};
-			await saveDdnsProfile(input);
+			const saved = await saveDdnsProfile(input);
+			const savedId = saved?.id ?? profile?.id;
+			if (savedId && agents.length > 0) {
+				const selectedSet = new Set(boundAgentIds);
+				const updates: Promise<void>[] = [];
+				for (const agent of agents) {
+					const current = agent.ddns_profiles ?? [];
+					const wasBound = current.includes(savedId);
+					const shouldBind = selectedSet.has(agent.agent_id);
+					if (wasBound === shouldBind) continue;
+					const nextProfiles = shouldBind
+						? [...current, savedId]
+						: current.filter((id) => id !== savedId);
+					updates.push(updateAgentDdnsBinding(agent.agent_id, nextProfiles));
+				}
+				if (updates.length > 0) {
+					await Promise.all(updates);
+				}
+			}
 		} catch (caught) {
 			setGeneralError(adminErrorMessage(caught));
 			setSubmitting(false);
@@ -336,7 +416,7 @@ export function DdnsDialog({
 						<form
 							onSubmit={handleSubmit}
 							noValidate
-							className="space-y-2 my-2"
+							className="space-y-3 my-2"
 							data-testid="admin-ddns-dialog"
 						>
 							<Field
@@ -351,20 +431,38 @@ export function DdnsDialog({
 									onChange={(event) => setName(event.target.value)}
 								/>
 							</Field>
-							<Field label={t("Provider")} error={errors.provider}>
-								<Select value={provider} onValueChange={setProvider}>
-									<SelectTrigger data-testid="admin-ddns-provider">
-										<SelectValue placeholder={t("DDNSForm.SelectProvider")} />
-									</SelectTrigger>
-									<SelectContent>
-										{providerOptions.map((option) => (
-											<SelectItem key={option} value={option}>
-												{option}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</Field>
+							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+								<Field label={t("Provider")} error={errors.provider}>
+									<Select value={provider} onValueChange={setProvider}>
+										<SelectTrigger data-testid="admin-ddns-provider">
+											<SelectValue placeholder={t("DDNSForm.SelectProvider")} />
+										</SelectTrigger>
+										<SelectContent>
+											{providerOptions.map((option) => (
+												<SelectItem key={option} value={option}>
+													{formatDdnsProviderLabel(option, t)}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</Field>
+								<Field
+									label={t("MaximumRetryAttempts")}
+									description={t("DDNSForm.MaxRetriesHint")}
+									error={errors.maxRetries}
+									htmlFor={`ddns-max-retries-${idSuffix}`}
+								>
+									<Input
+										id={`ddns-max-retries-${idSuffix}`}
+										type="number"
+										min={1}
+										max={10}
+										placeholder="3"
+										value={maxRetries}
+										onChange={(event) => setMaxRetries(event.target.value)}
+									/>
+								</Field>
+							</div>
 							<Field
 								label={`${t("Domains")}${t("SeparateWithComma")}`}
 								error={errors.domains}
@@ -372,21 +470,21 @@ export function DdnsDialog({
 							>
 								<Input
 									id={`ddns-domains-${idSuffix}`}
-									placeholder="www.example.com"
+									placeholder="www.example.com, home.example.com"
 									value={domainsText}
 									onChange={(event) => setDomainsText(event.target.value)}
 								/>
 							</Field>
 							{needsAccessId && (
 								<Field
-									label={`${t("Credential")} 1`}
-									description={t("DDNSForm.CredentialIDHint")}
+									label={accessIdLabel}
+									description={accessIdHint}
 									error={errors.accessId}
 									htmlFor={`ddns-access-id-${idSuffix}`}
 								>
 									<Input
 										id={`ddns-access-id-${idSuffix}`}
-										placeholder="example-id"
+										placeholder={accessIdPlaceholder}
 										value={accessId}
 										onChange={(event) => setAccessId(event.target.value)}
 									/>
@@ -394,35 +492,21 @@ export function DdnsDialog({
 							)}
 							{needsAccessSecret && (
 								<Field
-									label={`${t("Credential")} 2`}
-									description={t("DDNSForm.CredentialSecretHint")}
+									label={accessSecretLabel}
+									description={accessSecretHint}
 									error={errors.accessSecret}
 									htmlFor={`ddns-access-secret-${idSuffix}`}
 								>
 									<Input
 										id={`ddns-access-secret-${idSuffix}`}
-										placeholder={profile ? keepHint : "example-secret"}
+										type="password"
+										autoComplete="off"
+										placeholder={accessSecretPlaceholder}
 										value={accessSecret}
 										onChange={(event) => setAccessSecret(event.target.value)}
 									/>
 								</Field>
 							)}
-							<Field
-								label={t("MaximumRetryAttempts")}
-								description={t("DDNSForm.MaxRetriesHint")}
-								error={errors.maxRetries}
-								htmlFor={`ddns-max-retries-${idSuffix}`}
-							>
-								<Input
-									id={`ddns-max-retries-${idSuffix}`}
-									type="number"
-									min={1}
-									max={10}
-									placeholder="3"
-									value={maxRetries}
-									onChange={(event) => setMaxRetries(event.target.value)}
-								/>
-							</Field>
 							{needsWebhook && (
 								<>
 									<Field
@@ -514,29 +598,57 @@ export function DdnsDialog({
 									</Field>
 								</>
 							)}
-							<div className="flex items-center gap-2">
-								<Checkbox
-									id={`ddns-ipv4-${idSuffix}`}
-									checked={enableIPv4}
-									onCheckedChange={(checked) => setEnableIPv4(checked === true)}
-								/>
-								<Label htmlFor={`ddns-ipv4-${idSuffix}`} className="text-sm">
-									{`${t("Enable")} IPv4`}
-								</Label>
+							{agents.length > 0 && (
+								<Field
+									label={t("DDNSForm.BoundAgents")}
+									description={t("DDNSForm.BoundAgentsHint")}
+								>
+									<MultiSelect
+										options={agentOptions}
+										selected={boundAgentIds}
+										onValueChange={setBoundAgentIds}
+										placeholder={t("DDNSForm.SelectAgents")}
+										testId={`admin-ddns-agents-${idSuffix}`}
+									/>
+								</Field>
+							)}
+							<div className="space-y-1.5">
+								<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+									<div className="flex items-center gap-2">
+										<Checkbox
+											id={`ddns-ipv4-${idSuffix}`}
+											checked={enableIPv4}
+											onCheckedChange={(checked) =>
+												setEnableIPv4(checked === true)
+											}
+										/>
+										<Label
+											htmlFor={`ddns-ipv4-${idSuffix}`}
+											className="text-sm"
+										>
+											{`${t("Enable")} IPv4`}
+										</Label>
+									</div>
+									<div className="flex items-center gap-2">
+										<Checkbox
+											id={`ddns-ipv6-${idSuffix}`}
+											checked={enableIPv6}
+											onCheckedChange={(checked) =>
+												setEnableIPv6(checked === true)
+											}
+										/>
+										<Label
+											htmlFor={`ddns-ipv6-${idSuffix}`}
+											className="text-sm"
+										>
+											{`${t("Enable")} IPv6`}
+										</Label>
+									</div>
+								</div>
+								<p className="text-xs text-muted-foreground">
+									{t("DDNSForm.IPVersionHint")}
+								</p>
 							</div>
-							<div className="flex items-center gap-2">
-								<Checkbox
-									id={`ddns-ipv6-${idSuffix}`}
-									checked={enableIPv6}
-									onCheckedChange={(checked) => setEnableIPv6(checked === true)}
-								/>
-								<Label htmlFor={`ddns-ipv6-${idSuffix}`} className="text-sm">
-									{`${t("Enable")} IPv6`}
-								</Label>
-							</div>
-							<p className="text-sm text-muted-foreground">
-								{t("DDNSForm.IPVersionHint")}
-							</p>
 							{generalError ? (
 								<p
 									role="alert"

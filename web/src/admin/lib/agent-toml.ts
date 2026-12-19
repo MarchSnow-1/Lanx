@@ -20,11 +20,13 @@ export function isLoopbackHost(hostname: string): boolean {
 
 // 明文协议访问非回环主机时 Agent 要求显式 allow_insecure，片段提前带上该字段
 // Agents require allow_insecure for plaintext targets on non-loopback hosts, so the snippet adds it up front
-function needsAllowInsecure(target: string): boolean {
+export function needsAllowInsecure(target: string): boolean {
 	try {
 		const url = new URL(target);
 		return (
-			(url.protocol === "http:" || url.protocol === "ws:") &&
+			(url.protocol === "http:" ||
+				url.protocol === "ws:" ||
+				url.protocol === "tcp:") &&
 			!isLoopbackHost(url.hostname)
 		);
 	} catch {
@@ -37,11 +39,13 @@ export function buildAgentToml({
 	token,
 	origin,
 	servers,
+	allowInsecure,
 }: {
 	agentId: string;
 	token: string;
 	origin?: string;
 	servers?: string[];
+	allowInsecure?: boolean;
 }): string {
 	const targets =
 		servers && servers.length > 0 ? servers : origin ? [origin] : [""];
@@ -51,7 +55,9 @@ export function buildAgentToml({
 					`servers = [${targets.map((url) => `"${escapeTomlString(url)}"`).join(", ")}]`,
 				]
 			: [`server = "${escapeTomlString(targets[0])}"`];
-	if (targets.some((url) => needsAllowInsecure(url))) {
+	const shouldAllowInsecure =
+		allowInsecure ?? targets.some((url) => needsAllowInsecure(url));
+	if (shouldAllowInsecure) {
 		lines.push("allow_insecure = true");
 	}
 	lines.push(`agent_id = "${escapeTomlString(agentId)}"`);

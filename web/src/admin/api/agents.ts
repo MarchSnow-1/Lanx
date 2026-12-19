@@ -134,6 +134,24 @@ export async function updateAgentDisplayIndex(
 	);
 }
 
+// 局部更新节点的 DDNS 配置绑定，同时按绑定数量自动维护 enable_ddns
+// Partially update an agent's DDNS profile bindings and derive enable_ddns from whether any profile is bound
+export async function updateAgentDdnsBinding(
+	agentId: string,
+	ddnsProfiles: string[],
+): Promise<void> {
+	await adminRequest(
+		`/api/v1/admin/agents/${encodeURIComponent(agentId)}/metadata`,
+		{
+			method: "POST",
+			body: {
+				enable_ddns: ddnsProfiles.length > 0,
+				ddns_profiles: ddnsProfiles,
+			},
+		},
+	);
+}
+
 function normalizeCredential(value: unknown): IssuedAgentCredential {
 	const record = asRecord(value);
 	if (!record) throw new Error("Invalid credential response");

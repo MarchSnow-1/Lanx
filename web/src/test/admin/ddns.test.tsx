@@ -62,7 +62,9 @@ describe("admin DDNS page", () => {
 		renderAdmin("/admin/ddns");
 		const row = await screen.findByTestId("admin-ddns-row-ddns-example-000001");
 		expect(within(row).getByText("Example DDNS")).toBeInTheDocument();
-		expect(within(row).getByText("cloudflare")).toBeInTheDocument();
+		expect(
+			within(row).getByText("DDNSForm.ProviderLabels.cloudflare"),
+		).toBeInTheDocument();
 		expect(within(row).getByText("home.example.com")).toBeInTheDocument();
 		expect(within(row).getByText("3")).toBeInTheDocument();
 		expect(within(row).getByText("Admin.Yes")).toBeInTheDocument();
@@ -138,9 +140,9 @@ describe("admin DDNS page", () => {
 		await user.type(domainsInput, "home.example.com, example.com");
 		await user.clear(retriesInput);
 		await user.type(retriesInput, "3");
-		await user.click(
+		expect(
 			within(dialog).getByRole("checkbox", { name: "Enable IPv4" }),
-		);
+		).toBeChecked();
 		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
 		await waitFor(() =>
 			expect(bodies).toEqual([
@@ -203,9 +205,13 @@ describe("admin DDNS page", () => {
 		await screen.findByTestId("admin-ddns-row-ddns-example-000001");
 		await user.click(screen.getByTestId("admin-ddns-edit-ddns-example-000001"));
 		const dialog = await screen.findByRole("dialog");
-		const accessIdInput = within(dialog).getByLabelText("Credential 1");
+		const accessIdInput = within(dialog).getByLabelText(
+			"DDNSForm.WebhookAccessIdLabel",
+		);
 		expect(accessIdInput).toHaveValue("example-id");
-		const secretInput = within(dialog).getByLabelText("Credential 2");
+		const secretInput = within(dialog).getByLabelText(
+			"DDNSForm.WebhookAccessSecretLabel",
+		);
 		expect(secretInput).toHaveValue("");
 		expect(secretInput).toHaveAttribute(
 			"placeholder",
@@ -294,8 +300,8 @@ describe("admin DDNS page", () => {
 		await screen.findByTestId("admin-ddns-row-ddns-example-000001");
 		await user.click(screen.getByTestId("admin-ddns-edit-ddns-example-000001"));
 		const dialog = await screen.findByRole("dialog");
-		expect(within(dialog).queryByLabelText("Credential 1")).toBeNull();
-		expect(within(dialog).getByLabelText("Credential 2")).toBeInTheDocument();
+		expect(within(dialog).queryByLabelText("SecretId")).toBeNull();
+		expect(within(dialog).getByLabelText("API Token")).toBeInTheDocument();
 		expect(within(dialog).queryByLabelText("Webhook URL")).toBeNull();
 		await user.click(within(dialog).getByTestId("admin-ddns-close"));
 		await waitFor(() =>

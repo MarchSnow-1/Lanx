@@ -250,12 +250,17 @@ describe("admin agent metadata", () => {
 		);
 	});
 
-	it("binds DDNS profiles from the server edit dialog", async () => {
+	it("removes DDNS toggle from the server edit dialog and preserves existing bindings", async () => {
 		const user = userEvent.setup();
 		let saved: AgentMetadataInput | null = null;
 		installAdminFetchMock(
 			adminRoutes({
-				agents: () => [makeAgent({ enable_ddns: false, ddns_profiles: [] })],
+				agents: () => [
+					makeAgent({
+						enable_ddns: true,
+						ddns_profiles: ["ddns-example-000001"],
+					}),
+				],
 				ddnsProfiles: () => [
 					makeDdnsProfile({
 						id: "ddns-example-000001",
@@ -278,21 +283,9 @@ describe("admin agent metadata", () => {
 			within(row).getByTestId("admin-agent-edit-example-agent-01"),
 		);
 		const dialog = await screen.findByRole("dialog");
-		const enableCheckbox = within(dialog).getByRole("checkbox", {
-			name: "EnableDDNS",
-		});
-		expect(enableCheckbox).toHaveAttribute("aria-checked", "false");
-		await user.click(enableCheckbox);
-		const select = await within(dialog).findByTestId(
-			"admin-agent-ddns-example-agent-01",
-		);
-		await waitFor(() => expect(select).toBeEnabled());
-		await user.click(select);
-		await user.click(
-			await screen.findByTestId(
-				"admin-agent-ddns-example-agent-01-option-ddns-example-000001",
-			),
-		);
+		expect(
+			within(dialog).queryByRole("checkbox", { name: "EnableDDNS" }),
+		).toBeNull();
 		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
 		await waitFor(() =>
 			expect(saved).toEqual(

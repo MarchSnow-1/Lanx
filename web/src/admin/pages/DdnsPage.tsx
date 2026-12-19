@@ -3,12 +3,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { fetchAdminAgents } from "@/admin/api/agents";
 import {
 	deleteDdnsProfiles,
 	fetchDdnsProfiles,
 	fetchDdnsProviders,
 } from "@/admin/api/ddns";
-import { DdnsDialog } from "@/admin/components/ddns-dialog";
+import {
+	DdnsDialog,
+	formatDdnsProviderLabel,
+} from "@/admin/components/ddns-dialog";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -37,15 +41,17 @@ import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 export default function DdnsPage() {
 	const { t } = useAdminTranslation();
 	const loader = useCallback(async (signal: AbortSignal) => {
-		const [profiles, providers] = await Promise.all([
+		const [profiles, providers, agents] = await Promise.all([
 			fetchDdnsProfiles(signal),
 			fetchDdnsProviders(signal),
+			fetchAdminAgents(signal),
 		]);
-		return { profiles, providers };
+		return { profiles, providers, agents };
 	}, []);
 	const { data, loading, error, refresh } = useAsyncResource(loader);
 	const profiles = useMemo(() => data?.profiles ?? [], [data]);
 	const providers = useMemo(() => data?.providers ?? [], [data]);
+	const agents = useMemo(() => data?.agents ?? [], [data]);
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [deleteTargets, setDeleteTargets] = useState<string[] | null>(null);
 	const [deleting, setDeleting] = useState(false);
@@ -132,7 +138,7 @@ export default function DdnsPage() {
 						data-testid="admin-ddns-bulk-delete"
 						onClick={requestBulkDelete}
 					/>
-					<DdnsDialog providers={providers} onSaved={refresh} />
+					<DdnsDialog providers={providers} agents={agents} onSaved={refresh} />
 				</div>
 			</div>
 			<Table data-testid="admin-ddns-table">
@@ -154,6 +160,9 @@ export default function DdnsPage() {
 						<TableHead className="text-sm">{t("Provider")}</TableHead>
 						<TableHead className="text-sm">{t("Domains")}</TableHead>
 						<TableHead className="text-sm">
+							{t("DDNSForm.BoundAgents")}
+						</TableHead>
+						<TableHead className="text-sm">
 							{t("MaximumRetryAttempts")}
 						</TableHead>
 						<TableHead className="text-sm">{t("Actions")}</TableHead>
@@ -162,68 +171,84 @@ export default function DdnsPage() {
 				<TableBody>
 					{loading && profiles.length === 0 ? (
 						<TableRow>
-							<TableCell colSpan={9} className="h-24 text-center">
+							<TableCell colSpan={10} className="h-24 text-center">
 								{t("Loading")}...
 							</TableCell>
 						</TableRow>
 					) : profiles.length ? (
-						profiles.map((profile) => (
-							<TableRow
-								key={profile.id}
-								data-state={selected.has(profile.id) && "selected"}
-								data-testid={`admin-ddns-row-${profile.id}`}
-							>
-								<TableCell className="text-xsm">
-									<Checkbox
-										checked={selected.has(profile.id)}
-										onCheckedChange={(checked) =>
-											toggleOne(profile.id, checked)
-										}
-										aria-label={t("Admin.SelectRow")}
-									/>
-								</TableCell>
-								<TableCell className="text-xsm">{profile.id}</TableCell>
-								<TableCell className="text-xsm">
-									<div className="max-w-24 whitespace-normal break-words">
-										{profile.name}
-									</div>
-								</TableCell>
-								<TableCell className="text-xsm">
-									{profile.enable_ipv4 ? t("Admin.Yes") : t("Admin.No")}
-								</TableCell>
-								<TableCell className="text-xsm">
-									{profile.enable_ipv6 ? t("Admin.Yes") : t("Admin.No")}
-								</TableCell>
-								<TableCell className="text-xsm">{profile.provider}</TableCell>
-								<TableCell className="text-xsm">
-									<div className="max-w-24 whitespace-normal break-words">
-										{profile.domains.join(", ")}
-									</div>
-								</TableCell>
-								<TableCell className="text-xsm">
-									{profile.max_retries}
-								</TableCell>
-								<TableCell className="text-xsm">
-									<div className="flex gap-2">
-										<DdnsDialog
-											profile={profile}
-											providers={providers}
-											onSaved={refresh}
+						profiles.map((profile) => {
+							const boundNames = agents
+								.filter((agent) => agent.ddns_profiles?.includes(profile.id))
+								.map(
+									(agent) =>
+										agent.display_name || agent.hostname || agent.agent_id,
+								);
+							return (
+								<TableRow
+									key={profile.id}
+									data-state={selected.has(profile.id) && "selected"}
+									data-testid={`admin-ddns-row-${profile.id}`}
+								>
+									<TableCell className="text-xsm">
+										<Checkbox
+											checked={selected.has(profile.id)}
+											onCheckedChange={(checked) =>
+												toggleOne(profile.id, checked)
+											}
+											aria-label={t("Admin.SelectRow")}
 										/>
-										<IconButton
-											variant="destructive"
-											icon="trash"
-											className="text-white"
-											data-testid={`admin-ddns-delete-${profile.id}`}
-											onClick={() => setDeleteTargets([profile.id])}
-										/>
-									</div>
-								</TableCell>
-							</TableRow>
-						))
+									</TableCell>
+									<TableCell className="text-xsm">{profile.id}</TableCell>
+									<TableCell className="text-xsm">
+										<div className="max-w-24 whitespace-normal break-words">
+											{profile.name}
+										</div>
+									</TableCell>
+									<TableCell className="text-xsm">
+										{profile.enable_ipv4 ? t("Admin.Yes") : t("Admin.No")}
+									</TableCell>
+									<TableCell className="text-xsm">
+										{profile.enable_ipv6 ? t("Admin.Yes") : t("Admin.No")}
+									</TableCell>
+									<TableCell className="text-xsm">
+										{formatDdnsProviderLabel(profile.provider, t)}
+									</TableCell>
+									<TableCell className="text-xsm">
+										<div className="max-w-24 whitespace-normal break-words">
+											{profile.domains.join(", ")}
+										</div>
+									</TableCell>
+									<TableCell className="text-xsm">
+										<div className="max-w-32 whitespace-normal break-words">
+											{boundNames.length > 0 ? boundNames.join(", ") : "—"}
+										</div>
+									</TableCell>
+									<TableCell className="text-xsm">
+										{profile.max_retries}
+									</TableCell>
+									<TableCell className="text-xsm">
+										<div className="flex gap-2">
+											<DdnsDialog
+												profile={profile}
+												providers={providers}
+												agents={agents}
+												onSaved={refresh}
+											/>
+											<IconButton
+												variant="destructive"
+												icon="trash"
+												className="text-white"
+												data-testid={`admin-ddns-delete-${profile.id}`}
+												onClick={() => setDeleteTargets([profile.id])}
+											/>
+										</div>
+									</TableCell>
+								</TableRow>
+							);
+						})
 					) : (
 						<TableRow>
-							<TableCell colSpan={9} className="h-24 text-center">
+							<TableCell colSpan={10} className="h-24 text-center">
 								{t("NoResults")}
 							</TableCell>
 						</TableRow>

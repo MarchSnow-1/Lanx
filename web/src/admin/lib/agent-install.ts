@@ -13,6 +13,7 @@ export interface AgentInstallValues {
 	token: string;
 	lang?: string;
 	autoUpdate?: boolean;
+	allowInsecure?: boolean;
 }
 
 // 根据网页语言选择安装脚本输出语言：简繁中统一使用简中（zh），其余使用英文（en）
@@ -43,6 +44,7 @@ export function buildAgentInstallCommand(
 		token,
 		lang,
 		autoUpdate = true,
+		allowInsecure = false,
 	}: AgentInstallValues,
 ): string {
 	const scriptBase = INSTALL_SCRIPT_BASE;
@@ -65,5 +67,6 @@ export function buildAgentInstallCommand(
 	const scriptLang = resolveInstallScriptLang(lang);
 	const serverFlag = isMulti ? "--servers" : "--server";
 	const updateFlag = autoUpdate ? "--auto-update" : "--no-auto-update";
-	return `curl -fsSL ${scriptBase}/install.sh | sudo sh -s -- agent --lang ${scriptLang} ${updateFlag} ${serverFlag} ${shellQuote(serverValue)} --agent-id ${shellQuote(agentId)} --token ${shellQuote(token)}`;
+	const insecureFlag = allowInsecure ? " --allow-insecure" : "";
+	return `curl -fsSL ${scriptBase}/install.sh | sudo sh -s -- agent --lang ${scriptLang} ${updateFlag}${insecureFlag} ${serverFlag} ${shellQuote(serverValue)} --agent-id ${shellQuote(agentId)} --token ${shellQuote(token)}`;
 }

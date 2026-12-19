@@ -1,17 +1,15 @@
 // Agent 元数据编辑弹窗：服务器编辑弹窗布局，只保留 Lanx 后端支持的字段
 // Agent metadata edit dialog: server edit dialog layout with only the fields the Lanx backend supports
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { updateAgentMetadata } from "@/admin/api/agents";
-import { fetchDdnsProfiles } from "@/admin/api/ddns";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
 import type { AdminAgent } from "@/admin/types/admin";
 import { CenteredTip } from "./centered-tip";
 import { Field } from "./field";
-import { MultiSelect, type MultiSelectOption } from "./multi-select";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -52,11 +50,6 @@ export function AgentEditDialog({
 	const [displayIndex, setDisplayIndex] = useState("0");
 	const [hideForGuest, setHideForGuest] = useState(false);
 	const [note, setNote] = useState("");
-	const [enableDdns, setEnableDdns] = useState(false);
-	const [ddnsProfiles, setDdnsProfiles] = useState<string[]>([]);
-	const [ddnsOptions, setDdnsOptions] = useState<MultiSelectOption[]>([]);
-	const [ddnsOptionsLoading, setDdnsOptionsLoading] = useState(false);
-	const [ddnsOptionsError, setDdnsOptionsError] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [regionError, setRegionError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -69,8 +62,6 @@ export function AgentEditDialog({
 		setDisplayIndex(String(agent.display_index ?? 0));
 		setHideForGuest(agent.hide_for_guest ?? false);
 		setNote(agent.note ?? "");
-		setEnableDdns(agent.enable_ddns ?? false);
-		setDdnsProfiles(agent.ddns_profiles ?? []);
 		setError(null);
 		setRegionError(null);
 	};
@@ -79,37 +70,6 @@ export function AgentEditDialog({
 		if (next) resetFromAgent();
 		setOpen(next);
 	};
-
-	useEffect(() => {
-		if (!open) return;
-		const controller = new AbortController();
-		let active = true;
-		setDdnsOptionsLoading(true);
-		setDdnsOptionsError(null);
-		void fetchDdnsProfiles(controller.signal)
-			.then((profiles) => {
-				if (!active) return;
-				setDdnsOptions(
-					profiles.map((profile) => ({
-						value: profile.id,
-						label: `${profile.name} (${profile.id})`,
-					})),
-				);
-			})
-			.catch((caught: unknown) => {
-				if (!active) return;
-				if (caught instanceof DOMException && caught.name === "AbortError")
-					return;
-				setDdnsOptionsError(adminErrorMessage(caught));
-			})
-			.finally(() => {
-				if (active) setDdnsOptionsLoading(false);
-			});
-		return () => {
-			active = false;
-			controller.abort();
-		};
-	}, [open]);
 
 	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -161,8 +121,10 @@ export function AgentEditDialog({
 				display_index: parsedIndex,
 				hide_for_guest: hideForGuest,
 				note: trimmedNote,
-				enable_ddns: enableDdns,
-				ddns_profiles: ddnsProfiles,
+				// DDNS 绑定统一在 DDNS 页面维护，此处原样保留已有配置避免覆盖
+				// DDNS bindings are managed on the DDNS page; preserve existing values here so editing metadata never clears them
+				enable_ddns: agent.enable_ddns ?? false,
+				ddns_profiles: agent.ddns_profiles ?? [],
 			});
 		} catch (caught) {
 			setError(adminErrorMessage(caught));
@@ -258,43 +220,6 @@ export function AgentEditDialog({
 									onChange={(event) => setTagsText(event.target.value)}
 								/>
 							</Field>
-							<div className="flex items-center space-x-2">
-								<div className="flex items-center gap-2">
-									<Checkbox
-										id={`agent-ddns-enabled-${agent.agent_id}`}
-										checked={enableDdns}
-										onCheckedChange={(checked) =>
-											setEnableDdns(checked === true)
-										}
-									/>
-									<Label
-										htmlFor={`agent-ddns-enabled-${agent.agent_id}`}
-										className="text-sm"
-									>
-										{t("EnableDDNS")}
-									</Label>
-								</div>
-							</div>
-							{enableDdns ? (
-								<Field
-									label={t("DDNSProfiles")}
-									description={t("Admin.DDNSProfilesHint")}
-									error={ddnsOptionsError ?? undefined}
-								>
-									<MultiSelect
-										options={ddnsOptions}
-										selected={ddnsProfiles}
-										onValueChange={setDdnsProfiles}
-										placeholder={
-											ddnsOptionsLoading
-												? `${t("Loading")}...`
-												: t("Admin.SelectDDNSProfiles")
-										}
-										testId={`admin-agent-ddns-${agent.agent_id}`}
-										disabled={ddnsOptionsLoading}
-									/>
-								</Field>
-							) : null}
 							<div className="flex items-center space-x-2">
 								<div className="flex items-center gap-2">
 									<Checkbox

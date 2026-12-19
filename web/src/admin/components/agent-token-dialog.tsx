@@ -8,7 +8,7 @@ import {
 	type AgentInstallOs,
 	buildAgentInstallCommand,
 } from "@/admin/lib/agent-install";
-import { buildAgentToml } from "@/admin/lib/agent-toml";
+import { buildAgentToml, needsAllowInsecure } from "@/admin/lib/agent-toml";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { copyToClipboard } from "@/admin/lib/utils";
 import type { IssuedAgentCredential } from "@/admin/types/admin";
@@ -68,6 +68,7 @@ export function AgentTokenDialog({
 	const [failed, setFailed] = useState(false);
 	const [os, setOs] = useState<AgentInstallOs>("linux");
 	const [autoUpdate, setAutoUpdate] = useState(true);
+	const [allowInsecure, setAllowInsecure] = useState(false);
 	const [channels, setChannels] = useState<ReportChannelItem[]>([]);
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
@@ -92,7 +93,7 @@ export function AgentTokenDialog({
 		const httpUrl = settings.report_http_url.trim() || origin;
 		const wsUrl = settings.report_ws_url.trim() || deriveWsOrigin(origin);
 		const tcpUrl = settings.report_tcp_url.trim();
-		setChannels([
+		const initialChannels: ReportChannelItem[] = [
 			{
 				id: "http",
 				label: "HTTP/HTTPS",
@@ -114,7 +115,12 @@ export function AgentTokenDialog({
 				url: tcpUrl,
 				placeholder: "tcp://example.com:9531",
 			},
-		]);
+		];
+		setChannels(initialChannels);
+		const initialTargets = initialChannels
+			.filter((item) => item.enabled && item.url.trim().length > 0)
+			.map((item) => item.url.trim());
+		setAllowInsecure(initialTargets.some((url) => needsAllowInsecure(url)));
 	}, [
 		issued,
 		origin,
@@ -160,6 +166,7 @@ export function AgentTokenDialog({
 				agentId: issued.credential.agent_id,
 				token: issued.credential.token,
 				servers: effectiveServers,
+				allowInsecure,
 			})
 		: "";
 	const installCommands: Record<AgentInstallOs, string> = {
@@ -175,6 +182,7 @@ export function AgentTokenDialog({
 				token: issued.credential.token,
 				lang: i18n.resolvedLanguage ?? i18n.language,
 				autoUpdate,
+				allowInsecure,
 			});
 		}
 	}
@@ -316,19 +324,39 @@ export function AgentTokenDialog({
 								</div>
 								<div className="space-y-1.5">
 									<Label>{t("Admin.InstallScript")}</Label>
-									<div className="flex items-center gap-2">
-										<Checkbox
-											id="admin-install-auto-update"
-											data-testid="admin-install-auto-update"
-											checked={autoUpdate}
-											onCheckedChange={(value) => setAutoUpdate(value === true)}
-										/>
-										<Label
-											htmlFor="admin-install-auto-update"
-											className="text-xs font-normal text-muted-foreground"
-										>
-											{t("Admin.AutoUpdate")}
-										</Label>
+									<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+										<div className="flex items-center gap-2">
+											<Checkbox
+												id="admin-install-auto-update"
+												data-testid="admin-install-auto-update"
+												checked={autoUpdate}
+												onCheckedChange={(value) =>
+													setAutoUpdate(value === true)
+												}
+											/>
+											<Label
+												htmlFor="admin-install-auto-update"
+												className="text-xs font-normal text-muted-foreground"
+											>
+												{t("Admin.AutoUpdate")}
+											</Label>
+										</div>
+										<div className="flex items-center gap-2">
+											<Checkbox
+												id="admin-install-allow-insecure"
+												data-testid="admin-install-allow-insecure"
+												checked={allowInsecure}
+												onCheckedChange={(value) =>
+													setAllowInsecure(value === true)
+												}
+											/>
+											<Label
+												htmlFor="admin-install-allow-insecure"
+												className="text-xs font-normal text-muted-foreground"
+											>
+												{t("Admin.AllowInsecure")}
+											</Label>
+										</div>
 									</div>
 									<Tabs
 										value={os}
