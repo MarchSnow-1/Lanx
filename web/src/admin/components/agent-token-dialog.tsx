@@ -219,7 +219,7 @@ export function AgentTokenDialog({
 	};
 
 	const handleSaveNickname = async () => {
-		if (!issued || issued.mode !== "created" || nicknameSaving) return;
+		if (issued?.mode !== "created" || nicknameSaving) return;
 		const trimmed = nickname.trim();
 		if (utf8ByteLength(trimmed) > 128 || hasControlCharacter(trimmed)) {
 			toast.error(t("Validation.InvalidForm"));
