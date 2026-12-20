@@ -4078,7 +4078,9 @@ impl WebApp {
                 ] {
                     settings.entry(key.to_owned()).or_insert_with(|| {
                         serde_json::Value::String(
-                            default_addr.map(|addr| addr.to_string()).unwrap_or_default(),
+                            default_addr
+                                .map(|addr| addr.to_string())
+                                .unwrap_or_default(),
                         )
                     });
                 }

@@ -474,12 +474,10 @@ pub fn run() -> Result<(), StartupError> {
         config.agent_allow_insecure,
         static_addrs,
     )));
-    if let Ok(mut manager) = report_manager.lock() {
-        if let Err(code) = manager.reconcile(effective_report_listen) {
-            eprintln!(
-                "lanx-server: failed to start initial report listeners ({code})"
-            );
-        }
+    if let Ok(mut manager) = report_manager.lock()
+        && let Err(code) = manager.reconcile(effective_report_listen)
+    {
+        eprintln!("lanx-server: failed to start initial report listeners ({code})");
     }
     web_app.set_default_web_listen(config.web_listen);
     let reloader_manager = Arc::clone(&report_manager);
@@ -490,9 +488,7 @@ pub fn run() -> Result<(), StartupError> {
             tcp: config.tcp_listen,
         },
         Arc::new(move |target| {
-            let mut manager = reloader_manager
-                .lock()
-                .map_err(|_| "internal_error")?;
+            let mut manager = reloader_manager.lock().map_err(|_| "internal_error")?;
             manager.reconcile(target)
         }),
     );
@@ -699,7 +695,10 @@ impl ReportListenerManager {
             if let Some(old) = self.active.remove(name) {
                 old.shutdown.store(true, Ordering::Relaxed);
                 let _ = old.handle.join();
-                println!("lanx-server: {name} report listener stopped on {}", old.addr);
+                println!(
+                    "lanx-server: {name} report listener stopped on {}",
+                    old.addr
+                );
             }
         }
 
@@ -711,11 +710,7 @@ impl ReportListenerManager {
             let thread_report = Arc::clone(&self.on_report);
             #[cfg(feature = "tls")]
             let thread_tls = self.agent_tls.clone();
-            let mode = if self.has_tls() {
-                "tls"
-            } else {
-                "plain"
-            };
+            let mode = if self.has_tls() { "tls" } else { "plain" };
             let handle = thread::Builder::new()
                 .name(format!("lanx-server-{name}"))
                 .spawn(move || {
@@ -769,7 +764,10 @@ impl ReportListenerManager {
         for (name, old) in self.active.drain() {
             old.shutdown.store(true, Ordering::Relaxed);
             let _ = old.handle.join();
-            println!("lanx-server: {name} report listener stopped on {}", old.addr);
+            println!(
+                "lanx-server: {name} report listener stopped on {}",
+                old.addr
+            );
         }
     }
 }
