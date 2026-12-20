@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
+	isSelectableInterfaceAddress,
 	isValidDdnsDomain,
 	isValidWebhookUrl,
 	splitDomains,
@@ -41,6 +42,11 @@ describe("admin DDNS helpers", () => {
 			false,
 		);
 		expect(isValidWebhookUrl("https://example.com/up date")).toBe(false);
+		expect(isSelectableInterfaceAddress("127.0.0.1", "ipv4")).toBe(false);
+		expect(isSelectableInterfaceAddress("169.254.1.1", "ipv4")).toBe(false);
+		expect(isSelectableInterfaceAddress("192.0.2.10", "ipv4")).toBe(true);
+		expect(isSelectableInterfaceAddress("fe80::1", "ipv6")).toBe(false);
+		expect(isSelectableInterfaceAddress("2001:db8::1%eth0", "ipv6")).toBe(true);
 	});
 });
 
@@ -50,8 +56,8 @@ describe("admin DDNS page", () => {
 			makeDdnsProfile(),
 			makeDdnsProfile({
 				id: "ddns-example-000002",
-				name: "Example Dummy",
-				provider: "dummy",
+				name: "Example Webhook",
+				provider: "webhook",
 				enable_ipv4: false,
 				enable_ipv6: true,
 				max_retries: 5,
@@ -70,7 +76,7 @@ describe("admin DDNS page", () => {
 		expect(within(row).getByText("Admin.Yes")).toBeInTheDocument();
 		expect(within(row).getByText("Admin.No")).toBeInTheDocument();
 		const second = screen.getByTestId("admin-ddns-row-ddns-example-000002");
-		expect(within(second).getByText("Example Dummy")).toBeInTheDocument();
+		expect(within(second).getByText("Example Webhook")).toBeInTheDocument();
 		expect(
 			within(second).getByText("a.example.com, b.example.com"),
 		).toBeInTheDocument();
@@ -118,6 +124,10 @@ describe("admin DDNS page", () => {
 		).toBe(false);
 
 		await user.type(within(dialog).getByLabelText("Name"), "Example DDNS");
+		await user.type(
+			within(dialog).getByLabelText("API Token"),
+			"example-token",
+		);
 		const retriesInput = within(dialog).getByLabelText("MaximumRetryAttempts");
 		await user.clear(retriesInput);
 		await user.type(retriesInput, "0");
@@ -146,13 +156,13 @@ describe("admin DDNS page", () => {
 			expect(bodies).toEqual([
 				{
 					name: "Example DDNS",
-					provider: "dummy",
+					provider: "cloudflare",
 					enable_ipv4: true,
 					enable_ipv6: false,
 					max_retries: 3,
 					domains: ["home.example.com", "example.com"],
 					access_id: "",
-					access_secret: "",
+					access_secret: "example-token",
 					webhook_url: "",
 					webhook_method: 1,
 					webhook_request_type: 1,
@@ -160,8 +170,10 @@ describe("admin DDNS page", () => {
 					webhook_headers: "",
 					ipv4_source: "egress",
 					ipv4_interface: "",
+					ipv4_match: "",
 					ipv6_source: "egress",
 					ipv6_interface: "",
+					ipv6_match: "",
 					notify_success_group_id: "",
 					notify_failure_group_id: "",
 				},
@@ -268,6 +280,8 @@ describe("admin DDNS page", () => {
 					webhook_request_type: 1,
 					webhook_request_body: '{"ip":"#ip#"}',
 					webhook_headers: "",
+					ipv4_match: "",
+					ipv6_match: "",
 					notify_success_group_id: "",
 					notify_failure_group_id: "",
 				}),
@@ -286,8 +300,8 @@ describe("admin DDNS page", () => {
 			makeDdnsProfile(),
 			makeDdnsProfile({
 				id: "ddns-example-000002",
-				name: "Example Dummy",
-				provider: "dummy",
+				name: "Example Webhook",
+				provider: "webhook",
 			}),
 		];
 		const deleteBodies: string[][] = [];
@@ -341,5 +355,52 @@ describe("admin DDNS page", () => {
 			["ddns-example-000001"],
 			["ddns-example-000002"],
 		]);
+	});
+
+	it("saves interface IP match rules from the edit dialog", async () => {
+		const user = userEvent.setup();
+		const profile = makeDdnsProfile({
+			id: "ddns-example-000001",
+			provider: "cloudflare",
+			enable_ipv4: true,
+			enable_ipv6: true,
+			ipv4_source: "interface",
+			ipv4_interface: "eth0",
+			ipv4_match: "@2",
+			ipv6_source: "interface",
+			ipv6_interface: "eth0",
+			ipv6_match: "^2001:db8::2$",
+		});
+		const bodies: DdnsProfileInput[] = [];
+		installAdminFetchMock(
+			adminRoutes({
+				ddnsProfiles: () => [profile],
+				onSaveDdnsProfile: (input) => {
+					bodies.push(input);
+					return ok({ ok: true, profile: { ...profile, ...input } });
+				},
+			}),
+		);
+		renderAdmin("/admin/ddns");
+		await screen.findByTestId("admin-ddns-row-ddns-example-000001");
+		await user.click(screen.getByTestId("admin-ddns-edit-ddns-example-000001"));
+		const dialog = await screen.findByRole("dialog");
+		const ipv4Match = within(dialog).getByTestId("admin-ddns-ipv4-match");
+		const ipv6Match = within(dialog).getByTestId("admin-ddns-ipv6-match");
+		expect(ipv4Match).toHaveValue("@2");
+		expect(ipv6Match).toHaveValue("^2001:db8::2$");
+		await user.clear(ipv6Match);
+		await user.type(ipv6Match, "@3");
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(bodies).toHaveLength(1));
+		expect(bodies[0]).toMatchObject({
+			id: "ddns-example-000001",
+			ipv4_source: "interface",
+			ipv4_interface: "eth0",
+			ipv4_match: "@2",
+			ipv6_source: "interface",
+			ipv6_interface: "eth0",
+			ipv6_match: "@3",
+		});
 	});
 });

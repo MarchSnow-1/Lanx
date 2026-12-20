@@ -65,6 +65,9 @@
 	"SeparateWithComma": "(Separate with comma)",
 	"Public": "Public",
 	"Private": "Private",
+	"PrivateNote": "Private Note",
+	"PublicNoteLabel": "Public Note",
+	"AgentVersion": "Agent Version",
 	"Submit": "Submit",
 	"Target": "Target",
 	"Coverage": "Coverage",
@@ -147,6 +150,8 @@
 		"IPSource": "IP source",
 		"IPSourceEgress": "Egress IP",
 		"IPSourceInterface": "From network interface",
+		"IPMatch": "Match Rule",
+		"IPMatchHint": "Leave empty for the first address; @1, @2, @3 select the Nth address; or use a regular expression to match an address",
 		"NetworkInterface": "Network interface",
 		"SelectInterface": "Select an interface",
 		"SelectNodeFirst": "Bind a node first to load its interfaces",
@@ -172,8 +177,7 @@
 			"cloudflare": "Cloudflare",
 			"tencentcloud": "Tencent Cloud DNSPod",
 			"he": "Hurricane Electric (HE)",
-			"webhook": "Custom Webhook",
-			"dummy": "Dummy (testing)"
+			"webhook": "Custom Webhook"
 		}
 	},
 	"FileManager": "Pseudo File Manager",
@@ -841,7 +845,6 @@
 		"AgentID": "Agent ID",
 		"CreatedAt": "Created",
 		"LastSeen": "Last Seen",
-		"UnsupportedSection": "Public notes are not provided by the Lanx backend yet",
 		"ServiceKind": "Kind",
 		"TimeoutMs": "Timeout (ms)",
 		"Enabled": "Enabled",

@@ -51,6 +51,7 @@ export interface AdminAgent {
 	display_index: number;
 	hide_for_guest: boolean;
 	note: string | null;
+	public_note: string | null;
 	enable_ddns: boolean;
 	ddns_profiles: string[];
 }
@@ -155,6 +156,7 @@ export interface AgentMetadata {
 	display_index: number;
 	hide_for_guest: boolean;
 	note: string | null;
+	public_note: string | null;
 	region: string | null;
 	enable_ddns: boolean;
 	ddns_profiles: string[];
@@ -168,6 +170,7 @@ export interface AgentMetadataInput {
 	display_index: number;
 	hide_for_guest: boolean;
 	note: string | null;
+	public_note: string | null;
 	region: string;
 	enable_ddns: boolean;
 	ddns_profiles: string[];
@@ -223,8 +226,10 @@ export interface DdnsProfile {
 	webhook_headers: string;
 	ipv4_source: string;
 	ipv4_interface: string;
+	ipv4_match: string;
 	ipv6_source: string;
 	ipv6_interface: string;
+	ipv6_match: string;
 	notify_success_group_id: string;
 	notify_failure_group_id: string;
 	created_ms?: number;
@@ -248,8 +253,10 @@ export interface DdnsProfileInput {
 	webhook_headers: string;
 	ipv4_source: string;
 	ipv4_interface: string;
+	ipv4_match: string;
 	ipv6_source: string;
 	ipv6_interface: string;
+	ipv6_match: string;
 	notify_success_group_id: string;
 	notify_failure_group_id: string;
 }

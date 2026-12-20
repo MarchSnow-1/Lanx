@@ -22,7 +22,9 @@ export function Field({
 			<Label htmlFor={htmlFor}>{label}</Label>
 			{children}
 			{description ? (
-				<p className="text-sm text-muted-foreground">{description}</p>
+				<p className="text-sm text-muted-foreground break-words [overflow-wrap:anywhere]">
+					{description}
+				</p>
 			) : null}
 			{error ? (
 				<p className="text-[0.8rem] font-medium text-destructive">{error}</p>

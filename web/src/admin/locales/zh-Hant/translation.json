@@ -61,6 +61,9 @@
 	"SeparateWithComma": "（以英文逗號分隔）",
 	"Public": "公開",
 	"Private": "私人",
+	"PrivateNote": "私有備註",
+	"PublicNoteLabel": "公開備註",
+	"AgentVersion": "Agent 版本",
 	"Submit": "提交",
 	"Target": "目標",
 	"Coverage": "覆蓋範圍",
@@ -139,6 +142,8 @@
 		"IPSource": "IP 來源",
 		"IPSourceEgress": "出口 IP",
 		"IPSourceInterface": "透過網卡取得",
+		"IPMatch": "匹配規則",
+		"IPMatchHint": "留空使用第一個地址；@1、@2、@3 選擇第 N 個地址；也可填寫正規表示式匹配地址",
 		"NetworkInterface": "網卡",
 		"SelectInterface": "選擇網卡",
 		"SelectNodeFirst": "請先綁定節點以載入網卡清單",
@@ -164,8 +169,7 @@
 			"cloudflare": "Cloudflare",
 			"tencentcloud": "騰訊雲 DNSPod",
 			"he": "Hurricane Electric (HE)",
-			"webhook": "自訂 Webhook",
-			"dummy": "Dummy（測試）"
+			"webhook": "自訂 Webhook"
 		}
 	},
 	"FileManager": "檔案列表",
@@ -841,7 +845,6 @@
 		"AgentID": "Agent ID",
 		"CreatedAt": "建立時間",
 		"LastSeen": "最近回報",
-		"UnsupportedSection": "公開備註尚未由 Lanx 後端提供",
 		"ServiceKind": "類型",
 		"TimeoutMs": "逾時（毫秒）",
 		"Enabled": "啟用",

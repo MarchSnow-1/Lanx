@@ -131,6 +131,7 @@ export function makeAgent(overrides: Partial<AdminAgent> = {}): AdminAgent {
 		display_index: 0,
 		hide_for_guest: false,
 		note: "example note",
+		public_note: "example public note",
 		enable_ddns: false,
 		ddns_profiles: [],
 		...overrides,
@@ -144,8 +145,10 @@ export function makeDdnsProfile(
 		id: "ddns-example-000001",
 		ipv4_source: "egress",
 		ipv4_interface: "",
+		ipv4_match: "",
 		ipv6_source: "egress",
 		ipv6_interface: "",
+		ipv6_match: "",
 		notify_success_group_id: "",
 		notify_failure_group_id: "",
 		name: "Example DDNS",
@@ -413,7 +416,6 @@ export function adminRoutes(
 				return ok({
 					ok: true,
 					providers: options.ddnsProviders?.() ?? [
-						"dummy",
 						"webhook",
 						"cloudflare",
 						"tencentcloud",

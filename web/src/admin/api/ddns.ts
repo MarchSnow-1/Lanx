@@ -19,7 +19,7 @@ export function normalizeDdnsProfile(value: unknown): DdnsProfile | null {
 	return {
 		id,
 		name: asString(record.name),
-		provider: asString(record.provider, "dummy"),
+		provider: asString(record.provider, "cloudflare"),
 		enable_ipv4: asBoolean(record.enable_ipv4),
 		enable_ipv6: asBoolean(record.enable_ipv6),
 		max_retries: asNumber(record.max_retries, 3),
@@ -33,8 +33,10 @@ export function normalizeDdnsProfile(value: unknown): DdnsProfile | null {
 		webhook_headers: asString(record.webhook_headers),
 		ipv4_source: asString(record.ipv4_source, "egress"),
 		ipv4_interface: asString(record.ipv4_interface),
+		ipv4_match: asString(record.ipv4_match),
 		ipv6_source: asString(record.ipv6_source, "egress"),
 		ipv6_interface: asString(record.ipv6_interface),
+		ipv6_match: asString(record.ipv6_match),
 		notify_success_group_id: asString(record.notify_success_group_id),
 		notify_failure_group_id: asString(record.notify_failure_group_id),
 		created_ms:

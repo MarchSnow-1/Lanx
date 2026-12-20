@@ -66,6 +66,32 @@ export const DDNS_REQUEST_TYPE_OPTIONS = [
 	{ value: "2", label: "Form" },
 ];
 
+// 判断网卡地址是否可用于 DDNS，排除回环、链路本地与未指定地址
+// Check whether an interface address can be used for DDNS, excluding loopback, link-local and unspecified addresses
+export function isSelectableInterfaceAddress(
+	address: string,
+	version: "ipv4" | "ipv6",
+): boolean {
+	const trimmed = address.trim().split("%")[0];
+	if (!trimmed) return false;
+	if (version === "ipv4") {
+		const parts = trimmed.split(".");
+		if (
+			parts.length !== 4 ||
+			parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)
+		) {
+			return false;
+		}
+		return !(
+			trimmed.startsWith("127.") ||
+			trimmed.startsWith("169.254.") ||
+			trimmed === "0.0.0.0"
+		);
+	}
+	const lower = trimmed.toLowerCase();
+	return !(lower === "::" || lower === "::1" || lower.startsWith("fe80:"));
+}
+
 const MAX_NAME_LENGTH = 128;
 const MAX_DOMAINS = 256;
 const UNBOUND_AGENT_VALUE = "__none__";
@@ -194,7 +220,7 @@ export function DdnsDialog({
 	const { t } = useAdminTranslation();
 	const [open, setOpen] = useState(false);
 	const [name, setName] = useState("");
-	const [provider, setProvider] = useState("dummy");
+	const [provider, setProvider] = useState("cloudflare");
 	const [domainsText, setDomainsText] = useState("");
 	const [enableIPv4, setEnableIPv4] = useState(false);
 	const [enableIPv6, setEnableIPv6] = useState(false);
@@ -210,8 +236,10 @@ export function DdnsDialog({
 	const [boundAgentId, setBoundAgentId] = useState<string>(UNBOUND_AGENT_VALUE);
 	const [ipv4Source, setIpv4Source] = useState("egress");
 	const [ipv4Interface, setIpv4Interface] = useState("");
+	const [ipv4Match, setIpv4Match] = useState("");
 	const [ipv6Source, setIpv6Source] = useState("egress");
 	const [ipv6Interface, setIpv6Interface] = useState("");
+	const [ipv6Match, setIpv6Match] = useState("");
 	const [notifySuccessGroupId, setNotifySuccessGroupId] =
 		useState(NO_GROUP_VALUE);
 	const [notifyFailureGroupId, setNotifyFailureGroupId] =
@@ -226,13 +254,17 @@ export function DdnsDialog({
 		setName(profile?.name ?? "");
 		setProvider(
 			profile?.provider ??
-				(providers.includes("dummy") ? "dummy" : (providers[0] ?? "dummy")),
+				(providers.includes("cloudflare")
+					? "cloudflare"
+					: (providers[0] ?? "webhook")),
 		);
 		setDomainsText((profile?.domains ?? []).join("\n"));
 		setIpv4Source(profile?.ipv4_source ?? "egress");
 		setIpv4Interface(profile?.ipv4_interface ?? "");
+		setIpv4Match(profile?.ipv4_match ?? "");
 		setIpv6Source(profile?.ipv6_source ?? "egress");
 		setIpv6Interface(profile?.ipv6_interface ?? "");
+		setIpv6Match(profile?.ipv6_match ?? "");
 		setNotifySuccessGroupId(profile?.notify_success_group_id || NO_GROUP_VALUE);
 		setNotifyFailureGroupId(profile?.notify_failure_group_id || NO_GROUP_VALUE);
 		setEnableIPv4(profile?.enable_ipv4 ?? true);
@@ -290,7 +322,6 @@ export function DdnsDialog({
 	}, [open, boundAgentId]);
 
 	const needsAccessId = provider === "tencentcloud" || provider === "webhook";
-	const needsAccessSecret = provider !== "dummy";
 	const needsWebhook = provider === "webhook";
 	const keepHint = t("DDNSForm.KeepSavedValue");
 	const idSuffix = profile?.id ?? "new";
@@ -411,8 +442,10 @@ export function DdnsDialog({
 				webhook_headers: webhookHeaders,
 				ipv4_source: ipv4Source,
 				ipv4_interface: ipv4Source === "interface" ? ipv4Interface : "",
+				ipv4_match: ipv4Source === "interface" ? ipv4Match.trim() : "",
 				ipv6_source: ipv6Source,
 				ipv6_interface: ipv6Source === "interface" ? ipv6Interface : "",
+				ipv6_match: ipv6Source === "interface" ? ipv6Match.trim() : "",
 				notify_success_group_id:
 					notifySuccessGroupId === NO_GROUP_VALUE ? "" : notifySuccessGroupId,
 				notify_failure_group_id:
@@ -541,25 +574,23 @@ export function DdnsDialog({
 									/>
 								</Field>
 							)}
-							{needsAccessSecret && (
-								<Field
-									label={accessSecretLabel}
-									description={accessSecretHint}
-									error={errors.accessSecret}
-									htmlFor={`ddns-access-secret-${idSuffix}`}
-								>
-									<Input
-										id={`ddns-access-secret-${idSuffix}`}
-										type="password"
-										autoComplete="off"
-										placeholder={accessSecretPlaceholder}
-										value={accessSecret}
-										onFocus={() => setSecretFocused(true)}
-										onBlur={() => setSecretFocused(false)}
-										onChange={(event) => setAccessSecret(event.target.value)}
-									/>
-								</Field>
-							)}
+							<Field
+								label={accessSecretLabel}
+								description={accessSecretHint}
+								error={errors.accessSecret}
+								htmlFor={`ddns-access-secret-${idSuffix}`}
+							>
+								<Input
+									id={`ddns-access-secret-${idSuffix}`}
+									type="password"
+									autoComplete="off"
+									placeholder={accessSecretPlaceholder}
+									value={accessSecret}
+									onFocus={() => setSecretFocused(true)}
+									onBlur={() => setSecretFocused(false)}
+									onChange={(event) => setAccessSecret(event.target.value)}
+								/>
+							</Field>
 							{needsWebhook && (
 								<>
 									<Field
@@ -687,6 +718,8 @@ export function DdnsDialog({
 									setSource: setIpv4Source,
 									iface: ipv4Interface,
 									setIface: setIpv4Interface,
+									match: ipv4Match,
+									setMatch: setIpv4Match,
 								},
 								{
 									key: "ipv6",
@@ -697,15 +730,23 @@ export function DdnsDialog({
 									setSource: setIpv6Source,
 									iface: ipv6Interface,
 									setIface: setIpv6Interface,
+									match: ipv6Match,
+									setMatch: setIpv6Match,
 								},
 							].map((section) => {
 								const selectedIface = interfaces.find(
 									(item) => item.name === section.iface,
 								);
 								const previewIps = selectedIface
-									? section.key === "ipv4"
-										? selectedIface.ipv4_addrs
-										: selectedIface.ipv6_addrs
+									? (section.key === "ipv4"
+											? selectedIface.ipv4_addrs
+											: selectedIface.ipv6_addrs
+										).filter((address) =>
+											isSelectableInterfaceAddress(
+												address,
+												section.key === "ipv4" ? "ipv4" : "ipv6",
+											),
+										)
 									: [];
 								return (
 									<div
@@ -728,7 +769,13 @@ export function DdnsDialog({
 											</Label>
 										</div>
 										{section.enabled && (
-											<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+											<div
+												className={
+													section.source === "interface"
+														? "grid grid-cols-1 sm:grid-cols-2 gap-3"
+														: "grid grid-cols-1 gap-3"
+												}
+											>
 												<Field label={t("DDNSForm.IPSource")}>
 													<Select
 														value={section.source}
@@ -781,6 +828,25 @@ export function DdnsDialog({
 														</Select>
 													</Field>
 												)}
+												{section.source === "interface" && (
+													<div className="sm:col-span-2">
+														<Field
+															label={t("DDNSForm.IPMatch")}
+															description={t("DDNSForm.IPMatchHint")}
+															htmlFor={`ddns-${section.key}-match-${idSuffix}`}
+														>
+															<Input
+																id={`ddns-${section.key}-match-${idSuffix}`}
+																data-testid={`admin-ddns-${section.key}-match`}
+																placeholder="@1"
+																value={section.match}
+																onChange={(event) =>
+																	section.setMatch(event.target.value)
+																}
+															/>
+														</Field>
+													</div>
+												)}
 											</div>
 										)}
 									</div>
@@ -831,29 +897,22 @@ export function DdnsDialog({
 									</Select>
 								</Field>
 							</div>
-							<details className="rounded-md border p-3">
-								<summary className="cursor-pointer text-sm font-medium">
-									{t("DDNSForm.AdvancedOptions")}
-								</summary>
-								<div className="mt-3">
-									<Field
-										label={t("MaximumRetryAttempts")}
-										description={t("DDNSForm.MaxRetriesHint")}
-										error={errors.maxRetries}
-										htmlFor={`ddns-max-retries-${idSuffix}`}
-									>
-										<Input
-											id={`ddns-max-retries-${idSuffix}`}
-											type="number"
-											min={1}
-											max={10}
-											placeholder="3"
-											value={maxRetries}
-											onChange={(event) => setMaxRetries(event.target.value)}
-										/>
-									</Field>
-								</div>
-							</details>
+							<Field
+								label={t("MaximumRetryAttempts")}
+								description={t("DDNSForm.MaxRetriesHint")}
+								error={errors.maxRetries}
+								htmlFor={`ddns-max-retries-${idSuffix}`}
+							>
+								<Input
+									id={`ddns-max-retries-${idSuffix}`}
+									type="number"
+									min={1}
+									max={10}
+									placeholder="3"
+									value={maxRetries}
+									onChange={(event) => setMaxRetries(event.target.value)}
+								/>
+							</Field>
 							{generalError ? (
 								<p
 									role="alert"
