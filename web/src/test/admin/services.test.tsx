@@ -258,7 +258,7 @@ describe("admin services", () => {
 			"Admin.PlaceholderTargetHttp",
 		);
 		expect(
-			within(dialog).getByText("Admin.ServiceTargetHintHttp"),
+			within(dialog).getByLabelText("Admin.ServiceTargetHintHttp"),
 		).toBeInTheDocument();
 		expect(serviceTargetTextKeys("https")).toEqual({
 			hint: "Admin.ServiceTargetHintHttps",
