@@ -247,4 +247,157 @@ describe("登录与后台守卫", () => {
 			},
 		});
 	});
+
+	it("splits password, passkey, and TOTP sign-in into ordered pages", async () => {
+		const encode = (value: string) => new TextEncoder().encode(value).buffer;
+		const toBase64url = (value: string) =>
+			btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+		const getMock = vi.fn().mockResolvedValue({
+			id: "example-credential-id",
+			type: "public-key",
+			rawId: encode("example-credential-id"),
+			response: {
+				clientDataJSON: encode("example-client-data"),
+				authenticatorData: encode("example-auth-data"),
+				signature: encode("example-signature"),
+			},
+		});
+		Object.defineProperty(navigator, "credentials", {
+			configurable: true,
+			value: { get: getMock },
+		});
+		let loggedIn = false;
+		const base = lanxRoutes({ authenticated: () => loggedIn });
+		const { requests } = installFetchMock((request) => {
+			const pathname = request.url.split("?")[0];
+			if (pathname === "/api/v1/auth/methods") {
+				return ok({
+					ok: true,
+					require_password: true,
+					require_totp: true,
+					require_passkey: true,
+					totp_enabled: true,
+					has_passkey: true,
+				});
+			}
+			if (pathname === "/api/v1/auth/passkey/start") {
+				return ok({
+					ok: true,
+					challenge: toBase64url("example-challenge"),
+					rpId: "example.com",
+					allowCredentials: [],
+				});
+			}
+			if (pathname === "/api/v1/auth/login/password") {
+				return ok({
+					ok: true,
+					next: "passkey",
+					login_token: "example-login-token",
+				});
+			}
+			if (pathname === "/api/v1/auth/login/passkey") {
+				return ok({
+					ok: true,
+					next: "totp",
+					login_token: "example-login-token",
+				});
+			}
+			if (pathname === "/api/v1/auth/login/totp") {
+				loggedIn = true;
+				return ok({ ok: true, expires_in_seconds: 43_200 });
+			}
+			return base(request);
+		});
+		const user = userEvent.setup();
+		renderApp("/login?next=%2Fadmin");
+		expect(await screen.findByTestId("login-step-progress")).toHaveTextContent(
+			"步骤 1 / 3",
+		);
+		expect(
+			screen.queryByLabelText(translate("lanx.login.totpLabel")),
+		).toBeNull();
+		expect(
+			screen.queryByRole("button", {
+				name: translate("lanx.login.passkeyButton"),
+			}),
+		).toBeNull();
+
+		await user.type(
+			screen.getByLabelText(translate("lanx.login.usernameLabel")),
+			"example",
+		);
+		await user.type(
+			screen.getByLabelText(translate("lanx.login.passwordLabel")),
+			"example-password",
+		);
+		await user.click(
+			screen.getByRole("button", { name: translate("lanx.login.next") }),
+		);
+		expect(
+			await screen.findByRole("button", {
+				name: translate("lanx.login.passkeyButton"),
+			}),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("login-step-progress")).toHaveTextContent(
+			"步骤 2 / 3",
+		);
+		expect(
+			screen.queryByLabelText(translate("lanx.login.usernameLabel")),
+		).toBeNull();
+		expect(
+			screen.queryByLabelText(translate("lanx.login.totpLabel")),
+		).toBeNull();
+
+		await user.click(
+			screen.getByRole("button", {
+				name: translate("lanx.login.passkeyButton"),
+			}),
+		);
+		expect(
+			await screen.findByLabelText(translate("lanx.login.totpLabel")),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("login-step-progress")).toHaveTextContent(
+			"步骤 3 / 3",
+		);
+		expect(
+			screen.queryByRole("button", {
+				name: translate("lanx.login.passkeyButton"),
+			}),
+		).toBeNull();
+
+		await user.type(
+			screen.getByLabelText(translate("lanx.login.totpLabel")),
+			"123456",
+		);
+		await user.click(
+			screen.getByRole("button", { name: translate("lanx.login.submit") }),
+		);
+		expect(await screen.findByTestId("admin-app")).toBeInTheDocument();
+		const authRequests = requests.filter((request) =>
+			request.url.startsWith("/api/v1/auth/login"),
+		);
+		expect(authRequests.map((request) => request.url)).toEqual([
+			"/api/v1/auth/login/password",
+			"/api/v1/auth/login/passkey",
+			"/api/v1/auth/login/totp",
+		]);
+		expect(JSON.parse(authRequests[0].body ?? "null")).toEqual({
+			username: "example",
+			password: "example-password",
+		});
+		const passkeyBody = JSON.parse(authRequests[1].body ?? "null") as {
+			login_token?: string;
+			passkey?: Record<string, string>;
+		};
+		expect(passkeyBody.login_token).toBe("example-login-token");
+		expect(passkeyBody.passkey?.credential_id).toBe(
+			toBase64url("example-credential-id"),
+		);
+		expect(JSON.parse(authRequests[2].body ?? "null")).toEqual({
+			login_token: "example-login-token",
+			totp_code: "123456",
+		});
+		expect(getMock).toHaveBeenCalledTimes(1);
+		expect(window.location.pathname).toBe("/admin");
+	});
 });

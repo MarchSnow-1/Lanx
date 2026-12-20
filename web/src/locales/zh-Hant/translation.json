@@ -141,6 +141,9 @@
 			"subtitle": "登入 Lanx 管理後台以管理主機。",
 			"submit": "登入",
 			"submitting": "正在登入…",
+			"verifying": "正在驗證…",
+			"next": "下一步",
+			"stepProgress": "步驟 {{current}} / {{total}}",
 			"checking": "正在檢查登入狀態…",
 			"sessionErrorTitle": "無法連線到伺服器",
 			"sessionErrorDesc": "登入狀態檢查失敗，請確認伺服器正在執行後重試。",
@@ -151,9 +154,11 @@
 				"network": "無法連線到伺服器，請檢查網路後重試。",
 				"generic": "登入失敗，請稍後重試。",
 				"totpRequired": "請輸入 6 位動態驗證碼。",
+				"invalidTotp": "動態驗證碼錯誤，請檢查後重試。",
 				"passkeyRequired": "請先完成通行密鑰驗證。",
 				"passkeyFailed": "通行密鑰驗證失敗，請重試。",
-				"passkeyUnsupported": "目前瀏覽器不支援通行密鑰。"
+				"passkeyUnsupported": "目前瀏覽器不支援通行密鑰。",
+				"loginExpired": "登入步驟已過期，請重新開始。"
 			},
 			"usernameLabel": "使用者名稱",
 			"usernamePlaceholder": "請輸入使用者名稱",

@@ -374,6 +374,12 @@ export interface LoginPayload {
 	passkey?: Record<string, unknown>;
 }
 
+export type LoginStepName = "passkey" | "totp";
+
+export type LoginStepResult =
+	| { completed: true; expires_in_seconds: number }
+	| { completed: false; next: LoginStepName; login_token: string };
+
 const DEFAULT_AUTH_METHODS: AuthMethodsResponse = {
 	require_password: true,
 	require_totp: false,
@@ -441,6 +447,71 @@ export const loginWithFactors = async (
 	);
 	if (typeof data.expires_in_seconds !== "number") throw invalidResponse();
 	return { ok: true, expires_in_seconds: data.expires_in_seconds };
+};
+
+function parseLoginStepResult(data: Record<string, unknown>): LoginStepResult {
+	if (typeof data.expires_in_seconds === "number") {
+		return { completed: true, expires_in_seconds: data.expires_in_seconds };
+	}
+	if (
+		(data.next === "passkey" || data.next === "totp") &&
+		typeof data.login_token === "string"
+	) {
+		return {
+			completed: false,
+			next: data.next,
+			login_token: data.login_token,
+		};
+	}
+	throw invalidResponse();
+}
+
+// 分步登录请求按启用顺序逐项校验，每步只携带当前认证方式的凭据与短期登录令牌
+// Staged login requests verify one enabled factor at a time, carrying only the current factor's credential and the short-lived login token
+export const loginPasswordStep = async (
+	username: string,
+	password: string,
+	options?: ApiRequestOptions,
+): Promise<LoginStepResult> => {
+	const data = await requestJson<Record<string, unknown>>(
+		"/api/v1/auth/login/password",
+		{
+			method: "POST",
+			body: JSON.stringify({ username, password }),
+			signal: options?.signal,
+		},
+	);
+	return parseLoginStepResult(data);
+};
+
+export const loginPasskeyStep = async (
+	input: { login_token?: string; passkey: Record<string, unknown> },
+	options?: ApiRequestOptions,
+): Promise<LoginStepResult> => {
+	const data = await requestJson<Record<string, unknown>>(
+		"/api/v1/auth/login/passkey",
+		{
+			method: "POST",
+			body: JSON.stringify(input),
+			signal: options?.signal,
+		},
+	);
+	return parseLoginStepResult(data);
+};
+
+export const loginTotpStep = async (
+	input: { login_token?: string; totp_code: string },
+	options?: ApiRequestOptions,
+): Promise<LoginStepResult> => {
+	const data = await requestJson<Record<string, unknown>>(
+		"/api/v1/auth/login/totp",
+		{
+			method: "POST",
+			body: JSON.stringify(input),
+			signal: options?.signal,
+		},
+	);
+	return parseLoginStepResult(data);
 };
 
 export const logout = async (

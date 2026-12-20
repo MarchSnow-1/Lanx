@@ -141,6 +141,9 @@
 			"subtitle": "Sign in to the Lanx administration console to manage hosts.",
 			"submit": "Sign in",
 			"submitting": "Signing in…",
+			"verifying": "Verifying…",
+			"next": "Next",
+			"stepProgress": "Step {{current}} of {{total}}",
 			"checking": "Checking sign-in status…",
 			"sessionErrorTitle": "Cannot reach the server",
 			"sessionErrorDesc": "Checking the sign-in status failed. Make sure the server is running, then retry.",
@@ -151,9 +154,11 @@
 				"network": "Cannot reach the server. Check the network and try again.",
 				"generic": "Sign-in failed. Try again later.",
 				"totpRequired": "Enter the 6-digit verification code.",
+				"invalidTotp": "Incorrect verification code. Check and try again.",
 				"passkeyRequired": "Complete Passkey verification first.",
 				"passkeyFailed": "Passkey verification failed. Try again.",
-				"passkeyUnsupported": "Passkey is not supported in this browser."
+				"passkeyUnsupported": "Passkey is not supported in this browser.",
+				"loginExpired": "The sign-in step expired. Start again."
 			},
 			"usernameLabel": "Username",
 			"usernamePlaceholder": "Enter username",

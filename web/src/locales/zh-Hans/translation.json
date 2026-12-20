@@ -141,6 +141,9 @@
 			"subtitle": "登录 Lanx 管理后台以管理主机。",
 			"submit": "登录",
 			"submitting": "正在登录…",
+			"verifying": "正在验证…",
+			"next": "下一步",
+			"stepProgress": "步骤 {{current}} / {{total}}",
 			"checking": "正在检查登录状态…",
 			"sessionErrorTitle": "无法连接到服务端",
 			"sessionErrorDesc": "登录状态检查失败，请确认服务端正在运行后重试。",
@@ -151,9 +154,11 @@
 				"network": "无法连接到服务端，请检查网络后重试。",
 				"generic": "登录失败，请稍后重试。",
 				"totpRequired": "请输入 6 位动态验证码。",
+				"invalidTotp": "动态验证码错误，请检查后重试。",
 				"passkeyRequired": "请先完成通行密钥验证。",
 				"passkeyFailed": "通行密钥验证失败，请重试。",
-				"passkeyUnsupported": "当前浏览器不支持通行密钥。"
+				"passkeyUnsupported": "当前浏览器不支持通行密钥。",
+				"loginExpired": "登录步骤已过期，请重新开始。"
 			},
 			"usernameLabel": "用户名",
 			"usernamePlaceholder": "请输入用户名",
