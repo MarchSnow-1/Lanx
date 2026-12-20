@@ -215,10 +215,12 @@ describe("admin agent metadata", () => {
 		const indexInput = within(dialog).getByLabelText("Weight");
 		await user.clear(indexInput);
 		await user.type(indexInput, "5");
-		const noteInput = within(dialog).getByLabelText("PrivateNote");
+		const noteInput = within(dialog).getByLabelText("Admin.PrivateNote");
 		await user.clear(noteInput);
 		await user.type(noteInput, "Example updated note");
-		const publicNoteInput = within(dialog).getByLabelText("PublicNoteLabel");
+		const publicNoteInput = within(dialog).getByLabelText(
+			"Admin.PublicNoteLabel",
+		);
 		await user.clear(publicNoteInput);
 		await user.type(publicNoteInput, "Example updated public note");
 		const hideCheckbox = within(dialog).getByRole("checkbox", {

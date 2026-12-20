@@ -241,7 +241,7 @@ export function AgentEditDialog({
 								</div>
 							</div>
 							<Field
-								label={t("PrivateNote")}
+								label={t("Admin.PrivateNote")}
 								htmlFor={`agent-note-${agent.agent_id}`}
 							>
 								<Textarea
@@ -252,7 +252,7 @@ export function AgentEditDialog({
 								/>
 							</Field>
 							<Field
-								label={t("PublicNoteLabel")}
+								label={t("Admin.PublicNoteLabel")}
 								htmlFor={`agent-public-note-${agent.agent_id}`}
 							>
 								<Textarea

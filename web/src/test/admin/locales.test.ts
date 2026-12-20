@@ -217,4 +217,23 @@ describe("admin i18n instance", () => {
 		applyAdminLanguage("en-US", true);
 		expect(localStorage.getItem("language")).toBe("en-US");
 	});
+
+	it("resolves server list, note, setting and TOTP labels in every locale", async () => {
+		for (const language of ["zh-Hans", "zh-Hant", "en-US"] as const) {
+			await adminI18n.changeLanguage(language);
+			for (const key of [
+				"Admin.Status",
+				"Admin.AgentVersion",
+				"Admin.PrivateNote",
+				"Admin.PublicNoteLabel",
+				"Admin.ShowFlagHint",
+				"Admin.Security.TotpQrLabel",
+			]) {
+				const value = adminI18n.t(key);
+				expect(value).not.toBe(key);
+				expect(value.trim().length).toBeGreaterThan(0);
+			}
+		}
+		await adminI18n.changeLanguage("zh-Hans");
+	});
 });
