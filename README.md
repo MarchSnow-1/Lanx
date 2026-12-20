@@ -166,7 +166,7 @@ Test conditions (Release builds, strict TLS `wss://` with CA verification):
 | OS | Architectures | Notes |
 | --- | --- | --- |
 | Linux | `x86_64`, `aarch64`, `i686`, `armv7`, `riscv64gc`, `powerpc64le`, `s390x` | `glibc ≥ 2.17` (`gnu`) and static `musl` (`x86_64`, `aarch64`) |
-| Windows | `x86_64`, `i686`, `aarch64` | Windows 10 / Windows Server 2016 or newer (not supported on Windows Server 2008 / 2008 R2) |
+| Windows | `x86_64`, `i686`, `aarch64` | Windows 10 / Windows Server 2016 or newer |
 | macOS | `x86_64`, `aarch64` | Apple Silicon and Intel Macs |
 | FreeBSD | `x86_64` | Prebuilt release binary available |
 
@@ -189,7 +189,11 @@ Before posting, please remove tokens, admin credentials, private keys, and other
 
 ## Acknowledgements
 
- - hamster1963: Lanx's built-in default Web dashboard is derived from [NezhaDash](https://github.com/hamster1963/nezha-dash) and [NezhaDash-v2](https://github.com/hamster1963/nezha-dash-v2) under the Apache-2.0 license.<br>See [web/LICENSE](web/LICENSE) and [web/NOTICE.md](web/NOTICE.md) for other details.
+ - hamster1963: Lanx's built-in default Web dashboard is derived from [NezhaDash](https://github.com/hamster1963/nezha-dash) and [NezhaDash-v2](https://github.com/hamster1963/nezha-dash-v2) under the Apache-2.0 license.
+
+ - [nezhahq/admin-frontend](https://github.com/nezhahq/admin-frontend): Referenced for the admin console layout and UI components.
+
+ See [web/LICENSE](web/LICENSE) and [web/NOTICE.md](web/NOTICE.md) for other details.
 
 ## License
 

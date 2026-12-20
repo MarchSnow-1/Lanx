@@ -166,7 +166,7 @@ npm run build
 | 系統 | 架構 | 說明 |
 | --- | --- | --- |
 | Linux | `x86_64`、`aarch64`、`i686`、`armv7`、`riscv64gc`、`powerpc64le`、`s390x` | `glibc ≥ 2.17`（`gnu`）與靜態 `musl`（`x86_64`、`aarch64`） |
-| Windows | `x86_64`、`i686`、`aarch64` | Windows 10 / Windows Server 2016 及以上（不支援 Windows Server 2008 / 2008 R2） |
+| Windows | `x86_64`、`i686`、`aarch64` | Windows 10 / Windows Server 2016 及以上 |
 | macOS | `x86_64`、`aarch64` | Apple Silicon 與 Intel |
 | FreeBSD | `x86_64` | 提供 Release 預編譯二進位檔 |
 
@@ -189,7 +189,11 @@ npm run build
 
 ## 致謝
 
- - hamster1963：Lanx 內建的預設 Web 面板二次開發自以 Apache-2.0 授權的 [NezhaDash](https://github.com/hamster1963/nezha-dash) 及 [NezhaDash-v2](https://github.com/hamster1963/nezha-dash-v2)<br>其他內容詳見 [web/LICENSE](web/LICENSE) 與 [web/NOTICE_zh-Hans.md](web/NOTICE_zh-Hans.md)
+ - hamster1963: Lanx 內建的預設 Web 面板二次開發自以 Apache-2.0 授權的 [NezhaDash](https://github.com/hamster1963/nezha-dash) 及 [NezhaDash-v2](https://github.com/hamster1963/nezha-dash-v2)
+
+ - [nezhahq/admin-frontend](https://github.com/nezhahq/admin-frontend): 參考管理後台版面與介面元件
+
+ 其他內容詳見 [web/LICENSE](web/LICENSE) 與 [web/NOTICE_zh-Hans.md](web/NOTICE_zh-Hans.md)
 
 ## 授權條款
 
