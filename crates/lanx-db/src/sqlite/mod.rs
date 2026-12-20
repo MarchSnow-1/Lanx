@@ -644,6 +644,12 @@ fn run_migrations(connection: &mut Connection) -> Result<()> {
         if version < 3 {
             apply_migration(connection, schema::MIGRATION_V3, 3)?;
         }
+        if version < 4 {
+            apply_migration(connection, schema::MIGRATION_V4, 4)?;
+        }
+        if version < 5 {
+            apply_migration(connection, schema::MIGRATION_V5, 5)?;
+        }
     }
     Ok(())
 }

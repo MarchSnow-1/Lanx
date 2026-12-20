@@ -44,6 +44,7 @@ pub(super) fn upsert_metadata(
         metadata.display_index,
         hide_for_guest,
         metadata.note.as_deref(),
+        metadata.public_note.as_deref(),
         updated_value,
         metadata.region.as_deref(),
         enable_ddns,
@@ -56,6 +57,7 @@ pub(super) fn upsert_metadata(
         display_index: metadata.display_index,
         hide_for_guest: metadata.hide_for_guest,
         note: metadata.note.clone(),
+        public_note: metadata.public_note.clone(),
         region: metadata.region.clone(),
         enable_ddns: metadata.enable_ddns,
         ddns_profiles: metadata.ddns_profiles.clone(),
@@ -153,15 +155,15 @@ fn read_metadata(row: &Row<'_>) -> Result<AgentMetadata> {
     let tags: Vec<String> = serde_json::from_str(&tags_json).map_err(|_| DbError::CorruptData {
         context: "agent_metadata.tags_json",
     })?;
-    let ddns_profiles_json: String = row.get(10)?;
+    let ddns_profiles_json: String = row.get(11)?;
     let ddns_profiles: Vec<String> =
         serde_json::from_str(&ddns_profiles_json).map_err(|_| DbError::CorruptData {
             context: "agent_metadata.ddns_profiles_json",
         })?;
     let hide_for_guest: i64 = row.get(5)?;
-    let updated_ms: i64 = row.get(7)?;
-    let region: Option<String> = row.get(8)?;
-    let enable_ddns: i64 = row.get(9)?;
+    let updated_ms: i64 = row.get(8)?;
+    let region: Option<String> = row.get(9)?;
+    let enable_ddns: i64 = row.get(10)?;
     Ok(AgentMetadata {
         display_name: row.get(1)?,
         tags,
@@ -169,6 +171,7 @@ fn read_metadata(row: &Row<'_>) -> Result<AgentMetadata> {
         display_index: row.get(4)?,
         hide_for_guest: hide_for_guest != 0,
         note: row.get(6)?,
+        public_note: row.get(7)?,
         region,
         enable_ddns: enable_ddns != 0,
         ddns_profiles,

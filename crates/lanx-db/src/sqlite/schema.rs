@@ -3,7 +3,7 @@
 
 /// 当前 schema 版本，存放于 `PRAGMA user_version`
 /// Current schema version, stored in `PRAGMA user_version`
-pub(super) const SCHEMA_VERSION: i32 = 3;
+pub(super) const SCHEMA_VERSION: i32 = 5;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
 /// Initial schema, using IF NOT EXISTS so it also runs safely when the tables already exist
@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS agent_metadata (
     display_index INTEGER NOT NULL DEFAULT 0,
     hide_for_guest INTEGER NOT NULL DEFAULT 0,
     note TEXT,
+    public_note TEXT,
     updated_ms INTEGER NOT NULL,
     region TEXT,
     enable_ddns INTEGER NOT NULL DEFAULT 0,
@@ -165,8 +166,10 @@ CREATE TABLE IF NOT EXISTS ddns_profiles (
     webhook_headers TEXT NOT NULL DEFAULT '',
     ipv4_source TEXT NOT NULL DEFAULT 'egress',
     ipv4_interface TEXT NOT NULL DEFAULT '',
+    ipv4_match TEXT NOT NULL DEFAULT '',
     ipv6_source TEXT NOT NULL DEFAULT 'egress',
     ipv6_interface TEXT NOT NULL DEFAULT '',
+    ipv6_match TEXT NOT NULL DEFAULT '',
     notify_success_group_id TEXT NOT NULL DEFAULT '',
     notify_failure_group_id TEXT NOT NULL DEFAULT '',
     created_ms INTEGER NOT NULL,
@@ -196,6 +199,19 @@ UPDATE ddns_profiles SET notify_failure_group_id = notification_group_id WHERE n
 ALTER TABLE ddns_profiles DROP COLUMN notify_on_success;
 ALTER TABLE ddns_profiles DROP COLUMN notify_on_failure;
 ALTER TABLE ddns_profiles DROP COLUMN notification_group_id;
+"#;
+
+/// v3 升级到 v4：为 agent 元数据补充公开备注
+/// Upgrade v3 to v4: add a public note to agent metadata
+pub(super) const MIGRATION_V4: &str = r#"
+ALTER TABLE agent_metadata ADD COLUMN public_note TEXT;
+"#;
+
+/// v4 升级到 v5：为 DDNS 配置补充 IPv4 与 IPv6 地址匹配规则
+/// Upgrade v4 to v5: add IPv4 and IPv6 address match rules to DDNS profiles
+pub(super) const MIGRATION_V5: &str = r#"
+ALTER TABLE ddns_profiles ADD COLUMN ipv4_match TEXT NOT NULL DEFAULT '';
+ALTER TABLE ddns_profiles ADD COLUMN ipv6_match TEXT NOT NULL DEFAULT '';
 "#;
 
 /// 写入或更新 agent 汇总，元数据与 latest 快照只在时间戳不早于已存值时替换
@@ -497,7 +513,7 @@ pub(super) const DELETE_AGENT_SERVICE_RESULTS: &str =
 /// List all agent metadata in ascending agent_id order
 pub(super) const LIST_AGENT_METADATA: &str = r#"
 SELECT agent_id, display_name, tags_json, group_name, display_index, hide_for_guest,
-       note, updated_ms, region, enable_ddns, ddns_profiles_json
+       note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json
 FROM agent_metadata ORDER BY agent_id ASC
 "#;
 
@@ -506,8 +522,8 @@ FROM agent_metadata ORDER BY agent_id ASC
 pub(super) const UPSERT_AGENT_METADATA: &str = r#"
 INSERT INTO agent_metadata (
     agent_id, display_name, tags_json, group_name, display_index, hide_for_guest,
-    note, updated_ms, region, enable_ddns, ddns_profiles_json
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+    note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
 ON CONFLICT(agent_id) DO UPDATE SET
     display_name = excluded.display_name,
     tags_json = excluded.tags_json,
@@ -515,6 +531,7 @@ ON CONFLICT(agent_id) DO UPDATE SET
     display_index = excluded.display_index,
     hide_for_guest = excluded.hide_for_guest,
     note = excluded.note,
+    public_note = excluded.public_note,
     updated_ms = excluded.updated_ms,
     region = excluded.region,
     enable_ddns = excluded.enable_ddns,
@@ -688,7 +705,7 @@ pub(super) const LIST_DDNS_PROFILES: &str = r#"
 SELECT id, name, provider, enable_ipv4, enable_ipv6, max_retries, domains_json,
        access_id, access_secret, webhook_url, webhook_method, webhook_request_type,
        webhook_request_body, webhook_headers,
-       ipv4_source, ipv4_interface, ipv6_source, ipv6_interface,
+       ipv4_source, ipv4_interface, ipv4_match, ipv6_source, ipv6_interface, ipv6_match,
        notify_success_group_id, notify_failure_group_id,
        created_ms, updated_ms
 FROM ddns_profiles
@@ -702,10 +719,10 @@ INSERT INTO ddns_profiles (
     id, name, provider, enable_ipv4, enable_ipv6, max_retries, domains_json,
     access_id, access_secret, webhook_url, webhook_method, webhook_request_type,
     webhook_request_body, webhook_headers,
-    ipv4_source, ipv4_interface, ipv6_source, ipv6_interface,
+    ipv4_source, ipv4_interface, ipv4_match, ipv6_source, ipv6_interface, ipv6_match,
     notify_success_group_id, notify_failure_group_id,
     created_ms, updated_ms
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     provider = excluded.provider,
@@ -722,8 +739,10 @@ ON CONFLICT(id) DO UPDATE SET
     webhook_headers = excluded.webhook_headers,
     ipv4_source = excluded.ipv4_source,
     ipv4_interface = excluded.ipv4_interface,
+    ipv4_match = excluded.ipv4_match,
     ipv6_source = excluded.ipv6_source,
     ipv6_interface = excluded.ipv6_interface,
+    ipv6_match = excluded.ipv6_match,
     notify_success_group_id = excluded.notify_success_group_id,
     notify_failure_group_id = excluded.notify_failure_group_id,
     updated_ms = excluded.updated_ms

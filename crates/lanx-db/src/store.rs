@@ -213,6 +213,9 @@ pub struct AgentMetadataInput {
     /// 备注
     /// Note
     pub note: Option<String>,
+    /// 公开备注
+    /// Public note
+    pub public_note: Option<String>,
     /// 手动指定的地区代码，为空时使用上报值
     /// Manually chosen region code, using the reported value when empty
     pub region: Option<String>,
@@ -246,6 +249,9 @@ pub struct AgentMetadata {
     /// 备注
     /// Note
     pub note: Option<String>,
+    /// 公开备注
+    /// Public note
+    pub public_note: Option<String>,
     /// 手动指定的地区代码，为空时使用上报值
     /// Manually chosen region code, using the reported value when empty
     pub region: Option<String>,
@@ -564,6 +570,7 @@ pub trait Store: Send + Sync {
             display_index: metadata.display_index,
             hide_for_guest: metadata.hide_for_guest,
             note: metadata.note.clone(),
+            public_note: metadata.public_note.clone(),
             region: metadata.region.clone(),
             enable_ddns: metadata.enable_ddns,
             ddns_profiles: metadata.ddns_profiles.clone(),
@@ -915,8 +922,8 @@ pub struct DdnsProfile {
     /// 展示名称
     /// Display name
     pub name: String,
-    /// 解析服务提供方，例如 dummy、webhook、cloudflare、tencentcloud 或 he
-    /// DNS provider such as dummy, webhook, cloudflare, tencentcloud or he
+    /// 解析服务提供方，例如 webhook、cloudflare、tencentcloud 或 he
+    /// DNS provider such as webhook, cloudflare, tencentcloud or he
     pub provider: String,
     /// 是否更新 IPv4 的 A 记录
     /// Whether to update the IPv4 A record
@@ -957,12 +964,18 @@ pub struct DdnsProfile {
     /// IPv4 指定网卡名称，来源为 interface 时生效
     /// Named IPv4 interface used when ipv4_source is interface
     pub ipv4_interface: String,
+    /// IPv4 匹配规则，@1 表示第 1 个地址，也可使用正则表达式，为空时使用第 1 个地址
+    /// IPv4 match rule: @1 selects the first address, a regular expression matches an address, and empty uses the first address
+    pub ipv4_match: String,
     /// IPv6 地址来源，egress 使用上报出口地址，interface 使用指定网卡地址
     /// IPv6 address source: egress uses the reported egress address and interface uses a named NIC address
     pub ipv6_source: String,
     /// IPv6 指定网卡名称，来源为 interface 时生效
     /// Named IPv6 interface used when ipv6_source is interface
     pub ipv6_interface: String,
+    /// IPv6 匹配规则，@1 表示第 1 个地址，也可使用正则表达式，为空时使用第 1 个地址
+    /// IPv6 match rule: @1 selects the first address, a regular expression matches an address, and empty uses the first address
+    pub ipv6_match: String,
     /// 更新成功时发送到的通知组标识，为空表示不发送
     /// Notification group identifier for successful updates; empty disables the notification
     pub notify_success_group_id: String,

@@ -1859,6 +1859,7 @@ fn agent_metadata_round_trip() {
         display_index: 3,
         hide_for_guest: true,
         note: Some("example note".to_owned()),
+        public_note: Some("example public note".to_owned()),
         region: Some("EX".to_owned()),
         enable_ddns: true,
         ddns_profiles: vec!["ddns-example-000001".to_owned()],
@@ -1873,6 +1874,7 @@ fn agent_metadata_round_trip() {
     assert_eq!(saved.display_index, 3);
     assert!(saved.hide_for_guest);
     assert_eq!(saved.note, input.note);
+    assert_eq!(saved.public_note, input.public_note);
     assert_eq!(saved.region, input.region);
     assert!(saved.enable_ddns);
     assert_eq!(saved.ddns_profiles, input.ddns_profiles);
@@ -1887,6 +1889,7 @@ fn agent_metadata_round_trip() {
     assert_eq!(cleared.display_name, None);
     assert!(cleared.tags.is_empty());
     assert!(!cleared.hide_for_guest);
+    assert_eq!(cleared.public_note, None);
     assert_eq!(cleared.region, None);
     assert!(!cleared.enable_ddns);
     assert!(cleared.ddns_profiles.is_empty());
@@ -2411,10 +2414,13 @@ CREATE TABLE ddns_profiles (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
+CREATE TABLE agent_metadata (
+    agent_id TEXT PRIMARY KEY NOT NULL
+);
 INSERT INTO ddns_profiles (id, name, provider, notification_group_id, notify_on_success, notify_on_failure, created_ms, updated_ms)
-VALUES ('ddns-example-000001', 'Example Both', 'dummy', 'grp-1', 1, 1, 1000, 1000);
+VALUES ('ddns-example-000001', 'Example Both', 'webhook', 'grp-1', 1, 1, 1000, 1000);
 INSERT INTO ddns_profiles (id, name, provider, notification_group_id, notify_on_success, notify_on_failure, created_ms, updated_ms)
-VALUES ('ddns-example-000002', 'Example Failure Only', 'dummy', 'grp-2', 0, 1, 1000, 1000);
+VALUES ('ddns-example-000002', 'Example Failure Only', 'webhook', 'grp-2', 0, 1, 1000, 1000);
 PRAGMA user_version = 2;
 "#,
             )
@@ -2428,6 +2434,8 @@ PRAGMA user_version = 2;
     assert_eq!(profiles[0].notify_failure_group_id, "grp-1");
     assert_eq!(profiles[1].notify_success_group_id, "");
     assert_eq!(profiles[1].notify_failure_group_id, "grp-2");
+    assert_eq!(profiles[0].ipv4_match, "");
+    assert_eq!(profiles[0].ipv6_match, "");
 }
 
 #[test]
@@ -2456,8 +2464,10 @@ fn ddns_profiles_round_trip_and_batch_delete() {
         webhook_headers: r#"{"X-Example":"value"}"#.to_owned(),
         ipv4_source: "egress".to_owned(),
         ipv4_interface: String::new(),
+        ipv4_match: String::new(),
         ipv6_source: "interface".to_owned(),
         ipv6_interface: "eth0".to_owned(),
+        ipv6_match: "@2".to_owned(),
         notify_success_group_id: "grp-1".to_owned(),
         notify_failure_group_id: "grp-2".to_owned(),
         created_ms: 1_000,
@@ -2474,6 +2484,7 @@ fn ddns_profiles_round_trip_and_batch_delete() {
         access_secret: "example-rotated-secret".to_owned(),
         ipv4_source: "interface".to_owned(),
         ipv4_interface: "ens3".to_owned(),
+        ipv4_match: "192\\.0\\.2\\..*".to_owned(),
         notify_success_group_id: "grp-2".to_owned(),
         notify_failure_group_id: "grp-3".to_owned(),
         created_ms: 9_999,
@@ -2489,8 +2500,10 @@ fn ddns_profiles_round_trip_and_batch_delete() {
     assert_eq!(listed[0].access_secret, "example-rotated-secret");
     assert_eq!(listed[0].ipv4_source, "interface");
     assert_eq!(listed[0].ipv4_interface, "ens3");
+    assert_eq!(listed[0].ipv4_match, "192\\.0\\.2\\..*");
     assert_eq!(listed[0].ipv6_source, "interface");
     assert_eq!(listed[0].ipv6_interface, "eth0");
+    assert_eq!(listed[0].ipv6_match, "@2");
     assert_eq!(listed[0].notify_success_group_id, "grp-2");
     assert_eq!(listed[0].notify_failure_group_id, "grp-3");
     assert_eq!(listed[0].created_ms, 1_000);
