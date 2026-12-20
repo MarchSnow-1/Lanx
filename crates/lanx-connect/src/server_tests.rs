@@ -2061,7 +2061,15 @@ fn http_app_routes_get_post_and_rejects_other_methods() {
     assert_eq!(body, b"POST /unknown");
     assert_eq!(app_calls.load(Ordering::SeqCst), 2);
 
-    for method in ["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"] {
+    let (status, _, body) = http_request(
+        server.address,
+        b"DELETE /api/v1/agents HTTP/1.1\r\nHost: example\r\n\r\n",
+    );
+    assert_eq!(status, 200);
+    assert_eq!(body, b"DELETE /api/v1/agents");
+    assert_eq!(app_calls.load(Ordering::SeqCst), 3);
+
+    for method in ["PUT", "PATCH", "OPTIONS", "HEAD"] {
         let request = format!("{method} /api/v1/agents HTTP/1.1\r\nHost: example\r\n\r\n");
         let (status, headers, body) = http_request(server.address, request.as_bytes());
         assert_eq!(status, 405, "{method} must be method_not_allowed");
@@ -2070,7 +2078,7 @@ fn http_app_routes_get_post_and_rejects_other_methods() {
     }
     assert_eq!(
         app_calls.load(Ordering::SeqCst),
-        2,
+        3,
         "other methods must not reach the app"
     );
 
@@ -2079,7 +2087,7 @@ fn http_app_routes_get_post_and_rejects_other_methods() {
         b"GET /example HTTP/1.1\r\nHost: example\r\nContent-Length: 5\r\n\r\nexample",
     );
     assert_eq!(status, 400, "a GET request with a body must be rejected");
-    assert_eq!(app_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(app_calls.load(Ordering::SeqCst), 3);
 }
 
 #[test]

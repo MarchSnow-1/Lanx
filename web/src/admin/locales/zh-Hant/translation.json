@@ -1127,7 +1127,8 @@
 			"PasskeyUnsupported": "目前瀏覽器不支援 WebAuthn。",
 			"PasskeyEmpty": "尚未註冊通行金鑰。",
 			"DeletePasskey": "刪除",
-			"PasskeyDeleted": "通行金鑰已刪除"
+			"PasskeyDeleted": "通行金鑰已刪除",
+			"PasskeyRequiredKeepOne": "啟用通行金鑰時，需至少保留一個金鑰"
 		}
 	}
 }

@@ -1127,7 +1127,8 @@
 			"PasskeyUnsupported": "当前浏览器不支持 WebAuthn。",
 			"PasskeyEmpty": "暂未注册通行密钥。",
 			"DeletePasskey": "删除",
-			"PasskeyDeleted": "通行密钥已删除"
+			"PasskeyDeleted": "通行密钥已删除",
+			"PasskeyRequiredKeepOne": "启用通行密钥时，需至少保留一个密钥"
 		}
 	}
 }

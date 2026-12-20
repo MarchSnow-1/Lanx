@@ -382,8 +382,8 @@ pub fn serve_plain(
     serve_plain_inner(listener, options, auth, on_report, None)
 }
 
-/// 在明文端口上提供与 `serve_plain` 相同的服务，并把健康检查与上报之外的 GET/POST 请求交给 app
-/// Serve the same plain-port services as `serve_plain` and hand GET/POST requests other than the health check and reports to the app
+/// 在明文端口上提供与 `serve_plain` 相同的服务，并把健康检查与上报之外的 GET/POST/DELETE 请求交给 app
+/// Serve the same plain-port services as `serve_plain` and hand GET/POST/DELETE requests other than the health check and reports to the app
 pub fn serve_plain_with_app(
     listener: TcpListener,
     options: ServerOptions,
@@ -422,8 +422,8 @@ pub fn serve_tls(
     serve_tls_inner(listener, options, cert_pem, key_pem, auth, on_report, None)
 }
 
-/// 在 TLS 端口上提供与 `serve_tls` 相同的服务，并把健康检查与上报之外的 GET/POST 请求交给 app
-/// Serve the same TLS-port services as `serve_tls` and hand GET/POST requests other than the health check and reports to the app
+/// 在 TLS 端口上提供与 `serve_tls` 相同的服务，并把健康检查与上报之外的 GET/POST/DELETE 请求交给 app
+/// Serve the same TLS-port services as `serve_tls` and hand GET/POST/DELETE requests other than the health check and reports to the app
 #[cfg(feature = "tls")]
 pub fn serve_tls_with_app(
     listener: TcpListener,
@@ -785,7 +785,11 @@ fn handle_http(
         return;
     }
     match shared.app.as_ref() {
-        Some(app) if request.method == "GET" || request.method == "POST" => {
+        Some(app)
+            if request.method == "GET"
+                || request.method == "POST"
+                || request.method == "DELETE" =>
+        {
             handle_http_app(
                 &mut io,
                 &request,
@@ -801,7 +805,7 @@ fn handle_http(
                 &mut io,
                 405,
                 METHOD_NOT_ALLOWED_BODY.as_bytes(),
-                &[("Allow", "GET, POST")],
+                &[("Allow", "GET, POST, DELETE")],
             );
         }
         None => {

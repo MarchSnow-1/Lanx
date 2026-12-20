@@ -270,8 +270,8 @@ export default function ProfilePage() {
 	};
 
 	const handleDeletePasskey = async (id: string) => {
-		if (passkeyLocked && passkeys.length === 1) {
-			toast.error(t("Admin.Security.PolicyAtLeastOne"));
+		if (policy.require_passkey && passkeys.length <= 1) {
+			toast.error(t("Admin.Security.PasskeyRequiredKeepOne"));
 			return;
 		}
 		setPasskeyBusy(true);

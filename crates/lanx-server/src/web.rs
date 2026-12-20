@@ -351,8 +351,8 @@ impl WebApp {
         Arc::new(move |request: &HttpRequest| self.handle(request))
     }
 
-    /// 处理一个进入 App 层的 GET 或 POST 请求，按路径前缀区分 API 与静态资源
-    /// Handle one GET or POST request reaching the app layer, separating API and static assets by path prefix
+    /// 处理一个进入 App 层的 GET、POST 或 DELETE 请求，按路径前缀区分 API 与静态资源
+    /// Handle one GET, POST or DELETE request reaching the app layer, separating API and static assets by path prefix
     pub fn handle(&self, request: &HttpRequest) -> HttpResponse {
         if is_api_path(&request.path) {
             self.handle_api(request)
@@ -1374,18 +1374,10 @@ impl WebApp {
             return self.api_error(404, "not_found");
         };
         let policy = load_auth_policy(self.store.as_ref());
-        let last_required_passkey = policy.require_passkey && passkeys.len() <= 1;
-        if last_required_passkey && !policy.require_password && !policy.require_totp {
-            return self.api_error(400, "at_least_one_factor_required");
+        if policy.require_passkey && passkeys.len() <= 1 {
+            return self.api_error(400, "cannot_delete_last_required_passkey");
         }
         let now = (self.clock)();
-        if last_required_passkey {
-            let mut updated = policy;
-            updated.require_passkey = false;
-            if save_auth_policy(self.store.as_ref(), updated, now).is_err() {
-                return self.api_error(500, "internal_error");
-            }
-        }
         passkeys.remove(pos);
         if save_passkeys(self.store.as_ref(), &passkeys, now).is_err() {
             return self.api_error(500, "internal_error");

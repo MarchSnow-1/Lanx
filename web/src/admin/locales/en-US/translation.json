@@ -1127,7 +1127,8 @@
 			"PasskeyUnsupported": "WebAuthn is not supported in this browser.",
 			"PasskeyEmpty": "No passkeys registered yet.",
 			"DeletePasskey": "Delete",
-			"PasskeyDeleted": "Passkey deleted"
+			"PasskeyDeleted": "Passkey deleted",
+			"PasskeyRequiredKeepOne": "At least one passkey must be kept while passkey sign-in is enabled."
 		}
 	}
 }
