@@ -120,22 +120,26 @@ export default function ProfilePage() {
 		setTimeout(() => setCopiedField(null), 1500);
 	};
 
-	const handleSavePolicy = async () => {
-		if (
-			!policy.require_password &&
-			!policy.require_totp &&
-			!policy.require_passkey
-		) {
+	const handlePolicyChange = async (
+		key: keyof SecurityPolicy,
+		checked: boolean,
+	) => {
+		if (savingPolicy) return;
+		const previous = policy;
+		const next = { ...policy, [key]: checked };
+		if (!next.require_password && !next.require_totp && !next.require_passkey) {
 			toast.error(t("Admin.Security.PolicyAtLeastOne"));
 			return;
 		}
+		setPolicy(next);
 		setSavingPolicy(true);
 		try {
-			const updated = await updateSecurityPolicy(policy);
+			const updated = await updateSecurityPolicy(next);
 			setPolicy(updated);
 			toast.success(t("Admin.Security.PolicySaved"));
 			await reloadSecurity();
 		} catch (error) {
+			setPolicy(previous);
 			toast.error(adminErrorMessage(error));
 		} finally {
 			setSavingPolicy(false);
@@ -324,11 +328,12 @@ export default function ProfilePage() {
 								<Checkbox
 									id="policy-require-password"
 									checked={policy.require_password}
+									disabled={savingPolicy}
 									onCheckedChange={(checked) =>
-										setPolicy((prev) => ({
-											...prev,
-											require_password: checked === true,
-										}))
+										void handlePolicyChange(
+											"require_password",
+											checked === true,
+										)
 									}
 									data-testid="policy-require-password"
 								/>
@@ -341,12 +346,9 @@ export default function ProfilePage() {
 								<Checkbox
 									id="policy-require-totp"
 									checked={policy.require_totp}
-									disabled={!totpEnabled}
+									disabled={!totpEnabled || savingPolicy}
 									onCheckedChange={(checked) =>
-										setPolicy((prev) => ({
-											...prev,
-											require_totp: checked === true,
-										}))
+										void handlePolicyChange("require_totp", checked === true)
 									}
 									data-testid="policy-require-totp"
 								/>
@@ -359,27 +361,14 @@ export default function ProfilePage() {
 								<Checkbox
 									id="policy-require-passkey"
 									checked={policy.require_passkey}
-									disabled={passkeys.length === 0}
+									disabled={passkeys.length === 0 || savingPolicy}
 									onCheckedChange={(checked) =>
-										setPolicy((prev) => ({
-											...prev,
-											require_passkey: checked === true,
-										}))
+										void handlePolicyChange("require_passkey", checked === true)
 									}
 									data-testid="policy-require-passkey"
 								/>
 								<span>{t("Admin.Security.RequirePasskey")}</span>
 							</label>
-						</div>
-						<div>
-							<Button
-								type="button"
-								onClick={handleSavePolicy}
-								disabled={savingPolicy}
-								data-testid="policy-save-button"
-							>
-								{t("Admin.Security.SavePolicy")}
-							</Button>
 						</div>
 					</CardContent>
 				</Card>

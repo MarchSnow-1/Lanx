@@ -1095,7 +1095,6 @@
 			"RequireTotp": "TOTP 動態口令",
 			"RequirePasskey": "通行金鑰",
 			"PolicyAtLeastOne": "至少需要保留一種認證方式。",
-			"SavePolicy": "儲存策略",
 			"PolicySaved": "認證策略已儲存",
 			"TotpTitle": "TOTP 動態口令",
 			"TotpDisabledHint": "預設關閉。啟用後可使用驗證器應用程式產生動態口令。",

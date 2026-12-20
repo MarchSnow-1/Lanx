@@ -1095,7 +1095,6 @@
 			"RequireTotp": "TOTP 动态口令",
 			"RequirePasskey": "通行密钥",
 			"PolicyAtLeastOne": "至少需要保留一种认证方式。",
-			"SavePolicy": "保存策略",
 			"PolicySaved": "认证策略已保存",
 			"TotpTitle": "TOTP 动态口令",
 			"TotpDisabledHint": "默认关闭。启用后可使用验证器应用生成动态口令。",

@@ -1095,7 +1095,6 @@
 			"RequireTotp": "TOTP Authenticator",
 			"RequirePasskey": "Passkey",
 			"PolicyAtLeastOne": "At least one authentication factor must remain enabled.",
-			"SavePolicy": "Save Policy",
 			"PolicySaved": "Authentication policy saved",
 			"TotpTitle": "TOTP Two-Factor Authentication",
 			"TotpDisabledHint": "Disabled by default. Enable TOTP to add an authenticator app.",

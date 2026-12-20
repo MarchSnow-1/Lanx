@@ -53,7 +53,6 @@ describe("admin security & MFA", () => {
 		expect(screen.getByTestId("policy-require-passkey")).toBeDisabled();
 
 		await user.click(screen.getByTestId("policy-require-totp"));
-		await user.click(screen.getByTestId("policy-save-button"));
 
 		await waitFor(() =>
 			expect(savedPolicies).toEqual([
@@ -64,13 +63,34 @@ describe("admin security & MFA", () => {
 				},
 			]),
 		);
+		expect(screen.queryByTestId("policy-save-button")).toBeNull();
+		await waitFor(() =>
+			expect(screen.getByTestId("policy-require-password")).toBeEnabled(),
+		);
 
-		// 取消全部因子后不应发送保存请求
-		// Unchecking all factors should not send a save request
+		// 仍有其他因子时取消密码会自动保存；取消最后一个因子不应发送保存请求
+		// Unchecking password while another factor remains auto-saves; unchecking the last factor should not send a save request
 		await user.click(screen.getByTestId("policy-require-password"));
+		await waitFor(() =>
+			expect(savedPolicies).toEqual([
+				{
+					require_password: true,
+					require_totp: true,
+					require_passkey: false,
+				},
+				{
+					require_password: false,
+					require_totp: true,
+					require_passkey: false,
+				},
+			]),
+		);
+		await waitFor(() =>
+			expect(screen.getByTestId("policy-require-totp")).toBeEnabled(),
+		);
 		await user.click(screen.getByTestId("policy-require-totp"));
-		await user.click(screen.getByTestId("policy-save-button"));
-		expect(savedPolicies).toHaveLength(1);
+		expect(savedPolicies).toHaveLength(2);
+		expect(screen.getByTestId("policy-require-totp")).toBeChecked();
 	});
 
 	it("sets up, enables, and disables TOTP two-factor authentication", async () => {
