@@ -138,7 +138,7 @@
 		"brand": "Lanx",
 		"login": {
 			"title": "Sign in to Lanx",
-			"subtitle": "Sign in to the Lanx administration console to manage hosts.",
+			"subtitle": "Sign in to the Lanx administration console to manage hosts",
 			"submit": "Sign in",
 			"submitting": "Signing in…",
 			"verifying": "Verifying…",

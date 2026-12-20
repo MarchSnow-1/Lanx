@@ -2,9 +2,11 @@
 //
 // Dashboard sign-in page, completing username/password, Passkey, and TOTP verification page by page according to the enabled factors and handling post-login return
 
+import { KeyRound } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
+import { LanxLogo } from "@/components/LanxLogo";
 import { Loader } from "@/components/loading/Loader";
 import { setAuthStatus, useAuthStatus } from "@/lib/auth";
 import { ApiError, CLIENT_ERROR_NETWORK } from "@/lib/http";
@@ -350,18 +352,21 @@ export function LoginPage() {
 		<div className="flex min-h-dvh w-full flex-col items-center justify-center bg-background px-4 py-10">
 			<main className="flex w-full max-w-sm flex-col items-center justify-center">
 				<form
-					className="flex w-full flex-col items-start gap-4"
+					className="flex w-full flex-col items-center gap-5"
 					onSubmit={handleSubmit}
 					noValidate
 				>
-					<section className="flex w-full flex-col items-start gap-2">
-						<p className="text-base font-semibold">{t("lanx.login.title")}</p>
-						<p className="text-muted-foreground text-xs leading-relaxed">
+					<section className="flex w-full flex-col items-center gap-2 text-center">
+						<LanxLogo className="mb-1 h-10 w-auto" />
+						<h1 className="text-xl font-semibold tracking-tight">
+							{t("lanx.login.title")}
+						</h1>
+						<p className="text-muted-foreground text-sm leading-relaxed">
 							{t("lanx.login.subtitle")}
 						</p>
 						{multiStep && (
 							<p
-								className="text-muted-foreground text-xs"
+								className="mt-1 rounded-full bg-muted px-2.5 py-0.5 text-muted-foreground text-xs font-medium"
 								data-testid="login-step-progress"
 							>
 								{t("lanx.login.stepProgress", {
@@ -370,16 +375,19 @@ export function LoginPage() {
 								})}
 							</p>
 						)}
-						{error && (
-							<p className="text-sm font-semibold text-red-500" role="alert">
-								{error}
-							</p>
-						)}
 					</section>
+					{error && (
+						<p
+							className="w-full rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-center text-xs font-medium text-red-600 dark:text-red-400"
+							role="alert"
+						>
+							{error}
+						</p>
+					)}
 					{currentStep === "password" && (
-						<>
+						<div className="flex w-full flex-col gap-3.5">
 							<label
-								className="flex w-full flex-col items-start gap-1 text-xs font-medium"
+								className="flex w-full flex-col items-start gap-1.5 text-xs font-medium text-foreground/90"
 								htmlFor="login-username"
 							>
 								{t("lanx.login.usernameLabel")}
@@ -391,11 +399,11 @@ export function LoginPage() {
 									value={username}
 									onChange={(event) => setUsername(event.target.value)}
 									placeholder={t("lanx.login.usernamePlaceholder")}
-									className="h-9 w-full rounded-[5px] border border-stone-300 bg-transparent px-2 text-sm font-normal outline-none transition-colors placeholder:text-muted-foreground focus:border-stone-500 dark:border-stone-800 dark:focus:border-stone-500"
+									className="h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm font-normal outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
 								/>
 							</label>
 							<label
-								className="flex w-full flex-col items-start gap-1 text-xs font-medium"
+								className="flex w-full flex-col items-start gap-1.5 text-xs font-medium text-foreground/90"
 								htmlFor="login-password"
 							>
 								{t("lanx.login.passwordLabel")}
@@ -407,29 +415,32 @@ export function LoginPage() {
 									value={password}
 									onChange={(event) => setPassword(event.target.value)}
 									placeholder={t("lanx.login.passwordPlaceholder")}
-									className="h-9 w-full rounded-[5px] border border-stone-300 bg-transparent px-2 text-sm font-normal outline-none transition-colors placeholder:text-muted-foreground focus:border-stone-500 dark:border-stone-800 dark:focus:border-stone-500"
+									className="h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm font-normal outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
 								/>
 							</label>
-						</>
+						</div>
 					)}
 					{currentStep === "passkey" && (
-						<div className="flex w-full flex-col items-start gap-1 text-xs font-medium">
-							<span>{t("lanx.login.passkeyLabel")}</span>
+						<div className="flex w-full flex-col items-center gap-2 text-xs font-medium text-foreground/90">
+							<span className="sr-only">{t("lanx.login.passkeyLabel")}</span>
 							<button
 								type="button"
 								onClick={() => void handlePasskeyVerify()}
 								disabled={verifyingPasskey || submitting}
-								className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-[5px] border border-stone-300 bg-transparent px-3 text-sm font-medium transition-colors hover:bg-stone-100 disabled:cursor-wait disabled:opacity-50 dark:border-stone-800 dark:hover:bg-stone-900"
+								className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-50"
 							>
-								{verifyingPasskey
-									? t("lanx.login.passkeyVerifying")
-									: t("lanx.login.passkeyButton")}
+								<KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+								<span>
+									{verifyingPasskey
+										? t("lanx.login.passkeyVerifying")
+										: t("lanx.login.passkeyButton")}
+								</span>
 							</button>
 						</div>
 					)}
 					{currentStep === "totp" && (
 						<label
-							className="flex w-full flex-col items-start gap-1 text-xs font-medium"
+							className="flex w-full flex-col items-start gap-1.5 text-xs font-medium text-foreground/90"
 							htmlFor="login-totp"
 						>
 							{t("lanx.login.totpLabel")}
@@ -445,25 +456,27 @@ export function LoginPage() {
 									setTotpCode(event.target.value.replace(/\D/g, "").slice(0, 6))
 								}
 								placeholder={t("lanx.login.totpPlaceholder")}
-								className="h-9 w-full rounded-[5px] border border-stone-300 bg-transparent px-2 text-sm font-normal outline-none transition-colors placeholder:text-muted-foreground focus:border-stone-500 dark:border-stone-800 dark:focus:border-stone-500"
+								className="h-10 w-full rounded-lg border border-input bg-transparent px-3 text-center font-mono text-base font-normal tracking-[0.35em] outline-none transition-colors placeholder:font-sans placeholder:text-sm placeholder:tracking-normal placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
 							/>
 						</label>
 					)}
 					{(currentStep === "password" || currentStep === "totp") && (
 						<button
 							type="submit"
-							className="flex w-fit cursor-pointer items-center gap-1 rounded-[8px] border border-stone-300 bg-card px-2 py-1 font-semibold text-card-foreground text-sm shadow-lg shadow-stone-200/50 transition-all hover:brightness-95 disabled:cursor-wait disabled:opacity-50 dark:border-stone-800 dark:shadow-none"
+							className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-50"
 							disabled={submitting}
 						>
-							{submitting
-								? t(
-										multiStep && currentStep === "password"
-											? "lanx.login.verifying"
-											: "lanx.login.submitting",
-									)
-								: multiStep && currentStep === "password"
-									? t("lanx.login.next")
-									: t("lanx.login.submit")}
+							<span>
+								{submitting
+									? t(
+											multiStep && currentStep === "password"
+												? "lanx.login.verifying"
+												: "lanx.login.submitting",
+										)
+									: multiStep && currentStep === "password"
+										? t("lanx.login.next")
+										: t("lanx.login.submit")}
+							</span>
 							{submitting && <Loader visible={true} />}
 						</button>
 					)}

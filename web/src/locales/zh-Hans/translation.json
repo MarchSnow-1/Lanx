@@ -138,7 +138,7 @@
 		"brand": "Lanx",
 		"login": {
 			"title": "登录 Lanx 控制台",
-			"subtitle": "登录 Lanx 管理后台以管理主机。",
+			"subtitle": "登录 Lanx 管理后台以管理主机",
 			"submit": "登录",
 			"submitting": "正在登录…",
 			"verifying": "正在验证…",
