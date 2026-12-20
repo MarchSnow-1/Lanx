@@ -395,12 +395,221 @@ fn build_host_details(system: Option<&System>) -> HostDetails {
     let os_version = System::os_version().ok();
     let cpu_model = system
         .and_then(|system| system.cpus().first())
-        .map(|cpu| cpu.brand().to_owned());
+        .map(cpu_model_from_sysinfo)
+        .filter(|model| !model.is_empty())
+        .or_else(cpu_model_from_proc_cpuinfo)
+        .or_else(cpu_model_from_dmi);
+    let cpu_model = clean_optional(cpu_model, MAX_CPU_MODEL_LEN);
+    if cpu_model.is_none() {
+        log_unavailable_cpu_model(system);
+    }
     HostDetails {
         os_name: clean_optional(os_name, MAX_OS_NAME_LEN),
         os_version: clean_optional(os_version, MAX_OS_VERSION_LEN),
-        cpu_model: clean_optional(cpu_model, MAX_CPU_MODEL_LEN),
+        cpu_model,
     }
+}
+
+/// 从 sysinfo 的 CPU 信息生成型号描述，品牌为空时退回厂商与架构
+/// Build a CPU model description from sysinfo CPU info, falling back to the vendor and architecture when the brand is empty
+fn cpu_model_from_sysinfo(cpu: &sysinfo::Cpu) -> String {
+    let brand = cpu.brand().trim();
+    if !brand.is_empty() {
+        return brand.to_owned();
+    }
+    let vendor = cpu.vendor_id().trim();
+    if vendor.is_empty() {
+        return String::new();
+    }
+    format!("{vendor} ({})", System::cpu_arch())
+}
+
+/// /proc/cpuinfo 中与 CPU 型号有关的原始字段
+/// Raw /proc/cpuinfo fields related to the CPU model
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Default)]
+struct CpuInfoFields {
+    model_name: Option<String>,
+    hardware: Option<String>,
+    processor: Option<String>,
+    cpu_model: Option<String>,
+    cpu: Option<String>,
+    implementer: Option<u32>,
+    part: Option<u32>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// 解析 cpuinfo 中以 0x 开头的十六进制字段
+/// Parse a hexadecimal field prefixed with 0x from cpuinfo
+fn parse_cpuinfo_hex(value: &str) -> Option<u32> {
+    let trimmed = value.trim();
+    let digits = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    u32::from_str_radix(digits, 16).ok()
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// 读取每个 CPU 块中与型号相关的第一个非空字段
+/// Read the first non-empty model-related field in each CPU block
+fn parse_proc_cpuinfo(content: &str) -> CpuInfoFields {
+    let mut fields = CpuInfoFields::default();
+    for line in content.lines() {
+        let Some((raw_key, raw_value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = raw_key.trim();
+        let value = raw_value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        let slot = match key {
+            "model name" => &mut fields.model_name,
+            "Hardware" => &mut fields.hardware,
+            "Processor" => &mut fields.processor,
+            "cpu model" => &mut fields.cpu_model,
+            "cpu" => &mut fields.cpu,
+            "CPU implementer" => {
+                if fields.implementer.is_none() {
+                    fields.implementer = parse_cpuinfo_hex(value);
+                }
+                continue;
+            }
+            "CPU part" => {
+                if fields.part.is_none() {
+                    fields.part = parse_cpuinfo_hex(value);
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        if slot.is_none() {
+            *slot = Some(value.to_owned());
+        }
+    }
+    fields
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// 把 ARM implementer 编号映射为厂商名称，未知编号返回 None
+/// Map an ARM implementer number to a vendor name and return None for unknown numbers
+fn arm_implementer_name(implementer: u32) -> Option<&'static str> {
+    Some(match implementer {
+        0x41 => "ARM",
+        0x42 => "Broadcom",
+        0x43 => "Cavium",
+        0x44 => "DEC",
+        0x46 => "Fujitsu",
+        0x48 => "HiSilicon",
+        0x49 => "Infineon",
+        0x4d => "Motorola/Freescale",
+        0x4e => "NVIDIA",
+        0x50 => "APM",
+        0x51 => "Qualcomm",
+        0x53 => "Samsung",
+        0x56 => "Marvell",
+        0x61 => "Apple",
+        0x66 => "Faraday",
+        0x69 => "Intel",
+        0x70 => "Phytium",
+        0xc0 => "Ampere",
+        _ => return None,
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// 用 ARM implementer 与 part 编号生成可读描述，不依赖厂商是否收录在对照表中
+/// Build a readable description from ARM implementer and part numbers without requiring a table entry
+fn arm_cpu_model(implementer: Option<u32>, part: Option<u32>) -> Option<String> {
+    let detail = match (implementer, part) {
+        (Some(implementer), Some(part)) => {
+            format!("implementer 0x{implementer:02x}, part 0x{part:03x}")
+        }
+        (Some(implementer), None) => format!("implementer 0x{implementer:02x}"),
+        (None, Some(part)) => format!("part 0x{part:03x}"),
+        (None, None) => return None,
+    };
+    Some(match implementer.and_then(arm_implementer_name) {
+        Some(vendor) => format!("{vendor} ({detail})"),
+        None => format!("CPU ({detail})"),
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+/// 从 cpuinfo 字段中挑选型号，完整型号缺失时退回 ARM 标识描述
+/// Pick a model from cpuinfo fields, falling back to an ARM identifier description when no full model is present
+fn cpu_model_from_cpuinfo(fields: &CpuInfoFields) -> Option<String> {
+    // 优先采用内核提供的完整型号，缺失时再用架构字段与 ARM 标识拼出可读描述
+    // Prefer the full model provided by the kernel and fall back to architectural fields and ARM identifiers when it is missing
+    [
+        &fields.model_name,
+        &fields.cpu_model,
+        &fields.processor,
+        &fields.hardware,
+        &fields.cpu,
+    ]
+    .into_iter()
+    .flatten()
+    .next()
+    .cloned()
+    .or_else(|| arm_cpu_model(fields.implementer, fields.part))
+}
+
+#[cfg(target_os = "linux")]
+/// 直接读取 /proc/cpuinfo 作为 sysinfo 的补充来源
+/// Read /proc/cpuinfo directly as a supplementary source for sysinfo
+fn cpu_model_from_proc_cpuinfo() -> Option<String> {
+    let content = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let fields = parse_proc_cpuinfo(&content);
+    cpu_model_from_cpuinfo(&fields)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cpu_model_from_proc_cpuinfo() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+/// 依次读取 DMI 的机器型号、主板型号与厂商作为最后回退
+/// Read the DMI product name, board name and vendor in order as the final fallback
+fn cpu_model_from_dmi() -> Option<String> {
+    const DMI_FIELDS: [&str; 3] = ["product_name", "board_name", "sys_vendor"];
+    DMI_FIELDS.iter().find_map(|field| {
+        std::fs::read_to_string(format!("/sys/devices/virtual/dmi/id/{field}"))
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cpu_model_from_dmi() -> Option<String> {
+    None
+}
+
+/// 型号在所有来源都缺失时输出诊断日志，保留 sysinfo 与 /proc/cpuinfo 的原始标识便于排查
+/// Log diagnostics when every source missed the model, keeping raw sysinfo and /proc/cpuinfo identifiers for troubleshooting
+fn log_unavailable_cpu_model(system: Option<&System>) {
+    let (brand, vendor) = match system.and_then(|system| system.cpus().first()) {
+        Some(cpu) => (
+            cpu.brand().trim().to_owned(),
+            cpu.vendor_id().trim().to_owned(),
+        ),
+        None => (String::new(), String::new()),
+    };
+    #[cfg(target_os = "linux")]
+    {
+        let content = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        let fields = parse_proc_cpuinfo(&content);
+        let implementer = fields.implementer.map(|value| format!("0x{value:02x}"));
+        let part = fields.part.map(|value| format!("0x{value:03x}"));
+        eprintln!(
+            "lanx-agent: cpu model unavailable: brand={brand:?} vendor={vendor:?} implementer={implementer:?} part={part:?}"
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    eprintln!("lanx-agent: cpu model unavailable: brand={brand:?} vendor={vendor:?}");
 }
 
 /// 清理可选文本，去掉控制字符与首尾空白，结果为空或缺失时返回 None
@@ -655,6 +864,74 @@ mod tests {
             clean_optional(Some(long), MAX_OS_NAME_LEN).map(|value| value.len()),
             Some(MAX_OS_NAME_LEN)
         );
+    }
+
+    #[test]
+    fn cpuinfo_prefers_model_name() {
+        let content = "\
+processor\t: 0
+vendor_id\t: GenuineIntel
+model name\t: Example CPU @ 2.00GHz
+";
+        let fields = parse_proc_cpuinfo(content);
+        assert_eq!(
+            cpu_model_from_cpuinfo(&fields),
+            Some("Example CPU @ 2.00GHz".to_owned())
+        );
+    }
+
+    #[test]
+    fn cpuinfo_arm_without_model_name_is_non_empty() {
+        let content = "\
+processor\t: 0
+BogoMIPS\t: 48.00
+Features\t: fp asimd evtstrm
+CPU implementer\t: 0x61
+CPU architecture: 8
+CPU variant\t: 0x0
+CPU part\t: 0x000
+CPU revision\t: 1
+";
+        let fields = parse_proc_cpuinfo(content);
+        assert_eq!(fields.implementer, Some(0x61));
+        assert_eq!(fields.part, Some(0x000));
+        assert_eq!(
+            cpu_model_from_cpuinfo(&fields),
+            Some("Apple (implementer 0x61, part 0x000)".to_owned())
+        );
+    }
+
+    #[test]
+    fn cpuinfo_uses_architecture_fields_when_model_missing() {
+        let content = "\
+processor\t: 0
+Processor\t: ARMv7 Processor rev 4 (v7l)
+Hardware\t: BCM2835
+CPU implementer\t: 0x41
+CPU part\t: 0x123
+";
+        let fields = parse_proc_cpuinfo(content);
+        assert_eq!(
+            cpu_model_from_cpuinfo(&fields),
+            Some("ARMv7 Processor rev 4 (v7l)".to_owned())
+        );
+    }
+
+    #[test]
+    fn cpuinfo_unknown_arm_identifiers_stay_readable() {
+        let content = "CPU implementer\t: 0x99\nCPU part\t: 0x123\n";
+        let fields = parse_proc_cpuinfo(content);
+        assert_eq!(
+            cpu_model_from_cpuinfo(&fields),
+            Some("CPU (implementer 0x99, part 0x123)".to_owned())
+        );
+    }
+
+    #[test]
+    fn cpuinfo_without_model_fields_returns_none() {
+        let content = "processor\t: 0\nBogoMIPS\t: 48.00\n";
+        let fields = parse_proc_cpuinfo(content);
+        assert_eq!(cpu_model_from_cpuinfo(&fields), None);
     }
 
     #[test]
