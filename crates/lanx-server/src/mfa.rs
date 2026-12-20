@@ -37,6 +37,10 @@ const TOTP_PERIOD_SECONDS: u64 = 30;
 /// Number of digits in a TOTP code
 const TOTP_DIGITS: u32 = 6;
 
+/// TOTP 校验在前后各一个时间步之外额外容忍的秒数
+/// Extra seconds of TOTP tolerance beyond the adjacent 30-second steps
+const TOTP_WINDOW_MARGIN_SECONDS: u64 = 5;
+
 /// TOTP 密钥随机字节长度
 /// Random byte length of a TOTP secret
 const TOTP_SECRET_BYTES: usize = 20;
@@ -301,8 +305,8 @@ pub fn compute_totp_at_step(secret: &[u8], step: u64) -> String {
     format!("{:06}", bin_code % modulo)
 }
 
-/// 校验 6 位 TOTP 验证码，允许 ±1 个 30 秒时间步长窗口
-/// Verify a 6-digit TOTP code with a ±1 30-second step window
+/// 校验 6 位 TOTP 验证码，接受前后各一个 30 秒时间步，并在窗口两侧额外放宽 5 秒
+/// Verify a 6-digit TOTP code, accepting one adjacent 30-second step on each side with an extra 5-second margin at both edges
 pub fn verify_totp_code(secret_base32: &str, code: &str, unix_seconds: u64) -> bool {
     let trimmed = code.trim();
     if trimmed.len() != TOTP_DIGITS as usize || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
@@ -315,8 +319,21 @@ pub fn verify_totp_code(secret_base32: &str, code: &str, unix_seconds: u64) -> b
         return false;
     }
     let step = unix_seconds / TOTP_PERIOD_SECONDS;
+    let offset = unix_seconds % TOTP_PERIOD_SECONDS;
+    let extra_step = if offset < TOTP_WINDOW_MARGIN_SECONDS {
+        Some(step.saturating_sub(2))
+    } else if offset + TOTP_WINDOW_MARGIN_SECONDS >= TOTP_PERIOD_SECONDS {
+        Some(step.saturating_add(2))
+    } else {
+        None
+    };
     let mut matched = false;
-    for candidate_step in [step.saturating_sub(1), step, step.saturating_add(1)] {
+    for candidate_step in [
+        step.saturating_sub(1),
+        step,
+        step.saturating_add(1),
+        extra_step.unwrap_or(step),
+    ] {
         let expected = compute_totp_at_step(&secret, candidate_step);
         if constant_time_eq_bytes(expected.as_bytes(), trimmed.as_bytes()) {
             matched = true;
@@ -799,6 +816,24 @@ mod tests {
         assert!(verify_totp_code(&encoded, "287082", 29));
         assert!(verify_totp_code(&encoded, "287082", 89));
         assert!(!verify_totp_code(&encoded, "000000", 59));
+    }
+
+    #[test]
+    fn totp_grace_extends_the_adjacent_step_window_by_five_seconds() {
+        let raw = b"12345678901234567890";
+        let encoded = base32_encode(raw);
+        let older = compute_totp_at_step(raw, 0);
+        let newer = compute_totp_at_step(raw, 4);
+        // 64 秒处于当前时间步的前 5 秒，再往前两步的验证码仍被接受
+        // At 64 seconds, within the first 5 seconds of the current step, a code two steps behind is still accepted
+        assert!(verify_totp_code(&encoded, &older, 64));
+        // 离开前后各一步加 5 秒的余量后不再接受
+        // Once past the adjacent steps plus the 5-second margin, the code is rejected
+        assert!(!verify_totp_code(&encoded, &older, 65));
+        // 85 秒处于当前时间步的后 5 秒，再往前两步的验证码仍被接受
+        // At 85 seconds, within the last 5 seconds of the current step, a code two steps ahead is still accepted
+        assert!(verify_totp_code(&encoded, &newer, 85));
+        assert!(!verify_totp_code(&encoded, &newer, 84));
     }
 
     #[test]
