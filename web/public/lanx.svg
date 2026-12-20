@@ -24,8 +24,8 @@
        C 84 112, 72 152, 84 176
        C 96 198, 132 192, 160 162" />
 
-  <!-- 笔画 2：'a' 顺势连入 'n'（半连笔） -->
-  <!-- Stroke 2: 'a' flowing seamlessly into 'n' (semi-cursive ligature) -->
+  <!-- 笔画 2：'a' 连入 'n'，右下弧线更宽柔和并自然连入 'x' -->
+  <!-- Stroke 2: 'a' -> 'n' with wider, softer bottom-right curve -> seamlessly connected into 'x' -->
   <path class="stroke" pathLength="1000"
     d="M 232 122
        C 224 104, 198 102, 180 116
@@ -37,21 +37,15 @@
        C 292 136, 300 118, 304 110
        C 298 136, 290 166, 287 182
        C 296 148, 322 108, 348 110
-       C 368 111, 370 132, 362 158
-       C 356 176, 362 187, 378 183
-       C 390 180, 399 170, 406 156" />
+       C 372 112, 374 134, 364 156
+       C 352 182, 376 198, 404 182
+       C 426 169, 449 144, 476 112" />
 
-  <!-- 笔画 3：'x' 紧凑的主斜线，带细微的连笔收尾 -->
-  <!-- Stroke 3: 'x' compact primary diagonal sweep with subtle cursive exit flick -->
+  <!-- 笔画 3：'x' 主斜线，带细微的连笔收尾 -->
+  <!-- Stroke 3: 'x' primary downward diagonal sweep with subtle cursive exit flick -->
   <path class="stroke" pathLength="1000"
-    d="M 418 116
-       C 430 113, 439 127, 448 148
-       C 457 169, 466 184, 479 183
-       C 487 182, 492 176, 496 168" />
-
-  <!-- 笔画 4：'x' 更简洁的交叉笔画，匹配斜体倾角 -->
-  <!-- Stroke 4: 'x' sleeker cross-stroke matching italic slant -->
-  <path class="stroke" pathLength="1000"
-    d="M 476 112
-       C 458 132, 434 164, 408 185" />
+    d="M 416 116
+       C 428 113, 437 127, 446 148
+       C 455 169, 464 184, 478 183
+       C 487 182, 492 175, 496 167" />
 </svg>
