@@ -425,5 +425,6 @@ html.theme-shrink::view-transition-new(root) {
 html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after {
+	/* biome-ignore lint/complexity/noImportantStyles: disable all transitions during theme switching */
 	transition: none !important;
 }
