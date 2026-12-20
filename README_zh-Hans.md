@@ -146,6 +146,30 @@ npm run build
 
 手动构建 `lanx-server` 前需先准备好 `web/dist`，若使用构建脚本则会自动生成，无需处理
 
+## 性能表现
+
+| 组件 | 平台 | 体积 | 空载内存 | 活跃内存 | 峰值内存 | 句柄 / FD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 14.0 MiB | 5.9 MiB RSS | 6.5 MiB RSS | 24.5 MiB | 8–9 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 3.4 MiB | 4.2 MiB RSS | 4.4 MiB RSS | 9.5 MiB | 4 |
+| `lanx-server` | Windows 11 (`msvc`) | 13.6 MiB | 8.9 MiB WS（私有 1.6 MiB） | 9.6 MiB WS（私有 1.9 MiB） | 28.0 MiB | 95–98 |
+| `lanx-agent` | Windows 11 (`msvc`) | 3.0 MiB | 18.5 MiB WS（私有 8.3 MiB） | 19.1 MiB WS（私有 8.8 MiB） | 20.4 MiB | 247–255 |
+
+测试条件（Release 构建，严格 TLS `wss://` CA 校验）：
+
+- **空载**：`lanx-server` 启动待机，无 Agent 连接且未登录；`lanx-agent` 已连上服务端，0 个服务探测、30s 上报间隔
+- **活跃**：1 个在线 Agent，5s 上报间隔 + 3 个本地服务探测（HTTP、TCP、TLS 端口 TCP，间隔 5s）
+- **峰值**：从启动到活跃阶段的进程全程峰值（Linux `VmHWM` / Windows `PeakWorkingSet64`）；服务端峰值含后台登录 Argon2id（`m=19 MiB`，并发上限 2）校验的瞬时分配，完成后立即释放
+
+## 兼容平台
+
+| 系统 | 架构 | 说明 |
+| --- | --- | --- |
+| Linux | `x86_64`、`aarch64`、`i686`、`armv7`、`riscv64gc`、`powerpc64le`、`s390x` | `glibc ≥ 2.17`（`gnu`）与静态 `musl`（`x86_64`、`aarch64`） |
+| Windows | `x86_64`、`i686`、`aarch64` | Windows 10 / Windows Server 2016 及以上（不支持 Windows Server 2008 / 2008 R2） |
+| macOS | `x86_64`、`aarch64` | Apple Silicon 与 Intel |
+| FreeBSD | `x86_64` | 提供 Release 预编译二进制 |
+
 ## 文档
 
 - [文档中心](docs/README_zh-Hans.md)

@@ -146,6 +146,30 @@ See [Cross-Building](docs/cross-build_en-US.md) for details.
 
 When building `lanx-server` manually, `web/dist` must be built beforehand; using the build script generates it automatically.
 
+## Performance
+
+| Component | Platform | Binary | Idle Memory | Active Memory | Peak Memory | Handles / FDs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 14.0 MiB | 5.9 MiB RSS | 6.5 MiB RSS | 24.5 MiB | 8–9 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 3.4 MiB | 4.2 MiB RSS | 4.4 MiB RSS | 9.5 MiB | 4 |
+| `lanx-server` | Windows 11 (`msvc`) | 13.6 MiB | 8.9 MiB WS (1.6 MiB Private) | 9.6 MiB WS (1.9 MiB Private) | 28.0 MiB | 95–98 |
+| `lanx-agent` | Windows 11 (`msvc`) | 3.0 MiB | 18.5 MiB WS (8.3 MiB Private) | 19.1 MiB WS (8.8 MiB Private) | 20.4 MiB | 247–255 |
+
+Test conditions (Release builds, strict TLS `wss://` with CA verification):
+
+- **Idle**: `lanx-server` listening with no connected Agent and no login; `lanx-agent` connected with 0 service probes and a 30s report interval
+- **Active**: 1 online Agent reporting every 5s with 3 local service probes (HTTP, TCP, TCP on TLS port) on a 5s interval
+- **Peak**: process lifetime peak (`VmHWM` on Linux, `PeakWorkingSet64` on Windows) from startup through active load; the server peak reflects the transient Argon2id allocation during dashboard login (`m=19 MiB`, concurrency capped at 2), immediately released afterward
+
+## Supported Platforms
+
+| OS | Architectures | Notes |
+| --- | --- | --- |
+| Linux | `x86_64`, `aarch64`, `i686`, `armv7`, `riscv64gc`, `powerpc64le`, `s390x` | `glibc ≥ 2.17` (`gnu`) and static `musl` (`x86_64`, `aarch64`) |
+| Windows | `x86_64`, `i686`, `aarch64` | Windows 10 / Windows Server 2016 or newer (not supported on Windows Server 2008 / 2008 R2) |
+| macOS | `x86_64`, `aarch64` | Apple Silicon and Intel Macs |
+| FreeBSD | `x86_64` | Prebuilt release binary available |
+
 ## Documentation
 
 - [Documentation Hub](docs/README_en-US.md)
