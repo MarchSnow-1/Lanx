@@ -307,3 +307,86 @@ jobs:
           name: lanx-server-${{ steps.version.outputs.VERSION }}-${{ matrix.target }}.exe
           path: target/${{ matrix.target }}/release/lanx-server.exe
           if-no-files-found: error
+
+  # 在单台 macos-latest 合并构建两个 Apple 目标，复用同一份 host 过程宏与 rust-cache 供 Release 命中
+  # Build both Apple targets on one macos-latest runner and share host proc-macros and rust-cache with releases
+  package-macos:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, test]
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-macos-darwin
+          cache-on-failure: true
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Compute version
+        id: version
+        shell: bash
+        run: |
+          RAW=$(git describe --tags --always --long 2>/dev/null || echo "")
+          if echo "$RAW" | grep -Eq '^.+-[0-9]+-g[a-f0-9]+$'; then
+            VER=$(echo "$RAW" | sed -E 's/^(.+)-([0-9]+)-(g[a-f0-9]+)$/\1-beta\2-\3/')
+          elif echo "$RAW" | grep -Eq '^[a-f0-9]+$'; then
+            VER="0.1.0-beta0-g${RAW}"
+          else
+            VER="$RAW"
+          fi
+          echo "VERSION=${VER}" >> "$GITHUB_OUTPUT"
+          echo "Computed version: ${VER}"
+
+      - name: Build macOS binaries
+        shell: bash
+        env:
+          LANX_VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p lanx-agent -p lanx-server \
+            --target aarch64-apple-darwin \
+            --target x86_64-apple-darwin
+
+      - name: Upload lanx-agent (aarch64-apple-darwin)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lanx-agent-${{ steps.version.outputs.VERSION }}-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release/lanx-agent
+          if-no-files-found: error
+
+      - name: Upload lanx-server (aarch64-apple-darwin)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lanx-server-${{ steps.version.outputs.VERSION }}-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release/lanx-server
+          if-no-files-found: error
+
+      - name: Upload lanx-agent (x86_64-apple-darwin)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lanx-agent-${{ steps.version.outputs.VERSION }}-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release/lanx-agent
+          if-no-files-found: error
+
+      - name: Upload lanx-server (x86_64-apple-darwin)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lanx-server-${{ steps.version.outputs.VERSION }}-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release/lanx-server
+          if-no-files-found: error
