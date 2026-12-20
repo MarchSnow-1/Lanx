@@ -3556,23 +3556,24 @@ impl WebApp {
                         .map(|profile| profile.ipv6_interface.clone())
                 })
                 .unwrap_or_default(),
-            notification_group_id: body
-                .notification_group_id
+            notify_success_group_id: body
+                .notify_success_group_id
                 .map(|value| value.trim().to_owned())
                 .or_else(|| {
                     existing
                         .as_ref()
-                        .map(|profile| profile.notification_group_id.clone())
+                        .map(|profile| profile.notify_success_group_id.clone())
                 })
                 .unwrap_or_default(),
-            notify_on_success: body
-                .notify_on_success
-                .or_else(|| existing.as_ref().map(|profile| profile.notify_on_success))
-                .unwrap_or(false),
-            notify_on_failure: body
-                .notify_on_failure
-                .or_else(|| existing.as_ref().map(|profile| profile.notify_on_failure))
-                .unwrap_or(true),
+            notify_failure_group_id: body
+                .notify_failure_group_id
+                .map(|value| value.trim().to_owned())
+                .or_else(|| {
+                    existing
+                        .as_ref()
+                        .map(|profile| profile.notify_failure_group_id.clone())
+                })
+                .unwrap_or_default(),
             created_ms: existing
                 .as_ref()
                 .map(|profile| profile.created_ms)
@@ -4532,9 +4533,8 @@ struct DdnsProfileUpsertBody {
     ipv4_interface: Option<String>,
     ipv6_source: Option<String>,
     ipv6_interface: Option<String>,
-    notification_group_id: Option<String>,
-    notify_on_success: Option<bool>,
-    notify_on_failure: Option<bool>,
+    notify_success_group_id: Option<String>,
+    notify_failure_group_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -4589,9 +4589,8 @@ struct DdnsProfileView {
     ipv4_interface: String,
     ipv6_source: String,
     ipv6_interface: String,
-    notification_group_id: String,
-    notify_on_success: bool,
-    notify_on_failure: bool,
+    notify_success_group_id: String,
+    notify_failure_group_id: String,
     created_ms: u64,
     updated_ms: u64,
 }
@@ -4619,9 +4618,8 @@ impl DdnsProfileView {
             ipv4_interface: profile.ipv4_interface.clone(),
             ipv6_source: profile.ipv6_source.clone(),
             ipv6_interface: profile.ipv6_interface.clone(),
-            notification_group_id: profile.notification_group_id.clone(),
-            notify_on_success: profile.notify_on_success,
-            notify_on_failure: profile.notify_on_failure,
+            notify_success_group_id: profile.notify_success_group_id.clone(),
+            notify_failure_group_id: profile.notify_failure_group_id.clone(),
             created_ms: profile.created_ms,
             updated_ms: profile.updated_ms,
         }

@@ -185,11 +185,12 @@ pub fn validate_profile(profile: &DdnsProfile) -> Result<(), &'static str> {
     {
         return Err("missing_interface");
     }
-    if profile.notification_group_id.len() > 64
-        || profile
-            .notification_group_id
-            .chars()
-            .any(|character| character.is_control())
+    if [
+        &profile.notify_success_group_id,
+        &profile.notify_failure_group_id,
+    ]
+    .into_iter()
+    .any(|group| group.len() > 64 || group.chars().any(|character| character.is_control()))
     {
         return Err("invalid_notification_group");
     }
@@ -411,12 +412,13 @@ fn desired_fingerprint(profile: &DdnsProfile, addresses: &Addresses) -> String {
 fn send_ddns_notification(
     store: &dyn Store,
     profile: &DdnsProfile,
+    group_id: &str,
     agent_id: &str,
     addresses: &Addresses,
     error: Option<&str>,
     now_ms: u64,
 ) {
-    if profile.notification_group_id.trim().is_empty() {
+    if group_id.trim().is_empty() {
         return;
     }
     let mut ip_parts = Vec::new();
@@ -465,11 +467,7 @@ fn send_ddns_notification(
         value,
         timestamp: now_ms,
     };
-    crate::notifications::send_notification_to_group(
-        store,
-        &profile.notification_group_id,
-        &payload,
-    );
+    crate::notifications::send_notification_to_group(store, group_id, &payload);
 }
 
 /// 执行一轮 DDNS 同步，供 worker 与测试调用
@@ -555,8 +553,16 @@ where
                     eprintln!(
                         "lanx-server: DDNS update succeeded for agent {agent_id} profile {profile_id}"
                     );
-                    if profile.notify_on_success {
-                        send_ddns_notification(store, profile, agent_id, &addresses, None, now_ms);
+                    if !profile.notify_success_group_id.trim().is_empty() {
+                        send_ddns_notification(
+                            store,
+                            profile,
+                            &profile.notify_success_group_id,
+                            agent_id,
+                            &addresses,
+                            None,
+                            now_ms,
+                        );
                     }
                 }
                 Err(error) => {
@@ -568,10 +574,13 @@ where
                         "lanx-server: DDNS update failed for agent {agent_id} profile {profile_id} attempt {}/{} ({error})",
                         task.attempts, max_attempts
                     );
-                    if profile.notify_on_failure && task.attempts >= max_attempts {
+                    if !profile.notify_failure_group_id.trim().is_empty()
+                        && task.attempts >= max_attempts
+                    {
                         send_ddns_notification(
                             store,
                             profile,
+                            &profile.notify_failure_group_id,
                             agent_id,
                             &addresses,
                             Some(&error),
@@ -646,9 +655,8 @@ mod tests {
             ipv4_interface: String::new(),
             ipv6_source: "egress".to_owned(),
             ipv6_interface: String::new(),
-            notification_group_id: String::new(),
-            notify_on_success: false,
-            notify_on_failure: true,
+            notify_success_group_id: String::new(),
+            notify_failure_group_id: String::new(),
             created_ms: 1_000,
             updated_ms: 1_000,
         }

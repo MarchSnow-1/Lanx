@@ -998,9 +998,8 @@ mod tests {
             ipv4_interface: String::new(),
             ipv6_source: "egress".to_owned(),
             ipv6_interface: String::new(),
-            notification_group_id: String::new(),
-            notify_on_success: false,
-            notify_on_failure: true,
+            notify_success_group_id: String::new(),
+            notify_failure_group_id: String::new(),
             created_ms: 1_000,
             updated_ms: 1_000,
         }
