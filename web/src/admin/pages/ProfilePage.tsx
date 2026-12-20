@@ -416,6 +416,7 @@ export default function ProfilePage() {
 								</p>
 								<Button
 									type="button"
+									size="sm"
 									onClick={handleSetupTotp}
 									disabled={totpBusy}
 									data-testid="totp-enable-button"
@@ -591,7 +592,10 @@ export default function ProfilePage() {
 						)}
 
 						{totpEnabled && (
-							<div>
+							<div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+								<p className="text-sm leading-relaxed text-muted-foreground">
+									{t("Admin.Security.TotpEnabledHint")}
+								</p>
 								<Dialog
 									open={disableOpen}
 									onOpenChange={(next) => {
@@ -603,6 +607,8 @@ export default function ProfilePage() {
 										<Button
 											type="button"
 											variant="destructive"
+											size="sm"
+											className="shrink-0"
 											data-testid="totp-disable-button"
 											onClick={(event) => {
 												if (totpLocked) {
