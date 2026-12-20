@@ -205,18 +205,21 @@ export default function FrontendManagerPage() {
 		>,
 		label: string,
 		checked: boolean,
+		hint: string,
 	) => (
-		<div className="flex items-center space-x-2" key={key}>
+		<div className="flex items-start space-x-2" key={key}>
 			<Checkbox
+				className="mt-0.5"
 				id={`setting-${key}`}
 				data-testid={`admin-setting-${key}`}
 				checked={checked}
 				onCheckedChange={(value) => update(key, value === true, true)}
 			/>
-			<div className="grid gap-1.5 leading-none">
+			<div className="grid gap-1 leading-none">
 				<Label htmlFor={`setting-${key}`} className="text-sm">
 					{label}
 				</Label>
+				<p className="text-muted-foreground text-xs leading-snug">{hint}</p>
 			</div>
 		</div>
 	);
@@ -315,58 +318,83 @@ export default function FrontendManagerPage() {
 						className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2 lg:grid-cols-3"
 						data-testid="admin-setting-switches"
 					>
-						{checkRow("show_flag", t("Admin.ShowFlag"), form.show_flag)}
+						{checkRow(
+							"show_flag",
+							t("Admin.ShowFlag"),
+							form.show_flag,
+							t("Admin.ShowFlagHint"),
+						)}
 						{checkRow(
 							"disable_cartoon",
 							t("Admin.DisableCartoon"),
 							form.disable_cartoon,
+							t("Admin.DisableCartoonHint"),
 						)}
 						{checkRow(
 							"reduce_motion",
 							t("Admin.ReduceMotion"),
 							form.reduce_motion,
+							t("Admin.ReduceMotionHint"),
 						)}
-						{checkRow("show_tag", t("Admin.ShowTag"), form.show_tag)}
+						{checkRow(
+							"show_tag",
+							t("Admin.ShowTag"),
+							form.show_tag,
+							t("Admin.ShowTagHint"),
+						)}
 						{checkRow(
 							"show_tag_count",
 							t("Admin.ShowTagCount"),
 							form.show_tag_count,
+							t("Admin.ShowTagCountHint"),
 						)}
 						{checkRow(
 							"show_net_transfer",
 							t("Admin.ShowNetTransfer"),
 							form.show_net_transfer,
+							t("Admin.ShowNetTransferHint"),
 						)}
 						{checkRow(
 							"force_use_svg_flag",
 							t("Admin.ForceUseSvgFlag"),
 							form.force_use_svg_flag,
+							t("Admin.ForceUseSvgFlagHint"),
 						)}
 						{checkRow(
 							"fixed_top_server_name",
 							t("Admin.FixedTopServerName"),
 							form.fixed_top_server_name,
+							t("Admin.FixedTopServerNameHint"),
 						)}
 						{checkRow(
 							"disable_index",
 							t("Admin.DisableIndex"),
 							form.disable_index,
+							t("Admin.DisableIndexHint"),
 						)}
-						{checkRow("show_ip_info", t("Admin.ShowIpInfo"), form.show_ip_info)}
+						{checkRow(
+							"show_ip_info",
+							t("Admin.ShowIpInfo"),
+							form.show_ip_info,
+							t("Admin.ShowIpInfoHint"),
+						)}
 						{checkRow(
 							"show_server_detail_summary",
 							t("Admin.ShowServerDetailSummary"),
 							form.show_server_detail_summary,
+							t("Admin.ShowServerDetailSummaryHint"),
 						)}
 						{checkRow(
 							"show_online_periods",
 							t("Admin.ShowOnlinePeriods"),
 							form.show_online_periods,
+							t("Admin.ShowOnlinePeriodsHint"),
 						)}
 						{checkRow(
 							"show_version",
 							t("Admin.ShowVersion"),
 							form.show_version,
+							t("Admin.ShowVersionHint"),
 						)}
 					</div>
 					{generalError ? (

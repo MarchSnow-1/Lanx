@@ -56,6 +56,8 @@ describe("admin settings", () => {
 		const switches = screen.getByTestId("admin-setting-switches");
 		expect(within(switches).getAllByRole("checkbox").length).toBe(13);
 		expect(screen.getByTestId("admin-setting-show_version")).toBeChecked();
+		expect(screen.getByText("Admin.ShowFlagHint")).toBeInTheDocument();
+		expect(screen.getByText("Admin.DisableIndexHint")).toBeInTheDocument();
 		expect(
 			screen.getByTestId("admin-custom-code-user-tip"),
 		).toBeInTheDocument();
