@@ -1,9 +1,14 @@
-// 统一检查与测试运行器：依次执行 Rust、前端与冒烟检查，并在结尾打印通过情况、耗时与失败详情
-// Unified check and test runner: runs Rust, web, and smoke checks in sequence and prints a summary with status, duration, and failure details
+// 统一检查与测试运行器：并行执行 web 与 rust 检查（先启动 web），最后按需执行冒烟测试并打印汇总与失败详情
+// Unified check and test runner: runs web and rust groups in parallel (starting web first), then runs smoke tests when requested and prints a summary with failure details
 
 import { spawn } from 'node:child_process';
 
 const STAGES = {
+  web: [
+    { name: 'web:lint', command: 'pnpm', args: ['--dir', 'web', 'run', 'check'] },
+    { name: 'web:typecheck', command: 'pnpm', args: ['--dir', 'web', 'run', 'typecheck'] },
+    { name: 'web:test', command: 'pnpm', args: ['--dir', 'web', 'run', 'test'] },
+  ],
   rust: [
     { name: 'rust:fmt', command: 'cargo', args: ['fmt', '--all', '--', '--check'] },
     {
@@ -13,20 +18,17 @@ const STAGES = {
     },
     { name: 'rust:test', command: 'cargo', args: ['test', '--workspace', '--locked'] },
   ],
-  web: [
-    { name: 'web:lint', command: 'pnpm', args: ['--dir', 'web', 'run', 'check'] },
-    { name: 'web:typecheck', command: 'pnpm', args: ['--dir', 'web', 'run', 'typecheck'] },
-    { name: 'web:test', command: 'pnpm', args: ['--dir', 'web', 'run', 'test'] },
-  ],
   smoke: [{ name: 'smoke', command: 'node', args: ['scripts/test.mjs'] }],
 };
 
 const MAX_TAIL_LINES = 35;
 
-function runStage(stage) {
+function runStage(stage, buffered) {
   return new Promise((resolve) => {
     const label = `${stage.command} ${stage.args.join(' ')}`;
-    console.log(`\n==> [${stage.name}] ${label}`);
+    if (!buffered) {
+      console.log(`\n==> [${stage.name}] ${label}`);
+    }
     const started = Date.now();
     let captured = '';
 
@@ -36,7 +38,9 @@ function runStage(stage) {
     });
 
     const onChunk = (stream, chunk) => {
-      stream.write(chunk);
+      if (!buffered) {
+        stream.write(chunk);
+      }
       captured += chunk.toString('utf8');
       if (captured.length > 64 * 1024) {
         captured = captured.slice(-64 * 1024);
@@ -48,6 +52,10 @@ function runStage(stage) {
 
     child.on('error', (error) => {
       const durationMs = Date.now() - started;
+      if (buffered) {
+        console.log(`\n==> [${stage.name}] ${label} [FAIL ${formatDuration(durationMs)}]`);
+        console.error(error.message);
+      }
       resolve({
         name: stage.name,
         command: label,
@@ -60,12 +68,20 @@ function runStage(stage) {
 
     child.on('close', (code) => {
       const durationMs = Date.now() - started;
+      const ok = code === 0;
       const lines = captured.trimEnd().split(/\r?\n/);
       const tail = lines.slice(-MAX_TAIL_LINES).join('\n');
+      if (buffered) {
+        const tag = ok ? 'PASS' : `FAIL exit=${code ?? 1}`;
+        console.log(`\n==> [${stage.name}] ${label} [${tag} ${formatDuration(durationMs)}]`);
+        if (captured) {
+          process.stdout.write(captured.endsWith('\n') ? captured : `${captured}\n`);
+        }
+      }
       resolve({
         name: stage.name,
         command: label,
-        ok: code === 0,
+        ok,
         code: code ?? 1,
         durationMs,
         tail,
@@ -74,27 +90,51 @@ function runStage(stage) {
   });
 }
 
+async function runGroup(group, buffered) {
+  const results = [];
+  for (const stage of STAGES[group]) {
+    results.push(await runStage(stage, buffered));
+  }
+  return results;
+}
+
 function formatDuration(ms) {
   return `${(ms / 1000).toFixed(2)}s`;
 }
 
 async function main() {
   const requested = process.argv.slice(2);
-  const groups = requested.length > 0 ? requested : ['rust', 'web'];
-  const stages = [];
+  const groups = requested.length > 0 ? requested : ['web', 'rust'];
   for (const group of groups) {
     if (!STAGES[group]) {
       console.error(`Unknown check group: ${group}. Expected one of: ${Object.keys(STAGES).join(', ')}`);
       process.exit(2);
     }
-    stages.push(...STAGES[group]);
   }
 
-  const results = [];
   const totalStart = Date.now();
-  for (const stage of stages) {
-    results.push(await runStage(stage));
+  const hasWeb = groups.includes('web');
+  const hasRust = groups.includes('rust');
+  const results = [];
+
+  if (hasWeb && hasRust) {
+    console.log('[check] running web and rust checks in parallel (starting web first)...');
+    const [webResults, rustResults] = await Promise.all([
+      runGroup('web', true),
+      runGroup('rust', true),
+    ]);
+    results.push(...webResults, ...rustResults);
+  } else {
+    for (const group of groups) {
+      if (group === 'smoke') continue;
+      results.push(...(await runGroup(group, false)));
+    }
   }
+
+  if (groups.includes('smoke')) {
+    results.push(...(await runGroup('smoke', false)));
+  }
+
   const totalMs = Date.now() - totalStart;
   const passed = results.filter((item) => item.ok).length;
   const failed = results.filter((item) => !item.ok);

@@ -184,17 +184,26 @@ async function main() {
   if (!hostTarget) {
     throw new Error(`unsupported host platform: ${process.platform}/${process.arch}`);
   }
-  console.log(`[test] build: node scripts/build.mjs --current`);
-  const build = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'build.mjs'), '--current'], {
-    cwd: repoRoot,
-    env: process.env,
-    stdio: 'inherit',
-  });
-  if (build.error) {
-    throw new Error(`build failed to start: ${build.error.message}`);
-  }
-  if (build.status !== 0) {
-    throw new Error(`build failed with exit code ${build.status}`);
+  const forceBuild = process.argv.includes('--build');
+  const skipBuild = process.argv.includes('--skip-build');
+  const hasBinaries = existsSync(serverPath) && existsSync(agentPath);
+  if (!forceBuild && hasBinaries) {
+    console.log(`[test] skip build: reusing ${serverPath} and ${agentPath} (pass --build to rebuild)`);
+  } else if (skipBuild && !hasBinaries) {
+    throw new Error(`--skip-build passed but missing host binaries: ${serverPath}, ${agentPath}`);
+  } else {
+    console.log(`[test] build: node scripts/build.mjs --current`);
+    const build = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'build.mjs'), '--current'], {
+      cwd: repoRoot,
+      env: process.env,
+      stdio: 'inherit',
+    });
+    if (build.error) {
+      throw new Error(`build failed to start: ${build.error.message}`);
+    }
+    if (build.status !== 0) {
+      throw new Error(`build failed with exit code ${build.status}`);
+    }
   }
   if (!existsSync(serverPath) || !existsSync(agentPath)) {
     throw new Error(`missing host binaries: ${serverPath}, ${agentPath}`);
