@@ -314,7 +314,7 @@ export default function ServerPage() {
 						aria-label="Filter"
 						value={filter}
 						onChange={(e) => setFilter(e.target.value)}
-						className={`h-9 rounded-lg border bg-transparent px-3 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring ${filter ? "" : "text-muted-foreground"}`}
+						className={`h-10 rounded-lg border bg-transparent px-3 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring ${filter ? "" : "text-muted-foreground"}`}
 					>
 						<option value="">{t("Admin.AllGroupsTags")}</option>
 						{filterOptions.groups.map((g) => (
