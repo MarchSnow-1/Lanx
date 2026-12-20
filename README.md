@@ -25,9 +25,9 @@
 ---
 
 > [!IMPORTANT]
-> For security reasons, Lanx does not and will not provide remote control, file transfer, or similar features. If you need those capabilities, please choose other software.
+> For security reasons, Lanx does not and will not provide features such as remote SSH or file transfer.
 >
-> Please keep tokens, admin credentials, TLS private keys, and configuration files safe.
+> If you need remote control capabilities, please choose another project to deploy.
 
 ## Overview
 
