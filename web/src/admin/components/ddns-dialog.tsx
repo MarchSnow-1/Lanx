@@ -201,6 +201,7 @@ export function DdnsDialog({
 	const [maxRetries, setMaxRetries] = useState("3");
 	const [accessId, setAccessId] = useState("");
 	const [accessSecret, setAccessSecret] = useState("");
+	const [secretFocused, setSecretFocused] = useState(false);
 	const [webhookUrl, setWebhookUrl] = useState("");
 	const [webhookMethod, setWebhookMethod] = useState("1");
 	const [webhookRequestType, setWebhookRequestType] = useState("1");
@@ -211,9 +212,10 @@ export function DdnsDialog({
 	const [ipv4Interface, setIpv4Interface] = useState("");
 	const [ipv6Source, setIpv6Source] = useState("egress");
 	const [ipv6Interface, setIpv6Interface] = useState("");
-	const [groupId, setGroupId] = useState(NO_GROUP_VALUE);
-	const [notifyOnSuccess, setNotifyOnSuccess] = useState(false);
-	const [notifyOnFailure, setNotifyOnFailure] = useState(true);
+	const [notifySuccessGroupId, setNotifySuccessGroupId] =
+		useState(NO_GROUP_VALUE);
+	const [notifyFailureGroupId, setNotifyFailureGroupId] =
+		useState(NO_GROUP_VALUE);
 	const [groups, setGroups] = useState<NotificationGroup[]>([]);
 	const [interfaces, setInterfaces] = useState<AdminAgentInterface[]>([]);
 	const [errors, setErrors] = useState<FieldErrors>({});
@@ -231,14 +233,14 @@ export function DdnsDialog({
 		setIpv4Interface(profile?.ipv4_interface ?? "");
 		setIpv6Source(profile?.ipv6_source ?? "egress");
 		setIpv6Interface(profile?.ipv6_interface ?? "");
-		setGroupId(profile?.notification_group_id || NO_GROUP_VALUE);
-		setNotifyOnSuccess(profile?.notify_on_success ?? false);
-		setNotifyOnFailure(profile?.notify_on_failure ?? true);
+		setNotifySuccessGroupId(profile?.notify_success_group_id || NO_GROUP_VALUE);
+		setNotifyFailureGroupId(profile?.notify_failure_group_id || NO_GROUP_VALUE);
 		setEnableIPv4(profile?.enable_ipv4 ?? true);
 		setEnableIPv6(profile?.enable_ipv6 ?? false);
 		setMaxRetries(String(profile?.max_retries ?? 3));
 		setAccessId(profile?.access_id ?? "");
 		setAccessSecret("");
+		setSecretFocused(false);
 		setWebhookUrl("");
 		setWebhookMethod(String(profile?.webhook_method ?? 1));
 		setWebhookRequestType(String(profile?.webhook_request_type ?? 1));
@@ -318,7 +320,9 @@ export function DdnsDialog({
 						? t("DDNSForm.WebhookAccessSecretLabel")
 						: `${t("Credential")} 2`;
 	const accessSecretPlaceholder = profile
-		? keepHint
+		? secretFocused
+			? ""
+			: "********"
 		: provider === "cloudflare"
 			? t("DDNSForm.CloudflareTokenPlaceholder")
 			: provider === "tencentcloud"
@@ -409,9 +413,10 @@ export function DdnsDialog({
 				ipv4_interface: ipv4Source === "interface" ? ipv4Interface : "",
 				ipv6_source: ipv6Source,
 				ipv6_interface: ipv6Source === "interface" ? ipv6Interface : "",
-				notification_group_id: groupId === NO_GROUP_VALUE ? "" : groupId,
-				notify_on_success: notifyOnSuccess,
-				notify_on_failure: notifyOnFailure,
+				notify_success_group_id:
+					notifySuccessGroupId === NO_GROUP_VALUE ? "" : notifySuccessGroupId,
+				notify_failure_group_id:
+					notifyFailureGroupId === NO_GROUP_VALUE ? "" : notifyFailureGroupId,
 			};
 			const saved = await saveDdnsProfile(input);
 			const savedId = saved?.id ?? profile?.id;
@@ -549,6 +554,8 @@ export function DdnsDialog({
 										autoComplete="off"
 										placeholder={accessSecretPlaceholder}
 										value={accessSecret}
+										onFocus={() => setSecretFocused(true)}
+										onBlur={() => setSecretFocused(false)}
 										onChange={(event) => setAccessSecret(event.target.value)}
 									/>
 								</Field>
@@ -782,57 +789,48 @@ export function DdnsDialog({
 							<p className="text-xs text-muted-foreground">
 								{t("DDNSForm.IPVersionHint")}
 							</p>
-							<Field label={t("DDNSForm.NotifyGroup")}>
-								<Select value={groupId} onValueChange={setGroupId}>
-									<SelectTrigger data-testid="admin-ddns-notify-group">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value={NO_GROUP_VALUE}>
-											{t("DDNSForm.NoNotifyGroup")}
-										</SelectItem>
-										{groups.map((group) => (
-											<SelectItem key={group.id} value={group.id}>
-												{group.name}
+							<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+								<Field label={t("DDNSForm.NotifyOnSuccess")}>
+									<Select
+										value={notifySuccessGroupId}
+										onValueChange={setNotifySuccessGroupId}
+									>
+										<SelectTrigger data-testid="admin-ddns-notify-success-group">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value={NO_GROUP_VALUE}>
+												{t("DDNSForm.NoNotifyGroup")}
 											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</Field>
-							{groupId !== NO_GROUP_VALUE && (
-								<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-									<div className="flex items-center gap-2">
-										<Checkbox
-											id={`ddns-notify-success-${idSuffix}`}
-											checked={notifyOnSuccess}
-											onCheckedChange={(checked) =>
-												setNotifyOnSuccess(checked === true)
-											}
-										/>
-										<Label
-											htmlFor={`ddns-notify-success-${idSuffix}`}
-											className="text-sm"
-										>
-											{t("DDNSForm.NotifyOnSuccess")}
-										</Label>
-									</div>
-									<div className="flex items-center gap-2">
-										<Checkbox
-											id={`ddns-notify-failure-${idSuffix}`}
-											checked={notifyOnFailure}
-											onCheckedChange={(checked) =>
-												setNotifyOnFailure(checked === true)
-											}
-										/>
-										<Label
-											htmlFor={`ddns-notify-failure-${idSuffix}`}
-											className="text-sm"
-										>
-											{t("DDNSForm.NotifyOnFailure")}
-										</Label>
-									</div>
-								</div>
-							)}
+											{groups.map((group) => (
+												<SelectItem key={group.id} value={group.id}>
+													{group.name}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</Field>
+								<Field label={t("DDNSForm.NotifyOnFailure")}>
+									<Select
+										value={notifyFailureGroupId}
+										onValueChange={setNotifyFailureGroupId}
+									>
+										<SelectTrigger data-testid="admin-ddns-notify-failure-group">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value={NO_GROUP_VALUE}>
+												{t("DDNSForm.NoNotifyGroup")}
+											</SelectItem>
+											{groups.map((group) => (
+												<SelectItem key={group.id} value={group.id}>
+													{group.name}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</Field>
+							</div>
 							<details className="rounded-md border p-3">
 								<summary className="cursor-pointer text-sm font-medium">
 									{t("DDNSForm.AdvancedOptions")}
@@ -876,7 +874,7 @@ export function DdnsDialog({
 									</Button>
 								</DialogClose>
 								<Button type="submit" className="my-2" disabled={submitting}>
-									{t("Submit")}
+									{t("Save")}
 								</Button>
 							</DialogFooter>
 						</form>

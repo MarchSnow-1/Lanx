@@ -225,9 +225,8 @@ export interface DdnsProfile {
 	ipv4_interface: string;
 	ipv6_source: string;
 	ipv6_interface: string;
-	notification_group_id: string;
-	notify_on_success: boolean;
-	notify_on_failure: boolean;
+	notify_success_group_id: string;
+	notify_failure_group_id: string;
 	created_ms?: number;
 	updated_ms?: number;
 }
@@ -251,9 +250,8 @@ export interface DdnsProfileInput {
 	ipv4_interface: string;
 	ipv6_source: string;
 	ipv6_interface: string;
-	notification_group_id: string;
-	notify_on_success: boolean;
-	notify_on_failure: boolean;
+	notify_success_group_id: string;
+	notify_failure_group_id: string;
 }
 
 export interface AdminLink {

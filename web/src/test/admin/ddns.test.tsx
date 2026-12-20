@@ -106,7 +106,7 @@ describe("admin DDNS page", () => {
 		expect(within(dialog).queryByLabelText("Webhook URL")).toBeNull();
 		expect(within(dialog).queryByLabelText("Credential 2")).toBeNull();
 
-		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
 		expect(
 			await within(dialog).findByText("Admin.NameRequired"),
 		).toBeInTheDocument();
@@ -121,14 +121,14 @@ describe("admin DDNS page", () => {
 		const retriesInput = within(dialog).getByLabelText("MaximumRetryAttempts");
 		await user.clear(retriesInput);
 		await user.type(retriesInput, "0");
-		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
 		expect(
 			await within(dialog).findByText("Admin.InvalidMaxRetries"),
 		).toBeInTheDocument();
 
 		const domainsInput = within(dialog).getByLabelText("Domains");
 		await user.type(domainsInput, "bad domain");
-		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
 		expect(
 			await within(dialog).findByText("Admin.InvalidDomains"),
 		).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("admin DDNS page", () => {
 		expect(
 			within(dialog).getByRole("checkbox", { name: "Enable IPv4" }),
 		).toBeChecked();
-		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(bodies).toEqual([
 				{
@@ -162,9 +162,8 @@ describe("admin DDNS page", () => {
 					ipv4_interface: "",
 					ipv6_source: "egress",
 					ipv6_interface: "",
-					notification_group_id: "",
-					notify_on_success: false,
-					notify_on_failure: true,
+					notify_success_group_id: "",
+					notify_failure_group_id: "",
 				},
 			]),
 		);
@@ -218,10 +217,9 @@ describe("admin DDNS page", () => {
 			"DDNSForm.WebhookAccessSecretLabel",
 		);
 		expect(secretInput).toHaveValue("");
-		expect(secretInput).toHaveAttribute(
-			"placeholder",
-			"DDNSForm.KeepSavedValue",
-		);
+		expect(secretInput).toHaveAttribute("placeholder", "********");
+		await user.click(secretInput);
+		expect(secretInput).toHaveAttribute("placeholder", "");
 		expect(
 			within(dialog).getByTestId("admin-ddns-webhook-method"),
 		).toHaveTextContent("POST");
@@ -233,7 +231,7 @@ describe("admin DDNS page", () => {
 		await user.type(urlInput, "ftp://example.com/update");
 		const headersInput = within(dialog).getByLabelText("Webhook RequestHeader");
 		await user.type(headersInput, "not json");
-		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
 		expect(
 			await within(dialog).findByText("Admin.InvalidURL"),
 		).toBeInTheDocument();
@@ -251,7 +249,7 @@ describe("admin DDNS page", () => {
 		const bodyInput = within(dialog).getByLabelText("Webhook RequestBody");
 		fireEvent.change(bodyInput, { target: { value: '{"ip":"#ip#"}' } });
 		await user.type(secretInput, "example-new-secret");
-		await user.click(within(dialog).getByRole("button", { name: "Submit" }));
+		await user.click(within(dialog).getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(bodies).toEqual([
 				expect.objectContaining({
@@ -270,6 +268,8 @@ describe("admin DDNS page", () => {
 					webhook_request_type: 1,
 					webhook_request_body: '{"ip":"#ip#"}',
 					webhook_headers: "",
+					notify_success_group_id: "",
+					notify_failure_group_id: "",
 				}),
 			]),
 		);
