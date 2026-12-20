@@ -2,6 +2,7 @@
 // Lightweight form field layout: FormItem spacing and error message styling
 
 import type { ReactNode } from "react";
+import { InfoTooltip } from "@/admin/components/info-tooltip";
 import { Label } from "@/admin/components/ui/label";
 
 export function Field({
@@ -19,13 +20,11 @@ export function Field({
 }) {
 	return (
 		<div className="space-y-2">
-			<Label htmlFor={htmlFor}>{label}</Label>
+			<div className="flex items-center gap-1.5">
+				<Label htmlFor={htmlFor}>{label}</Label>
+				{description ? <InfoTooltip content={description} /> : null}
+			</div>
 			{children}
-			{description ? (
-				<p className="text-sm text-muted-foreground break-words [overflow-wrap:anywhere]">
-					{description}
-				</p>
-			) : null}
 			{error ? (
 				<p className="text-[0.8rem] font-medium text-destructive">{error}</p>
 			) : null}

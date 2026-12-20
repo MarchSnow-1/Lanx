@@ -295,6 +295,8 @@ export interface AdminSettings {
 	report_ws_url: string;
 	report_tcp_url: string;
 	web_listen: string;
+	web_tls_cert: string;
+	web_tls_key: string;
 	http_listen: string;
 	ws_listen: string;
 	tcp_listen: string;
@@ -329,6 +331,8 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	report_ws_url: "",
 	report_tcp_url: "",
 	web_listen: "",
+	web_tls_cert: "",
+	web_tls_key: "",
 	http_listen: "",
 	ws_listen: "",
 	tcp_listen: "",

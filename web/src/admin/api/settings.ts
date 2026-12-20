@@ -153,6 +153,14 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			DEFAULT_ADMIN_SETTINGS.report_tcp_url,
 		),
 		web_listen: asString(record.web_listen, DEFAULT_ADMIN_SETTINGS.web_listen),
+		web_tls_cert: asString(
+			record.web_tls_cert,
+			DEFAULT_ADMIN_SETTINGS.web_tls_cert,
+		),
+		web_tls_key: asString(
+			record.web_tls_key,
+			DEFAULT_ADMIN_SETTINGS.web_tls_key,
+		),
 		http_listen: asString(
 			record.http_listen,
 			DEFAULT_ADMIN_SETTINGS.http_listen,
@@ -191,6 +199,24 @@ export async function saveAdminSettings(
 	);
 	const record = asRecord(data) ?? {};
 	return normalizeSettings(record.settings ?? payload);
+}
+
+// 仅提交部分设置键，避免修改监听地址时误覆盖其他未保存字段
+// Submit only a subset of settings keys so saving listen addresses does not overwrite other unsaved fields
+export async function saveAdminSettingsPatch(
+	patch: Partial<AdminSettings>,
+	fallback: AdminSettings,
+): Promise<AdminSettings> {
+	const data = await adminRequest<Record<string, unknown>>(
+		"/api/v1/admin/settings",
+		{ method: "POST", body: { settings: patch } },
+	);
+	const record = asRecord(data) ?? {};
+	return normalizeSettings(record.settings ?? { ...fallback, ...patch });
+}
+
+export async function restartServer(): Promise<void> {
+	await adminRequest("/api/v1/admin/server/restart", { method: "POST" });
 }
 
 export function isSupportedLocale(value: string): value is SupportedLocale {
