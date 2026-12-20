@@ -1598,7 +1598,6 @@ impl WebApp {
             return self.api_error(405, "method_not_allowed");
         }
         let now = (self.clock)();
-        let server_version = self.show_version_enabled().then(lanx_proto::version);
         match self.authenticate_at(request, now) {
             Some(expires_at_ms) => self.json_response(
                 200,
@@ -1606,7 +1605,7 @@ impl WebApp {
                     ok: true,
                     authenticated: true,
                     expires_in_seconds: Some(remaining_seconds(expires_at_ms, now)),
-                    server_version,
+                    server_version: Some(lanx_proto::version()),
                 },
             ),
             None => self.json_response(
@@ -1615,7 +1614,7 @@ impl WebApp {
                     ok: true,
                     authenticated: false,
                     expires_in_seconds: None,
-                    server_version,
+                    server_version: self.show_version_enabled().then(lanx_proto::version),
                 },
             ),
         }
@@ -1645,7 +1644,6 @@ impl WebApp {
         };
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
-        let show_version = self.show_version_enabled();
         let items: Vec<AgentView<'_>> = agents
             .iter()
             .map(|agent| {
@@ -1656,7 +1654,7 @@ impl WebApp {
                     hostname: &agent.hostname,
                     os: &agent.os,
                     arch: &agent.arch,
-                    agent_version: show_version.then_some(agent.agent_version.as_str()),
+                    agent_version: Some(agent.agent_version.as_str()),
                     os_name: agent
                         .latest
                         .as_ref()
@@ -1816,7 +1814,9 @@ impl WebApp {
                     .store
                     .report_history_bounded(&agent_id, limit, MAX_PUBLIC_HISTORY_BYTES)
                 {
-                    Ok(history) => self.history_response(&agent_id, &history),
+                    Ok(history) => {
+                        self.history_response(&agent_id, &history, self.show_version_enabled())
+                    }
                     Err(error) => {
                         eprintln!(
                             "lanx-server: failed to read report history ({})",
@@ -2340,11 +2340,10 @@ impl WebApp {
                 return self.api_error(404, "not_found");
             }
         }
-        self.history_response(&agent_id, &history)
+        self.history_response(&agent_id, &history, true)
     }
 
     fn admin_agents(&self) -> HttpResponse {
-        let show_version = self.show_version_enabled();
         let metadata = match self.metadata_map() {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -2405,7 +2404,7 @@ impl WebApp {
             view.hostname = Some(summary.hostname.clone());
             view.os = Some(summary.os.clone());
             view.arch = Some(summary.arch.clone());
-            view.agent_version = show_version.then(|| summary.agent_version.clone());
+            view.agent_version = Some(summary.agent_version.clone());
             view.last_seen_ms = Some(summary.last_seen_ms);
             view.online = now.saturating_sub(summary.last_seen_ms) <= offline_after_ms;
             if let Some(latest) = summary.latest.as_ref() {
@@ -2546,7 +2545,6 @@ impl WebApp {
     }
 
     fn admin_agent_detail(&self, agent_id: &str) -> HttpResponse {
-        let show_version = self.show_version_enabled();
         let summary = match self.store.find_agent(agent_id) {
             Ok(Some(summary)) => summary,
             Ok(None) => return self.api_error(404, "not_found"),
@@ -2623,11 +2621,7 @@ impl WebApp {
             os_version: report.and_then(|r| r.os_version.clone()),
             arch: summary.arch,
             cpu_model: report.and_then(|r| r.cpu_model.clone()),
-            agent_version: if show_version {
-                report.map(|r| r.agent_version.clone())
-            } else {
-                None
-            },
+            agent_version: report.map(|r| r.agent_version.clone()),
             region: report.and_then(|r| r.region.clone()),
             online,
             last_seen_ms: summary.last_seen_ms,
@@ -4311,8 +4305,8 @@ impl WebApp {
         &self,
         agent_id: &str,
         history: &[lanx_proto::AgentReport],
+        show_version: bool,
     ) -> HttpResponse {
-        let show_version = self.show_version_enabled();
         match build_history_body(agent_id, history, self.json_limit, show_version) {
             Some(body) => self.finish_json(200, body),
             None => self.api_error(503, "internal_error"),
@@ -10253,27 +10247,66 @@ mod tests {
         ));
         assert!(body_json(&disabled_session).get("server_version").is_none());
 
-        for (path, cookie) in [
-            ("/api/v1/agents", Some(cookie.as_str())),
-            ("/api/v1/public/agents", None),
-            ("/api/v1/admin/agents", Some(cookie.as_str())),
-        ] {
-            let response = if let Some(cookie) = cookie {
-                harness.app.handle(&get_with_cookie(path, None, cookie))
-            } else {
-                harness
-                    .app
-                    .handle(&request("GET", path, None, &[], b"", false))
-            };
+        let auth_session =
+            harness
+                .app
+                .handle(&get_with_cookie("/api/v1/auth/session", None, &cookie));
+        assert_eq!(
+            body_json(&auth_session)
+                .get("server_version")
+                .and_then(Value::as_str),
+            Some(lanx_proto::version())
+        );
+
+        let public_agents = harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/agents",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        let public_agent = body_json(&public_agents)
+            .get("agents")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .cloned()
+            .expect("one public agent");
+        assert!(
+            public_agent.get("agent_version").is_none(),
+            "/api/v1/public/agents leaked a version"
+        );
+
+        let public_history = harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/agents/example-agent-01/history",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        let public_entries = body_json(&public_history)
+            .get("history")
+            .and_then(Value::as_array)
+            .cloned()
+            .expect("public history array");
+        assert!(!public_entries.is_empty());
+        for entry in public_entries {
+            assert!(entry.get("agent_version").is_none());
+        }
+
+        for path in ["/api/v1/agents", "/api/v1/admin/agents"] {
+            let response = harness.app.handle(&get_with_cookie(path, None, &cookie));
             let body = body_json(&response);
             let agent = body
                 .get("agents")
                 .and_then(Value::as_array)
                 .and_then(|items| items.first())
                 .expect("one agent");
-            assert!(
-                agent.get("agent_version").is_none(),
-                "{path} leaked a version"
+            assert_eq!(
+                agent.get("agent_version").and_then(Value::as_str),
+                Some("0.1.0"),
+                "{path} should expose agent_version to authenticated users"
             );
         }
 
@@ -10282,7 +10315,12 @@ mod tests {
             None,
             &cookie,
         ));
-        assert!(body_json(&detail).pointer("/agent/agent_version").is_none());
+        assert_eq!(
+            body_json(&detail)
+                .pointer("/agent/agent_version")
+                .and_then(Value::as_str),
+            Some("0.1.0")
+        );
 
         let history = harness.app.handle(&get_with_cookie(
             "/api/v1/agents/example-agent-01/history",
@@ -10296,7 +10334,10 @@ mod tests {
             .expect("history array");
         assert!(!entries.is_empty());
         for entry in entries {
-            assert!(entry.get("agent_version").is_none());
+            assert_eq!(
+                entry.get("agent_version").and_then(Value::as_str),
+                Some("0.1.0")
+            );
         }
     }
 
