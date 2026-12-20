@@ -190,14 +190,18 @@ pub fn run() -> Result<(), StartupError> {
         tcp: resolve_startup_report_listen(&saved_settings, "tcp_listen", config.tcp_listen),
     };
 
-    let has_web_tls = config.web_tls_cert.is_some() && config.web_tls_key.is_some();
+    let effective_web_tls_cert =
+        resolve_startup_web_tls_path(&saved_settings, "web_tls_cert", config.web_tls_cert.clone());
+    let effective_web_tls_key =
+        resolve_startup_web_tls_path(&saved_settings, "web_tls_key", config.web_tls_key.clone());
+    let has_web_tls = effective_web_tls_cert.is_some() && effective_web_tls_key.is_some();
     let has_agent_tls = config.agent_tls_cert.is_some() && config.agent_tls_key.is_some();
 
     #[cfg(feature = "tls")]
     let web_tls_material = if has_web_tls {
         Some(read_tls_material(
-            config.web_tls_cert.as_deref(),
-            config.web_tls_key.as_deref(),
+            effective_web_tls_cert.as_deref(),
+            effective_web_tls_key.as_deref(),
         )?)
     } else {
         None
@@ -480,6 +484,26 @@ pub fn run() -> Result<(), StartupError> {
         eprintln!("lanx-server: failed to start initial report listeners ({code})");
     }
     web_app.set_default_web_listen(config.web_listen);
+    web_app.set_default_web_tls(
+        config
+            .web_tls_cert
+            .as_deref()
+            .and_then(|path| path.to_str()),
+        config.web_tls_key.as_deref().and_then(|path| path.to_str()),
+    );
+    let restart_flag = Arc::clone(&shutdown);
+    web_app.set_restart_callback(Arc::new(move || {
+        let restart_flag = Arc::clone(&restart_flag);
+        // 延迟触发退出信号，让管理端请求先完整返回 HTTP 200 响应
+        // Delay setting the shutdown flag so the admin HTTP 200 response completes before exit begins
+        let _ = thread::Builder::new()
+            .name("lanx-server-restart".to_owned())
+            .spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                println!("lanx-server: restart requested from webui; exiting gracefully");
+                restart_flag.store(true, Ordering::SeqCst);
+            });
+    }));
     let reloader_manager = Arc::clone(&report_manager);
     web_app.set_report_listener_reloader(
         ReportListenAddrs {
@@ -567,6 +591,26 @@ fn resolve_startup_web_listen(
         .filter(|raw| !raw.is_empty())
         .and_then(|raw| raw.parse::<SocketAddr>().ok())
         .or(fallback)
+}
+
+// 数据库中存在该键时优先使用其值，空字符串表示显式关闭 Web TLS
+// Prefer the database value when present; an empty string explicitly disables Web TLS
+fn resolve_startup_web_tls_path(
+    saved: &BTreeMap<String, String>,
+    key: &str,
+    fallback: Option<PathBuf>,
+) -> Option<PathBuf> {
+    match saved.get(key) {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(trimmed))
+            }
+        }
+        None => fallback,
+    }
 }
 
 // 数据库中存在该键时优先使用其值，空字符串表示显式关闭对应额外监听

@@ -181,8 +181,11 @@ pub struct WebApp {
     limiter: LoginLimiter,
     offline_after_seconds: Arc<AtomicU64>,
     default_web_listen: RwLock<Option<std::net::SocketAddr>>,
+    default_web_tls_cert: RwLock<Option<String>>,
+    default_web_tls_key: RwLock<Option<String>>,
     default_report_listen: RwLock<ReportListenAddrs>,
     reload_report_listeners: RwLock<Option<ReloadReportListenersFn>>,
+    restart_server: RwLock<Option<RestartServerFn>>,
     session_ttl_seconds: u64,
     public_homepage: bool,
     online_retention_days: u64,
@@ -210,6 +213,10 @@ pub struct ReportListenAddrs {
 /// Report listener reload callback; returning Err(error_code) rejects the update before persisting settings
 pub type ReloadReportListenersFn =
     Arc<dyn Fn(ReportListenAddrs) -> Result<(), &'static str> + Send + Sync>;
+
+/// 服务端重启回调，仅通知主循环触发优雅退出以便守护进程拉起
+/// Server restart callback that notifies the main loop to exit gracefully so a supervisor can restart it
+pub type RestartServerFn = Arc<dyn Fn() + Send + Sync>;
 
 impl fmt::Debug for WebApp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -318,8 +325,11 @@ impl WebApp {
             limiter: LoginLimiter::new(),
             offline_after_seconds: Arc::new(AtomicU64::new(effective_offline_after)),
             default_web_listen: RwLock::new(None),
+            default_web_tls_cert: RwLock::new(None),
+            default_web_tls_key: RwLock::new(None),
             default_report_listen: RwLock::new(ReportListenAddrs::default()),
             reload_report_listeners: RwLock::new(None),
+            restart_server: RwLock::new(None),
             session_ttl_seconds,
             public_homepage,
             online_retention_days,
@@ -350,6 +360,25 @@ impl WebApp {
     pub fn set_default_web_listen(&self, address: Option<std::net::SocketAddr>) {
         if let Ok(mut guard) = self.default_web_listen.write() {
             *guard = address;
+        }
+    }
+
+    /// 设置默认 WebUI TLS 证书与私钥路径，仅在数据库未保存时用于展示
+    /// Set the default WebUI TLS certificate and key paths used for display when not saved in the database
+    pub fn set_default_web_tls(&self, cert: Option<&str>, key: Option<&str>) {
+        if let Ok(mut guard) = self.default_web_tls_cert.write() {
+            *guard = cert.map(str::to_owned);
+        }
+        if let Ok(mut guard) = self.default_web_tls_key.write() {
+            *guard = key.map(str::to_owned);
+        }
+    }
+
+    /// 注册管理端触发服务端优雅退出重启的回调
+    /// Register the callback invoked when the admin requests a graceful exit restart
+    pub fn set_restart_callback(&self, callback: RestartServerFn) {
+        if let Ok(mut guard) = self.restart_server.write() {
+            *guard = Some(callback);
         }
     }
 
@@ -606,6 +635,15 @@ impl WebApp {
                     return self.api_error(405, "method_not_allowed");
                 }
                 self.admin_security_policy(request)
+            }
+            "/api/v1/admin/server/restart" => {
+                if self.authenticate(request).is_none() {
+                    return self.api_error(401, "unauthorized");
+                }
+                if request.method != "POST" {
+                    return self.api_error(405, "method_not_allowed");
+                }
+                self.admin_restart_server()
             }
             "/api/v1/admin/groups" => {
                 if self.authenticate(request).is_none() {
@@ -4064,6 +4102,18 @@ impl WebApp {
                         serde_json::Value::from(self.effective_offline_after_seconds())
                     });
                 let default_web = self.default_web_listen.read().ok().and_then(|guard| *guard);
+                let default_web_tls_cert = self
+                    .default_web_tls_cert
+                    .read()
+                    .ok()
+                    .and_then(|guard| guard.clone())
+                    .unwrap_or_default();
+                let default_web_tls_key = self
+                    .default_web_tls_key
+                    .read()
+                    .ok()
+                    .and_then(|guard| guard.clone())
+                    .unwrap_or_default();
                 let default_report = self
                     .default_report_listen
                     .read()
@@ -4084,6 +4134,12 @@ impl WebApp {
                         )
                     });
                 }
+                settings
+                    .entry("web_tls_cert".to_owned())
+                    .or_insert_with(|| serde_json::Value::String(default_web_tls_cert));
+                settings
+                    .entry("web_tls_key".to_owned())
+                    .or_insert_with(|| serde_json::Value::String(default_web_tls_key));
                 self.json_response(200, &SettingsBody { ok: true, settings })
             }
             Err(error) => {
@@ -4112,6 +4168,21 @@ impl WebApp {
             encoded.insert(key.clone(), stored);
         }
         if !encoded.is_empty() {
+            if encoded.contains_key("web_tls_cert") || encoded.contains_key("web_tls_key") {
+                let current = self.store.all_settings().unwrap_or_default();
+                let resolve_tls = |key: &str| {
+                    encoded
+                        .get(key)
+                        .or_else(|| current.get(key))
+                        .map(|raw| raw.trim())
+                        .unwrap_or("")
+                };
+                let cert_empty = resolve_tls("web_tls_cert").is_empty();
+                let key_empty = resolve_tls("web_tls_key").is_empty();
+                if cert_empty != key_empty {
+                    return self.api_error(400, "web_tls_pair_required");
+                }
+            }
             let report_listen_changed = encoded.contains_key("http_listen")
                 || encoded.contains_key("ws_listen")
                 || encoded.contains_key("tcp_listen");
@@ -4165,6 +4236,19 @@ impl WebApp {
             }
         }
         self.admin_settings()
+    }
+
+    fn admin_restart_server(&self) -> HttpResponse {
+        let callback = self
+            .restart_server
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone());
+        let Some(callback) = callback else {
+            return self.api_error(503, "restart_unavailable");
+        };
+        callback();
+        self.json_response(200, &OkBody { ok: true })
     }
 
     fn agent_exists(&self, agent_id: &str) -> lanx_db::Result<bool> {
@@ -5520,6 +5604,7 @@ enum SettingKind {
     LogoUrl,
     ReportUrl,
     SocketAddr,
+    FilePath,
     Text(usize),
     Color,
     FontFamily,
@@ -5555,6 +5640,7 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         "speed_unit" => Some(SettingKind::SpeedUnit),
         "report_http_url" | "report_ws_url" | "report_tcp_url" => Some(SettingKind::ReportUrl),
         "web_listen" | "http_listen" | "ws_listen" | "tcp_listen" => Some(SettingKind::SocketAddr),
+        "web_tls_cert" | "web_tls_key" => Some(SettingKind::FilePath),
         _ => None,
     }
 }
@@ -5625,6 +5711,11 @@ fn encode_setting(key: &str, value: &serde_json::Value) -> Option<String> {
             .map(str::trim)
             .filter(|raw| raw.is_empty() || raw.parse::<std::net::SocketAddr>().is_ok())
             .map(str::to_owned),
+        SettingKind::FilePath => value
+            .as_str()
+            .map(str::trim)
+            .filter(|raw| raw.is_empty() || is_safe_admin_text(raw, 1024, false))
+            .map(str::to_owned),
         SettingKind::Text(max_len) => value
             .as_str()
             .filter(|text| is_safe_admin_text(text, max_len, true))
@@ -5660,7 +5751,10 @@ fn decode_settings(
         if !include_admin_only
             && matches!(
                 kind,
-                SettingKind::ReportUrl | SettingKind::OfflineAfter | SettingKind::SocketAddr
+                SettingKind::ReportUrl
+                    | SettingKind::OfflineAfter
+                    | SettingKind::SocketAddr
+                    | SettingKind::FilePath
             )
         {
             continue;
@@ -5684,6 +5778,7 @@ fn decode_settings(
             | SettingKind::LogoUrl
             | SettingKind::ReportUrl
             | SettingKind::SocketAddr
+            | SettingKind::FilePath
             | SettingKind::SizeUnit
             | SettingKind::SpeedUnit => Some(serde_json::Value::String(stored.clone())),
             SettingKind::Links => serde_json::from_str::<serde_json::Value>(stored)
@@ -8917,7 +9012,9 @@ mod tests {
                 "web_listen": "",
                 "http_listen": "",
                 "ws_listen": "",
-                "tcp_listen": ""
+                "tcp_listen": "",
+                "web_tls_cert": "",
+                "web_tls_key": ""
             }))
         );
 
@@ -9666,7 +9763,9 @@ mod tests {
                 "web_listen": "",
                 "http_listen": "",
                 "ws_listen": "",
-                "tcp_listen": ""
+                "tcp_listen": "",
+                "web_tls_cert": "",
+                "web_tls_key": ""
             }))
         );
         assert_eq!(
