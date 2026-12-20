@@ -165,4 +165,86 @@ describe("登录与后台守卫", () => {
 		expect(window.location.origin).toBe("https://localhost");
 		assertNoCredentialStorage();
 	});
+
+	it("passkey sign-in posts flat assertion fields with camelCase credentials options", async () => {
+		const encode = (value: string) => new TextEncoder().encode(value).buffer;
+		const toBase64url = (value: string) =>
+			btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+		const getMock = vi.fn().mockResolvedValue({
+			id: "example-credential-id",
+			type: "public-key",
+			rawId: encode("example-credential-id"),
+			response: {
+				clientDataJSON: encode("example-client-data"),
+				authenticatorData: encode("example-auth-data"),
+				signature: encode("example-signature"),
+			},
+		});
+		Object.defineProperty(navigator, "credentials", {
+			configurable: true,
+			value: { get: getMock },
+		});
+		const base = lanxRoutes({ authenticated: () => false });
+		const { requests } = installFetchMock((request) => {
+			const pathname = request.url.split("?")[0];
+			if (pathname === "/api/v1/auth/methods") {
+				return ok({
+					ok: true,
+					require_password: false,
+					require_totp: false,
+					require_passkey: true,
+					totp_enabled: false,
+					has_passkey: true,
+				});
+			}
+			if (pathname === "/api/v1/auth/passkey/start") {
+				return ok({
+					ok: true,
+					challenge: toBase64url("example-challenge"),
+					rpId: "example.com",
+					allowCredentials: [
+						{
+							id: toBase64url("example-credential-id"),
+							type: "public-key",
+						},
+					],
+				});
+			}
+			if (pathname === "/api/v1/auth/login") {
+				return ok({ ok: true, expires_in_seconds: 43_200 });
+			}
+			return base(request);
+		});
+		const user = userEvent.setup();
+		renderApp("/login");
+		await user.click(
+			await screen.findByRole("button", {
+				name: translate("lanx.login.passkeyButton"),
+			}),
+		);
+		await waitFor(() => {
+			expect(
+				requests.some((request) => request.url === "/api/v1/auth/login"),
+			).toBe(true);
+		});
+		expect(getMock).toHaveBeenCalledTimes(1);
+		const options = getMock.mock.calls[0][0] as {
+			publicKey: PublicKeyCredentialRequestOptions;
+		};
+		expect(options.publicKey.rpId).toBe("example.com");
+		expect(options.publicKey.allowCredentials).toEqual([
+			expect.objectContaining({ type: "public-key" }),
+		]);
+		const loginRequest = requests.find(
+			(request) => request.url === "/api/v1/auth/login",
+		);
+		expect(JSON.parse(loginRequest?.body ?? "null")).toEqual({
+			passkey: {
+				credential_id: toBase64url("example-credential-id"),
+				client_data_json: toBase64url("example-client-data"),
+				authenticator_data: toBase64url("example-auth-data"),
+				signature: toBase64url("example-signature"),
+			},
+		});
+	});
 });

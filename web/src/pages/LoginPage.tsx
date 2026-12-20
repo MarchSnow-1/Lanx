@@ -183,18 +183,13 @@ export function LoginPage() {
 				return;
 			}
 			const response = credential.response as AuthenticatorAssertionResponse;
+			// 服务端登录接口接收扁平的 snake_case 断言字段
+			// The server login endpoint expects flat snake_case assertion fields
 			const assertion: Record<string, unknown> = {
-				id: credential.id,
-				rawId: arrayBufferToBase64Url(credential.rawId),
-				type: credential.type,
-				response: {
-					clientDataJSON: arrayBufferToBase64Url(response.clientDataJSON),
-					authenticatorData: arrayBufferToBase64Url(response.authenticatorData),
-					signature: arrayBufferToBase64Url(response.signature),
-					userHandle: response.userHandle
-						? arrayBufferToBase64Url(response.userHandle)
-						: null,
-				},
+				credential_id: arrayBufferToBase64Url(credential.rawId),
+				client_data_json: arrayBufferToBase64Url(response.clientDataJSON),
+				authenticator_data: arrayBufferToBase64Url(response.authenticatorData),
+				signature: arrayBufferToBase64Url(response.signature),
 			};
 			setPasskeyAssertion(assertion);
 			setVerifyingPasskey(false);

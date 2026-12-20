@@ -843,7 +843,10 @@ impl WebApp {
         };
         let allow_credentials = load_passkeys(self.store.as_ref())
             .into_iter()
-            .map(|p| p.credential_id_b64)
+            .map(|p| PasskeyCredentialDescriptor {
+                id: p.credential_id_b64,
+                kind: "public-key",
+            })
             .collect();
         self.json_response(
             200,
@@ -1002,7 +1005,10 @@ impl WebApp {
         let user_id = base64url_encode(username.as_bytes());
         let exclude_credentials = load_passkeys(self.store.as_ref())
             .into_iter()
-            .map(|p| p.credential_id_b64)
+            .map(|p| PasskeyCredentialDescriptor {
+                id: p.credential_id_b64,
+                kind: "public-key",
+            })
             .collect();
         self.json_response(
             200,
@@ -1018,7 +1024,17 @@ impl WebApp {
                     name: username.clone(),
                     display_name: username,
                 },
+                pub_key_cred_params: vec![PasskeyCredentialParam {
+                    kind: "public-key",
+                    alg: -7,
+                }],
+                timeout: 60_000,
                 exclude_credentials,
+                authenticator_selection: PasskeyAuthenticatorSelection {
+                    resident_key: "preferred",
+                    user_verification: "preferred",
+                },
+                attestation: "none",
             },
         )
     }
@@ -4954,11 +4970,33 @@ struct AuthMethodsBody {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PasskeyStartBody {
     ok: bool,
     challenge: String,
     rp_id: String,
-    allow_credentials: Vec<String>,
+    allow_credentials: Vec<PasskeyCredentialDescriptor>,
+}
+
+#[derive(Debug, Serialize)]
+struct PasskeyCredentialDescriptor {
+    id: String,
+    #[serde(rename = "type")]
+    kind: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct PasskeyCredentialParam {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    alg: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PasskeyAuthenticatorSelection {
+    resident_key: &'static str,
+    user_verification: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -5006,6 +5044,7 @@ struct PasskeyRp {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PasskeyUser {
     id: String,
     name: String,
@@ -5013,12 +5052,17 @@ struct PasskeyUser {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PasskeyRegisterStartBody {
     ok: bool,
     challenge: String,
     rp: PasskeyRp,
     user: PasskeyUser,
-    exclude_credentials: Vec<String>,
+    pub_key_cred_params: Vec<PasskeyCredentialParam>,
+    timeout: u64,
+    exclude_credentials: Vec<PasskeyCredentialDescriptor>,
+    authenticator_selection: PasskeyAuthenticatorSelection,
+    attestation: &'static str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -5041,7 +5085,15 @@ struct AuthPolicyBody {
 }
 
 fn request_rp_id(request: &HttpRequest) -> String {
-    let Some(host) = request.header("host") else {
+    // 反向代理可用 X-Forwarded-Host 传递对外域名，取首个值并按逗号分隔
+    // A reverse proxy may pass the external domain via X-Forwarded-Host; take the first comma-separated value
+    let host = request
+        .header("x-forwarded-host")
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| request.header("host"));
+    let Some(host) = host else {
         return "localhost".to_owned();
     };
     let trimmed = host.trim();
@@ -10325,5 +10377,74 @@ mod tests {
         assert_eq!(methods_after_json["totp_enabled"], Value::Bool(false));
         assert_eq!(methods_after_json["require_totp"], Value::Bool(false));
         assert_eq!(methods_after_json["require_password"], Value::Bool(true));
+    }
+
+    #[test]
+    fn passkey_start_endpoints_return_webauthn_options_and_use_forwarded_host() {
+        let harness = harness(Some(ADMIN_PASSWORD));
+        let cookie = login_cookie(&harness.app, ADMIN_PASSWORD, false);
+        crate::mfa::save_passkeys(
+            harness.store.as_ref(),
+            &[crate::mfa::StoredPasskey {
+                id: "pk-example".to_owned(),
+                name: "Example Key".to_owned(),
+                credential_id_b64: "example-credential-id".to_owned(),
+                public_key_b64: "example-public-key".to_owned(),
+                sign_count: 0,
+                created_at_ms: START_MS,
+                last_used_at_ms: None,
+            }],
+            START_MS,
+        )
+        .expect("store the example passkey");
+
+        let register = harness.app.handle(&request(
+            "POST",
+            "/api/v1/admin/security/passkey/register/start",
+            None,
+            &[
+                ("content-type", "application/json"),
+                ("cookie", cookie.as_str()),
+                ("host", "lanx.example.com"),
+                ("x-forwarded-host", "lanx.example.com:8443"),
+            ],
+            br#"{"name":"Example Key"}"#,
+            false,
+        ));
+        assert_eq!(register.status, 200);
+        let register_json = body_json(&register);
+        assert_eq!(register_json["rp"]["id"], "lanx.example.com");
+        assert_eq!(register_json["user"]["displayName"], ADMIN_USERNAME);
+        assert_eq!(
+            register_json["pubKeyCredParams"],
+            serde_json::json!([{"type": "public-key", "alg": -7}])
+        );
+        assert_eq!(
+            register_json["excludeCredentials"],
+            serde_json::json!([{"id": "example-credential-id", "type": "public-key"}])
+        );
+        assert!(register_json["authenticatorSelection"].is_object());
+        assert_eq!(register_json["attestation"], "none");
+        assert!(register_json["challenge"].as_str().is_some());
+
+        let login_start = harness.app.handle(&request(
+            "POST",
+            "/api/v1/auth/passkey/start",
+            None,
+            &[
+                ("content-type", "application/json"),
+                ("host", "lanx.example.com"),
+            ],
+            b"{}",
+            false,
+        ));
+        assert_eq!(login_start.status, 200);
+        let login_json = body_json(&login_start);
+        assert_eq!(login_json["rpId"], "lanx.example.com");
+        assert_eq!(
+            login_json["allowCredentials"],
+            serde_json::json!([{"id": "example-credential-id", "type": "public-key"}])
+        );
+        assert!(login_json["challenge"].as_str().is_some());
     }
 }

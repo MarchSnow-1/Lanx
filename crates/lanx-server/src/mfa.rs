@@ -475,6 +475,7 @@ fn verify_client_data(
     client_data_bytes: &[u8],
     expected_type: &str,
     expected_challenge: &str,
+    rp_id: &str,
 ) -> Result<(), &'static str> {
     let parsed: ClientDataJson =
         serde_json::from_slice(client_data_bytes).map_err(|_| "invalid_client_data")?;
@@ -484,8 +485,23 @@ fn verify_client_data(
     if !constant_time_eq_bytes(parsed.challenge.as_bytes(), expected_challenge.as_bytes()) {
         return Err("challenge_mismatch");
     }
-    if !(parsed.origin.starts_with("https://") || parsed.origin.starts_with("http://")) {
+    let origin = url::Url::parse(&parsed.origin).map_err(|_| "invalid_origin")?;
+    if !matches!(origin.scheme(), "https" | "http") {
         return Err("invalid_origin");
+    }
+    let Some(origin_host) = origin.host_str() else {
+        return Err("invalid_origin");
+    };
+    let origin_host = origin_host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    let rp_id = rp_id
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if origin_host != rp_id && !origin_host.ends_with(&format!(".{rp_id}")) {
+        return Err("origin_mismatch");
     }
     Ok(())
 }
@@ -518,7 +534,12 @@ pub fn verify_passkey_registration(
     rp_id: &str,
 ) -> Result<(Vec<u8>, Vec<u8>, u32), &'static str> {
     let client_data_bytes = base64url_decode(client_data_b64).ok_or("invalid_client_data_b64")?;
-    verify_client_data(&client_data_bytes, "webauthn.create", expected_challenge)?;
+    verify_client_data(
+        &client_data_bytes,
+        "webauthn.create",
+        expected_challenge,
+        rp_id,
+    )?;
 
     let attestation_bytes =
         base64url_decode(attestation_object_b64).ok_or("invalid_attestation_b64")?;
@@ -552,7 +573,12 @@ pub fn verify_passkey_assertion(
     public_key_sec1: &[u8],
 ) -> Result<u32, &'static str> {
     let client_data_bytes = base64url_decode(client_data_b64).ok_or("invalid_client_data_b64")?;
-    verify_client_data(&client_data_bytes, "webauthn.get", expected_challenge)?;
+    verify_client_data(
+        &client_data_bytes,
+        "webauthn.get",
+        expected_challenge,
+        rp_id,
+    )?;
 
     let auth_data = base64url_decode(authenticator_data_b64).ok_or("invalid_auth_data_b64")?;
     let sign_count = verify_auth_data_rp_and_up(&auth_data, rp_id)?;
@@ -834,6 +860,56 @@ mod tests {
         assert_eq!(
             uri,
             "otpauth://totp/Lanx:example?secret=JBSWY3DPEHPK3PXP&issuer=Lanx"
+        );
+    }
+
+    #[test]
+    fn client_data_origin_must_match_the_relying_party() {
+        let challenge = "example-challenge";
+        let client_data = |origin: &str| {
+            serde_json::json!({
+                "type": "webauthn.get",
+                "challenge": challenge,
+                "origin": origin,
+            })
+            .to_string()
+            .into_bytes()
+        };
+        assert!(
+            verify_client_data(
+                &client_data("https://example.com"),
+                "webauthn.get",
+                challenge,
+                "example.com"
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_client_data(
+                &client_data("https://sub.example.com:8443"),
+                "webauthn.get",
+                challenge,
+                "example.com"
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            verify_client_data(
+                &client_data("https://other.example"),
+                "webauthn.get",
+                challenge,
+                "example.com"
+            ),
+            Err("origin_mismatch")
+        );
+        assert_eq!(
+            verify_client_data(
+                &client_data("ftp://example.com"),
+                "webauthn.get",
+                challenge,
+                "example.com"
+            ),
+            Err("invalid_origin")
         );
     }
 }
