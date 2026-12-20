@@ -2,7 +2,7 @@
 //!
 //! Local service probing schedules HTTP, HTTPS, TCP and ICMP probes from actions returned in report acknowledgements and includes results in the next report; all target hostname resolution goes through a concurrency-bounded resolver and waits only until the action timeout_ms deadline, keeping every connect and probe within that timeout so slow resolutions or targets do not block the main loop; ICMP relies on the operating system allowing ICMP sockets, and when permissions are missing or the platform does not support them the probe returns ok=false with fixed text instead of terminating the process; HTTP(S) probes read only the status line and size-bounded response headers, skip the response body and disable redirects
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,6 +19,9 @@ use lanx_proto::{
 /// 同时运行的服务探测线程上限
 /// Upper bound on concurrently running service probe threads
 const MAX_IN_FLIGHT_PROBES: usize = 8;
+/// 常驻探测工作线程数量，复用线程避免每次探测创建与销毁线程栈
+/// Number of persistent probe worker threads reused to avoid spawning and tearing down thread stacks on every probe
+const PROBE_WORKER_THREADS: usize = 4;
 /// 探测工作线程的栈大小
 /// Stack size of the probe worker thread
 const PROBE_WORKER_STACK_BYTES: usize = 1024 * 1024;
@@ -597,6 +600,7 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
     let mut plan = ProbePlan::new();
     let mut generation: u64 = 0;
     let in_flight = Arc::new(AtomicUsize::new(0));
+    let pool = ProbePool::new(PROBE_WORKER_THREADS);
     loop {
         let now = Instant::now();
         let running = in_flight.load(Ordering::Relaxed);
@@ -640,23 +644,110 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
             let outcome_sender = outcomes.clone();
             let in_flight_counter = Arc::clone(&in_flight);
             in_flight.fetch_add(1, Ordering::Relaxed);
-            let spawned = thread::Builder::new()
+            if !pool.submit(ProbeTask {
+                action,
+                fingerprint,
+                generation: outcome_generation,
+                outcomes: outcome_sender,
+                in_flight: in_flight_counter,
+            }) {
+                in_flight.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+    }
+    pool.shutdown();
+}
+
+struct ProbeTask {
+    action: ServiceAction,
+    fingerprint: u64,
+    generation: u64,
+    outcomes: Sender<ProbeOutcome>,
+    in_flight: Arc<AtomicUsize>,
+}
+
+struct ProbeQueue {
+    tasks: VecDeque<ProbeTask>,
+    closed: bool,
+}
+
+// 固定大小的服务探测线程池，避免每个探测周期反复创建线程和 1 MiB 线程栈
+// Fixed-size service probe thread pool that avoids creating a thread and 1 MiB stack on every probe cycle
+struct ProbePool {
+    shared: Arc<(Mutex<ProbeQueue>, Condvar)>,
+    workers: Vec<thread::JoinHandle<()>>,
+}
+
+impl ProbePool {
+    fn new(size: usize) -> Self {
+        let shared = Arc::new((
+            Mutex::new(ProbeQueue {
+                tasks: VecDeque::new(),
+                closed: false,
+            }),
+            Condvar::new(),
+        ));
+        let mut workers = Vec::with_capacity(size);
+        for _ in 0..size {
+            let worker_shared = Arc::clone(&shared);
+            if let Ok(handle) = thread::Builder::new()
                 .name("lanx-probe-task".to_owned())
                 .stack_size(PROBE_THREAD_STACK_BYTES)
                 .spawn(move || {
-                    let checked_ms = unix_timestamp_ms().unwrap_or(1);
-                    let result = execute_action(&action, checked_ms);
-                    let _ = outcome_sender.send(ProbeOutcome {
-                        generation: outcome_generation,
-                        action_id: action.id.clone(),
-                        fingerprint,
-                        result,
-                    });
-                    in_flight_counter.fetch_sub(1, Ordering::Relaxed);
-                });
-            if spawned.is_err() {
-                in_flight.fetch_sub(1, Ordering::Relaxed);
+                    let (lock, notify) = &*worker_shared;
+                    loop {
+                        let task = {
+                            let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+                            while queue.tasks.is_empty() && !queue.closed {
+                                queue = notify.wait(queue).unwrap_or_else(|e| e.into_inner());
+                            }
+                            if let Some(task) = queue.tasks.pop_front() {
+                                task
+                            } else {
+                                break;
+                            }
+                        };
+                        let checked_ms = unix_timestamp_ms().unwrap_or(1);
+                        let result = execute_action(&task.action, checked_ms);
+                        let _ = task.outcomes.send(ProbeOutcome {
+                            generation: task.generation,
+                            action_id: task.action.id.clone(),
+                            fingerprint: task.fingerprint,
+                            result,
+                        });
+                        task.in_flight.fetch_sub(1, Ordering::Relaxed);
+                    }
+                })
+            {
+                workers.push(handle);
             }
+        }
+        Self { shared, workers }
+    }
+
+    fn submit(&self, task: ProbeTask) -> bool {
+        if self.workers.is_empty() {
+            return false;
+        }
+        let (lock, notify) = &*self.shared;
+        let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if queue.closed {
+            return false;
+        }
+        queue.tasks.push_back(task);
+        notify.notify_one();
+        true
+    }
+
+    fn shutdown(self) {
+        let (lock, notify) = &*self.shared;
+        {
+            let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+            queue.closed = true;
+        }
+        notify.notify_all();
+        for handle in self.workers {
+            let _ = handle.join();
         }
     }
 }
@@ -763,6 +854,37 @@ fn http_target_matches(kind: &str, target: &str) -> bool {
 
 /// 通过 HTTP(S) 客户端执行 GET，2xx 与 3xx 视为成功，不跟随重定向
 /// Execute a GET through the HTTP(S) client, treating 2xx and 3xx as success without following redirects
+/// 构建使用指定解析器的 HTTP(S) 探测客户端，复用连接池与 TLS 配置
+/// Build an HTTP(S) probe client with the given resolver to reuse the connection pool and TLS configuration
+fn build_http_agent(resolver: &Arc<dyn HostResolver>) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .proxy(None)
+        .max_response_header_size(MAX_PROBE_RESPONSE_HEADER_BYTES)
+        .input_buffer_size(MAX_PROBE_INPUT_BUFFER_BYTES)
+        .output_buffer_size(MAX_PROBE_OUTPUT_BUFFER_BYTES)
+        .build();
+    // 自定义解析器替换默认系统解析，使解析等待受整体动作截止时间约束并把解析线程限制在共享槽位内
+    // The custom resolver replaces default system resolution so resolution waits stay within the overall action deadline and lookup threads stay within shared slots
+    ureq::Agent::with_parts(
+        config,
+        ureq::unversioned::transport::DefaultConnector::new(),
+        ProbeResolver {
+            resolver: Arc::clone(resolver),
+        },
+    )
+}
+
+fn shared_http_agent(resolver: &Arc<dyn HostResolver>) -> ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    if Arc::ptr_eq(resolver, &shared_resolver()) {
+        AGENT.get_or_init(|| build_http_agent(resolver)).clone()
+    } else {
+        build_http_agent(resolver)
+    }
+}
+
 fn probe_http(
     kind: &str,
     target: &str,
@@ -778,25 +900,14 @@ fn probe_http(
     let Some(remaining) = remaining_until(deadline) else {
         return Err("timeout");
     };
-    let config = ureq::Agent::config_builder()
+    let agent = shared_http_agent(resolver);
+    match agent
+        .get(target)
+        .config()
         .timeout_global(Some(remaining))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .proxy(None)
-        .max_response_header_size(MAX_PROBE_RESPONSE_HEADER_BYTES)
-        .input_buffer_size(MAX_PROBE_INPUT_BUFFER_BYTES)
-        .output_buffer_size(MAX_PROBE_OUTPUT_BUFFER_BYTES)
-        .build();
-    // 自定义解析器替换默认系统解析，使解析等待受整体动作截止时间约束并把解析线程限制在共享槽位内
-    // The custom resolver replaces default system resolution so resolution waits stay within the overall action deadline and lookup threads stay within shared slots
-    let agent = ureq::Agent::with_parts(
-        config,
-        ureq::unversioned::transport::DefaultConnector::new(),
-        ProbeResolver {
-            resolver: Arc::clone(resolver),
-        },
-    );
-    match agent.get(target).call() {
+        .build()
+        .call()
+    {
         Ok(response) => {
             let status = response.status().as_u16();
             // 只读取状态行与受 16 KiB 上限约束的响应头，响应体不读取，连接随响应释放
