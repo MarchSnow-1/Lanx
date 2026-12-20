@@ -69,6 +69,19 @@ test('agentToml carries the server URL, agent id and token', () => {
   assert.ok(toml.includes('timeout_seconds = 5'));
 });
 
+test('serverToml adds a web TLS section with normalized certificate paths', () => {
+  const username = randomAdminUsername();
+  const hash = passwordHash('example-password-value', randomBytes(16));
+  const toml = serverToml(9443, username, hash, 'example/lanx.db', 9529, {
+    cert: 'example\\tls\\cert.pem',
+    key: 'example\\tls\\key.pem',
+  });
+  assert.ok(toml.includes('[web.tls]'));
+  assert.ok(toml.includes('cert = "example/tls/cert.pem"'));
+  assert.ok(toml.includes('key = "example/tls/key.pem"'));
+  assert.ok(toml.indexOf('[web.tls]') < toml.indexOf('[agent]'));
+});
+
 test('importing dev.mjs does not start the development processes', () => {
   const loaded = spawnSync(
     process.execPath,

@@ -10,6 +10,7 @@
 | `npm run build:all` | 构建当前宿主可产出的全部发布目标，跳过或失败的目标会打印原因 |
 | `npm run dev` | 快速 debug 构建（启用 `dev-quick-login` 特性）并启动宿主服务端与一个宿主 `lanx-agent` |
 | `npm run dev1` | 在 `npm run dev` 基础上追加 `--wsl`，在 WSL 内额外启动一个连接宿主服务端的 Linux `lanx-agent` |
+| `npm run dev-tls` | 在 `npm run dev` 基础上为 Web 监听启用自签 HTTPS 证书，便于在浏览器里测试通行密钥 |
 
 `scripts/build.mjs` 发布目标矩阵：
 

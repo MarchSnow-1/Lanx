@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 // Lanx 开发启动入口：自动构建当前平台，启动宿主服务端与一个宿主子 lanx-agent，保持运行并在控制台显示登录地址、随机管理员用户名与密码、Agent 信息
-// 传入 --wsl 时在同一宿主服务端上额外启动一个 WSL 内的 Linux lanx-agent；所有 Agent 都连接宿主服务端，按 Ctrl+C 统一停止并清理
+// 传入 --wsl 时在同一宿主服务端上额外启动一个 WSL 内的 Linux lanx-agent；传入 --tls 时用自签证书把 Web 监听切到 HTTPS，便于验证通行密钥
+// 所有 Agent 都连接宿主服务端，按 Ctrl+C 统一停止并清理
 //
 // Lanx development launcher: build the current platform, start the host server and one child lanx-agent, stay running, and print the Web URL, random admin username and password, and agent details
-// With --wsl, start one additional Linux lanx-agent inside WSL against the same host server; every agent connects to the host server and Ctrl+C stops and cleans up everything
+// With --wsl, start one additional Linux lanx-agent inside WSL against the same host server
+// With --tls, put the Web listener behind a self-signed HTTPS certificate so passkeys can be tested in a browser
+// Every agent connects to the host server and Ctrl+C stops and cleans up everything
 
 import { spawn, spawnSync } from 'node:child_process';
 import { argon2Sync, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -17,6 +22,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const isWindows = process.platform === 'win32';
 const runRoot = join(repoRoot, '.dev', 'dev-run');
 const wantWsl = process.argv.includes('--wsl');
+const wantTls = process.argv.includes('--tls');
 const hostTargets = {
   'win32:x64': 'x86_64-pc-windows-msvc',
   'win32:arm64': 'aarch64-pc-windows-msvc',
@@ -83,11 +89,21 @@ function sqliteDsn(path) {
   return `sqlite://${path.replace(/\\/gu, '/')}`;
 }
 
-export function serverToml(port, username, hash, dbPath, agentPort = port) {
-  return [
+export function serverToml(port, username, hash, dbPath, agentPort = port, tls = null) {
+  const lines = [
     '[web]',
     `listen = ${tomlString(`127.0.0.1:${port}`)}`,
     'public_homepage = true',
+  ];
+  if (tls) {
+    lines.push(
+      '',
+      '[web.tls]',
+      `cert = ${tomlString(String(tls.cert).replace(/\\/gu, '/'))}`,
+      `key = ${tomlString(String(tls.key).replace(/\\/gu, '/'))}`,
+    );
+  }
+  lines.push(
     '',
     '[agent]',
     `listen = ${tomlString(`127.0.0.1:${agentPort}`)}`,
@@ -103,7 +119,76 @@ export function serverToml(port, username, hash, dbPath, agentPort = port) {
     '[limits]',
     'min_report_interval_ms = 0',
     '',
-  ].join('\n');
+  );
+  return lines.join('\n');
+}
+
+function findOpenssl() {
+  const candidates = [];
+  if (process.env.OPENSSL_BIN) {
+    candidates.push(process.env.OPENSSL_BIN);
+  }
+  candidates.push('openssl');
+  if (isWindows) {
+    const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const programFilesX86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)';
+    candidates.push(
+      join(programFiles, 'Git', 'usr', 'bin', 'openssl.exe'),
+      join(programFiles, 'Git', 'mingw64', 'bin', 'openssl.exe'),
+      join(programFilesX86, 'Git', 'usr', 'bin', 'openssl.exe'),
+      join(programFilesX86, 'Git', 'mingw64', 'bin', 'openssl.exe'),
+    );
+  }
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const probe = spawnSync(candidate, ['version'], {
+      stdio: 'ignore',
+      windowsHide: true,
+      timeout: 15000,
+    });
+    if (!probe.error && probe.status === 0) {
+      return candidate;
+    }
+  }
+  throw new Error(
+    'openssl was not found; install OpenSSL or set OPENSSL_BIN and rerun npm run dev-tls',
+  );
+}
+
+export function generateSelfSignedCertificate(directory, openssl = findOpenssl()) {
+  mkdirSync(directory, { recursive: true });
+  const cert = join(directory, 'cert.pem');
+  const key = join(directory, 'key.pem');
+  const result = spawnSync(
+    openssl,
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '30',
+      '-keyout',
+      key,
+      '-out',
+      cert,
+      '-subj',
+      '/CN=localhost',
+      '-addext',
+      'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1',
+    ],
+    { encoding: 'utf8', windowsHide: true, timeout: 60000 },
+  );
+  if (result.error || result.status !== 0 || !existsSync(cert) || !existsSync(key)) {
+    throw new Error(
+      `failed to generate a self-signed certificate with openssl: ${result.stderr?.trim() || result.error?.message || `exit ${result.status}`}`,
+    );
+  }
+  if (!isWindows) {
+    chmodSync(key, 0o600);
+  }
+  return { cert, key };
 }
 
 export function agentToml(server, agentId, token) {
@@ -227,28 +312,50 @@ async function waitFor(description, timeoutMs, probe) {
   throw new Error(`${description} timed out${lastError ? `: ${lastError}` : ''}`);
 }
 
-async function httpJson(base, path, { method = 'GET', cookie, body } = {}) {
+async function httpJson(base, path, { method = 'GET', cookie, body, ca } = {}) {
+  const url = new URL(`${base}${path}`);
+  const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
   const headers = {};
   if (cookie) {
     headers.Cookie = cookie;
   }
-  if (body !== undefined) {
+  if (payload !== undefined) {
     headers['Content-Type'] = 'application/json';
+    headers['Content-Length'] = String(payload.length);
   }
-  const response = await fetch(`${base}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
+  return new Promise((resolveJson, rejectJson) => {
+    const client = request(
+      url,
+      { method, headers, ca, timeout: 5000 },
+      (response) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let json = null;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            json = null;
+          }
+          resolveJson({
+            status: response.statusCode ?? 0,
+            json,
+            headers: response.headers,
+          });
+        });
+      },
+    );
+    client.on('timeout', () => {
+      client.destroy(new Error('request timed out'));
+    });
+    client.on('error', rejectJson);
+    if (payload !== undefined) {
+      client.write(payload);
+    }
+    client.end();
   });
-  const text = await response.text();
-  let json = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = null;
-  }
-  return { status: response.status, json, headers: response.headers };
 }
 
 function wslPath(distro, winPath) {
@@ -409,15 +516,31 @@ async function main() {
   }
 
   const port = await getFreePort();
+  let agentPort = port;
+  if (wantTls) {
+    do {
+      agentPort = await getFreePort();
+    } while (agentPort === port);
+  }
   const adminUsername = randomAdminUsername();
   const password = randomPassword();
   const hash = passwordHash(password, randomBytes(16));
-  const base = `http://127.0.0.1:${port}`;
+  const base = `${wantTls ? 'https' : 'http'}://${wantTls ? 'localhost' : '127.0.0.1'}:${port}`;
+  const apiBase = `${wantTls ? 'https' : 'http'}://127.0.0.1:${port}`;
+  const agentBase = `http://127.0.0.1:${agentPort}`;
   const serverConfig = join(runRoot, 'server.toml');
   const dbPath = join(runRoot, 'lanx.db');
   rmSync(runRoot, { recursive: true, force: true });
   mkdirSync(runRoot, { recursive: true });
-  writeFileSync(serverConfig, serverToml(port, adminUsername, hash, dbPath));
+  const tls = wantTls ? generateSelfSignedCertificate(join(runRoot, 'tls')) : null;
+  if (tls) {
+    console.log(`[dev] TLS certificate: ${tls.cert} (self-signed; accept the browser warning)`);
+  }
+  const tlsCa = tls ? readFileSync(tls.cert) : undefined;
+  writeFileSync(
+    serverConfig,
+    serverToml(port, adminUsername, hash, dbPath, agentPort, tls ? { cert: tls.cert, key: tls.key } : null),
+  );
   if (!isWindows) {
     chmodSync(serverConfig, 0o600);
   }
@@ -447,28 +570,35 @@ async function main() {
       if (server.exitCode !== null) {
         throw new Error(`server exited (${server.exitCode})`);
       }
-      const response = await httpJson(base, '/api/v1/health');
+      const response = await httpJson(apiBase, '/api/v1/health', { ca: tlsCa });
       return response.status === 200;
     });
 
-    const login = await httpJson(base, '/api/v1/auth/login', {
+    const login = await httpJson(apiBase, '/api/v1/auth/login', {
       method: 'POST',
       body: { username: adminUsername, password },
+      ca: tlsCa,
     });
     if (login.status !== 200 || login.json?.ok !== true) {
       throw new Error(`login failed: status ${login.status} body ${JSON.stringify(login.json)}`);
     }
-    const setCookie = login.headers.getSetCookie?.() ?? [];
+    const setCookieHeader = login.headers['set-cookie'];
+    const setCookie = Array.isArray(setCookieHeader)
+      ? setCookieHeader
+      : setCookieHeader
+        ? [setCookieHeader]
+        : [];
     const cookie = setCookie[0]?.split(';')[0] ?? '';
     if (!cookie) {
       throw new Error('login did not return a session cookie');
     }
 
     const createAgent = async () => {
-      const response = await httpJson(base, '/api/v1/admin/agents', {
+      const response = await httpJson(apiBase, '/api/v1/admin/agents', {
         method: 'POST',
         cookie,
         body: {},
+        ca: tlsCa,
       });
       const token = response.json?.token;
       const agentId = response.json?.agent_id;
@@ -487,7 +617,10 @@ async function main() {
     const hostAgentDir = join(runRoot, 'agents', hostAgentInfo.agentId);
     mkdirSync(hostAgentDir, { recursive: true });
     const hostAgentConfig = join(hostAgentDir, 'agent.toml');
-    writeFileSync(hostAgentConfig, agentToml(base, hostAgentInfo.agentId, hostAgentInfo.token));
+    writeFileSync(
+      hostAgentConfig,
+      agentToml(agentBase, hostAgentInfo.agentId, hostAgentInfo.token),
+    );
     if (!isWindows) {
       chmodSync(hostAgentConfig, 0o600);
     }
@@ -514,7 +647,7 @@ async function main() {
       const wslAgentInfo = await createAgent();
       wslAgent = startWslAgent(
         wslDistro,
-        port,
+        agentPort,
         wslAgentInfo.agentId,
         wslAgentInfo.token,
         linuxDebugAgentPath,
@@ -531,11 +664,15 @@ async function main() {
 
     const expected = wslAgent ? 2 : 1;
     await waitFor('agents online', 30000, async () => {
-      const response = await httpJson(base, '/api/v1/public/agents');
+      const response = await httpJson(apiBase, '/api/v1/public/agents', {
+        ca: tlsCa,
+      });
       const agents = response.json?.agents ?? [];
       return agents.filter((agent) => agent.online === true).length >= expected;
     });
-    const agents = await httpJson(base, '/api/v1/public/agents');
+    const agents = await httpJson(apiBase, '/api/v1/public/agents', {
+      ca: tlsCa,
+    });
     for (const agent of agents.json?.agents ?? []) {
       if (agent.online === true) {
         console.log(`[dev] online: ${agent.agent_id} (${agent.hostname || 'pending hostname'})`);
