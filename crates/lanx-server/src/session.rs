@@ -7,8 +7,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::net::IpAddr;
-use std::sync::Mutex;
-use std::sync::MutexGuard;
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 
 #[cfg(test)]
 use argon2::Algorithm;
@@ -370,6 +369,42 @@ pub fn extract_session_id<'a>(cookie_values: impl Iterator<Item = &'a str>) -> O
     None
 }
 
+/// 同时允许执行的 Argon2id 计算上限，限制并发登录或改密时的瞬时内存峰值（约 2 × 19 MiB）
+/// Maximum concurrent Argon2id operations, bounding the transient memory peak during concurrent logins or password updates (about 2 x 19 MiB)
+const MAX_CONCURRENT_ARGON2: usize = 2;
+
+struct Argon2Limiter {
+    active: Mutex<usize>,
+    available: Condvar,
+}
+
+struct Argon2Guard(&'static Argon2Limiter);
+
+impl Drop for Argon2Guard {
+    fn drop(&mut self) {
+        let mut active = self.0.active.lock().unwrap_or_else(|e| e.into_inner());
+        *active = active.saturating_sub(1);
+        self.0.available.notify_one();
+    }
+}
+
+fn acquire_argon2_slot() -> Argon2Guard {
+    static LIMITER: OnceLock<Argon2Limiter> = OnceLock::new();
+    let limiter = LIMITER.get_or_init(|| Argon2Limiter {
+        active: Mutex::new(0),
+        available: Condvar::new(),
+    });
+    let mut active = limiter.active.lock().unwrap_or_else(|e| e.into_inner());
+    while *active >= MAX_CONCURRENT_ARGON2 {
+        active = limiter
+            .available
+            .wait(active)
+            .unwrap_or_else(|e| e.into_inner());
+    }
+    *active += 1;
+    Argon2Guard(limiter)
+}
+
 /// 管理员用户名与 Argon2id 口令哈希，未配置时登录不可用
 /// Admin username and Argon2id password hash; login is unavailable when they are not configured
 pub struct AdminCredentials {
@@ -414,6 +449,7 @@ impl AdminCredentials {
         };
         let password_ok = PasswordHash::new(expected_hash)
             .map(|parsed| {
+                let _slot = acquire_argon2_slot();
                 Argon2::default()
                     .verify_password(password.as_bytes(), &parsed)
                     .is_ok()
@@ -453,6 +489,7 @@ pub fn hash_admin_password(password: &str) -> Option<String> {
     let mut salt_bytes = [0u8; 16];
     getrandom::fill(&mut salt_bytes).ok()?;
     let salt = SaltString::encode_b64(&salt_bytes).ok()?;
+    let _slot = acquire_argon2_slot();
     Argon2::default()
         .hash_password(password.as_bytes(), &salt)
         .ok()
