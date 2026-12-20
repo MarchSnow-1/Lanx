@@ -84,6 +84,9 @@ describe("admin server groups", () => {
 			"example-group",
 		);
 		await user.click(within(dialog).getByTestId("admin-group-agents"));
+		const list = await screen.findByTestId("admin-group-agents-list");
+		expect(dialog).toContainElement(list);
+		expect(list.closest("[data-radix-scroll-area-viewport]")).toBeNull();
 		await user.click(
 			await screen.findByTestId("admin-group-agents-option-example-agent-01"),
 		);
