@@ -595,7 +595,11 @@ export default function ServerPage() {
 					</TableBody>
 				</Table>
 			</div>
-			<AgentTokenDialog issued={issued} onClose={() => setIssued(null)} />
+			<AgentTokenDialog
+				issued={issued}
+				onClose={() => setIssued(null)}
+				onAgentUpdated={refresh}
+			/>
 			<AgentDetailDialog
 				agent={detailAgent}
 				open={detailAgent !== null}

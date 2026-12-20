@@ -1,16 +1,20 @@
 // Agent 凭据弹窗：展示 token、agent.toml 与一键安装脚本，创建、轮换和获取安装链接共用
 // Agent credential dialog: shows the token, agent.toml and one-line install scripts for create, rotate and install-link flows
 
-import { ArrowDown, ArrowUp, Check, Copy } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { updateAgentDisplayName } from "@/admin/api/agents";
 import { useAdminSettings } from "@/admin/hooks/useSettings";
 import {
 	type AgentInstallOs,
 	buildAgentInstallCommand,
 } from "@/admin/lib/agent-install";
 import { buildAgentToml, needsAllowInsecure } from "@/admin/lib/agent-toml";
+import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { copyToClipboard } from "@/admin/lib/utils";
+import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
 import type { IssuedAgentCredential } from "@/admin/types/admin";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -18,7 +22,6 @@ import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "./ui/dialog";
@@ -58,9 +61,11 @@ function deriveWsOrigin(origin: string): string {
 export function AgentTokenDialog({
 	issued,
 	onClose,
+	onAgentUpdated,
 }: {
 	issued: IssuedCredentialState | null;
 	onClose: () => void;
+	onAgentUpdated?: () => void;
 }) {
 	const { t, i18n } = useAdminTranslation();
 	const { settings } = useAdminSettings();
@@ -70,6 +75,8 @@ export function AgentTokenDialog({
 	const [autoUpdate, setAutoUpdate] = useState(true);
 	const [allowInsecure, setAllowInsecure] = useState(false);
 	const [channels, setChannels] = useState<ReportChannelItem[]>([]);
+	const [nickname, setNickname] = useState("");
+	const [nicknameSaving, setNicknameSaving] = useState(false);
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
 
@@ -84,10 +91,14 @@ export function AgentTokenDialog({
 		if (!issued) {
 			setCopied(null);
 			setFailed(false);
+			setNickname("");
+			setNicknameSaving(false);
 			return;
 		}
 		setCopied(null);
 		setFailed(false);
+		setNickname("");
+		setNicknameSaving(false);
 		setOs("linux");
 		setAutoUpdate(true);
 		const httpUrl = settings.report_http_url.trim() || origin;
@@ -151,6 +162,7 @@ export function AgentTokenDialog({
 	};
 
 	const moveChannel = (index: number, delta: -1 | 1) => {
+		if (!channels[index]?.enabled) return;
 		const target = index + delta;
 		if (target < 0 || target >= channels.length) return;
 		setChannels((current) => {
@@ -206,6 +218,26 @@ export function AgentTokenDialog({
 		timer.current = setTimeout(() => setCopied(null), 2000);
 	};
 
+	const handleSaveNickname = async () => {
+		if (!issued || issued.mode !== "created" || nicknameSaving) return;
+		const trimmed = nickname.trim();
+		if (utf8ByteLength(trimmed) > 128 || hasControlCharacter(trimmed)) {
+			toast.error(t("Validation.InvalidForm"));
+			return;
+		}
+		setNicknameSaving(true);
+		try {
+			await updateAgentDisplayName(issued.credential.agent_id, trimmed || null);
+			setNickname(trimmed);
+			toast.success(t("Admin.Saved"));
+			onAgentUpdated?.();
+		} catch (caught) {
+			toast.error(adminErrorMessage(caught));
+		} finally {
+			setNicknameSaving(false);
+		}
+	};
+
 	return (
 		<Dialog
 			open={issued !== null}
@@ -227,6 +259,40 @@ export function AgentTokenDialog({
 						</DialogHeader>
 						<ScrollArea className="max-h-[calc(100dvh-13rem)] pr-3">
 							<div className="space-y-4">
+								{issued.mode === "created" && (
+									<div className="space-y-1.5">
+										<Label htmlFor="admin-agent-nickname">
+											{t("Admin.AgentNickname")}
+										</Label>
+										<div className="flex items-center gap-2">
+											<Input
+												id="admin-agent-nickname"
+												data-testid="admin-agent-nickname"
+												value={nickname}
+												placeholder={t("Admin.PlaceholderServerName")}
+												disabled={nicknameSaving}
+												maxLength={128}
+												onChange={(event) => setNickname(event.target.value)}
+											/>
+											<Button
+												type="button"
+												size="sm"
+												disabled={nicknameSaving}
+												data-testid="admin-agent-nickname-save"
+												onClick={() => void handleSaveNickname()}
+											>
+												{nicknameSaving ? (
+													<Loader2
+														className="size-4 animate-spin"
+														aria-hidden="true"
+													/>
+												) : (
+													t("Admin.Save")
+												)}
+											</Button>
+										</div>
+									</div>
+								)}
 								<div className="space-y-1.5">
 									<Label>{t("Admin.TokenLabel")}</Label>
 									<div className="relative">
@@ -297,7 +363,7 @@ export function AgentTokenDialog({
 														className="size-8"
 														data-testid={`admin-channel-up-${channel.id}`}
 														aria-label={t("Admin.MoveUp")}
-														disabled={index === 0}
+														disabled={!channel.enabled || index === 0}
 														onClick={() => moveChannel(index, -1)}
 													>
 														<ArrowUp className="size-3.5" aria-hidden="true" />
@@ -309,7 +375,9 @@ export function AgentTokenDialog({
 														className="size-8"
 														data-testid={`admin-channel-down-${channel.id}`}
 														aria-label={t("Admin.MoveDown")}
-														disabled={index === channels.length - 1}
+														disabled={
+															!channel.enabled || index === channels.length - 1
+														}
 														onClick={() => moveChannel(index, 1)}
 													>
 														<ArrowDown
@@ -462,11 +530,6 @@ export function AgentTokenDialog({
 								</p>
 							</div>
 						</ScrollArea>
-						<DialogFooter>
-							<Button type="button" onClick={onClose}>
-								{t("Close")}
-							</Button>
-						</DialogFooter>
 					</>
 				) : null}
 			</DialogContent>

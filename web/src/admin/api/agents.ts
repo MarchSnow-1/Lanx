@@ -124,6 +124,18 @@ export async function updateAgentMetadata(
 	return normalizeMetadata(record.metadata ?? record);
 }
 
+// 局部更新节点昵称，服务端保留未传入的其他元数据字段
+// Partially update the agent nickname while the server keeps other metadata fields unchanged
+export async function updateAgentDisplayName(
+	agentId: string,
+	displayName: string | null,
+): Promise<void> {
+	await adminRequest(
+		`/api/v1/admin/agents/${encodeURIComponent(agentId)}/metadata`,
+		{ method: "POST", body: { display_name: displayName } },
+	);
+}
+
 // 局部更新显示权重，服务端保留未传入的其他元数据字段
 // Partially update display weight while the server keeps all other metadata fields unchanged
 export async function updateAgentDisplayIndex(
