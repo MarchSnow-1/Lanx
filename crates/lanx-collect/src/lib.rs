@@ -15,9 +15,10 @@ use lanx_proto::{
     Metrics, NetworkMetrics, ProcessMetrics,
 };
 use sysinfo::{
-    CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
-    ProcessesToUpdate, RefreshKind, System,
+    CpuRefreshKind, DiskRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System,
 };
+#[cfg(not(target_os = "linux"))]
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
 
 /// 磁盘基线的键：设备名与挂载点
 /// Key of a disk baseline: device name and mount point
@@ -61,6 +62,7 @@ pub struct Collector {
     disks: Option<Disks>,
     networks: Option<Networks>,
     disk_baselines: HashMap<DiskKey, DiskBaseline>,
+    disk_baselines_scratch: HashMap<DiskKey, DiskBaseline>,
     network_baselines: HashMap<OsString, NetworkBaseline>,
     host_details: HostDetails,
     last_sample: Instant,
@@ -82,6 +84,7 @@ impl Collector {
             disks: Disks::new_with_refreshed_list_specifics(disk_refresh_kind()).ok(),
             networks: Networks::new_with_refreshed_list().ok(),
             disk_baselines: HashMap::new(),
+            disk_baselines_scratch: HashMap::new(),
             network_baselines: HashMap::new(),
             host_details,
             last_sample: Instant::now(),
@@ -217,7 +220,8 @@ impl Collector {
         };
 
         disks.refresh_specifics(true, disk_refresh_kind());
-        let mut next_baselines = HashMap::with_capacity(disks.len());
+        let mut next_baselines = std::mem::take(&mut self.disk_baselines_scratch);
+        next_baselines.clear();
         let mut metrics = Vec::with_capacity(disks.len().min(MAX_DISKS));
 
         for disk in disks.iter().take(MAX_DISKS) {
@@ -265,7 +269,7 @@ impl Collector {
             });
         }
 
-        self.disk_baselines = next_baselines;
+        self.disk_baselines_scratch = std::mem::replace(&mut self.disk_baselines, next_baselines);
         metrics
     }
 
@@ -343,18 +347,41 @@ impl Collector {
     /// 刷新进程列表并读取总数，刷新失败时返回 None
     /// Refresh the process list and read the total; return None when the refresh fails
     fn collect_processes(&mut self) -> Option<ProcessMetrics> {
-        let system = self.system.as_mut()?;
-        let updated = system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            process_refresh_kind(),
-        );
-        if updated == 0 {
-            return None;
+        #[cfg(target_os = "linux")]
+        {
+            count_linux_processes().map(|total| ProcessMetrics { total })
         }
-        let total = u32::try_from(system.processes().len()).unwrap_or(u32::MAX);
-        Some(ProcessMetrics { total })
+        #[cfg(not(target_os = "linux"))]
+        {
+            let system = self.system.as_mut()?;
+            let updated = system.refresh_processes_specifics(
+                ProcessesToUpdate::All,
+                true,
+                process_refresh_kind(),
+            );
+            if updated == 0 {
+                return None;
+            }
+            let total = u32::try_from(system.processes().len()).unwrap_or(u32::MAX);
+            Some(ProcessMetrics { total })
+        }
     }
+}
+
+/// Linux 下仅统计 /proc 中纯数字目录项数量，避免为进程总数解析所有 /proc/<pid>/stat 并维护进程表
+/// On Linux, count only numeric directory entries under /proc to avoid parsing every /proc/<pid>/stat and maintaining a process map just for the total count
+#[cfg(target_os = "linux")]
+fn count_linux_processes() -> Option<u32> {
+    let entries = std::fs::read_dir("/proc").ok()?;
+    let mut total: u32 = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let bytes = name.as_encoded_bytes();
+        if !bytes.is_empty() && bytes.iter().all(u8::is_ascii_digit) {
+            total = total.saturating_add(1);
+        }
+    }
+    (total > 0).then_some(total)
 }
 
 impl Default for Collector {
@@ -382,6 +409,7 @@ fn disk_refresh_kind() -> DiskRefreshKind {
 
 /// 只刷新进程列表并跳过线程，不读取进程级 CPU 与内存明细
 /// Refresh only the process list and skip thread tasks, without per-process CPU or memory details
+#[cfg(not(target_os = "linux"))]
 fn process_refresh_kind() -> ProcessRefreshKind {
     ProcessRefreshKind::nothing().without_tasks()
 }
