@@ -28,10 +28,17 @@ Run `lanx-server --init-config [PATH]` to generate a minimal configuration with 
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/v1/auth/login` | Verify username and password (Argon2id), protected by login rate limiting, and issue an `HttpOnly` session cookie |
+| `GET` | `/api/v1/auth/methods` | Return the currently enabled sign-in methods |
+| `POST` | `/api/v1/auth/login` | Verify username/password (Argon2id) together with any required Passkey and TOTP in one request, protected by login rate limiting, and issue an `HttpOnly` session cookie |
+| `POST` | `/api/v1/auth/login/password` | Password step of staged sign-in: verify username and password (Argon2id), returning a short-lived `login_token` and `next` when more factors remain, or issuing a session cookie directly |
+| `POST` | `/api/v1/auth/login/passkey` | Passkey step of staged sign-in: carry `login_token` (optional when password is not required) and the assertion, returning the next step or issuing a session cookie |
+| `POST` | `/api/v1/auth/login/totp` | TOTP step of staged sign-in: carry the `login_token` from the previous step (optional when no earlier factor exists) and the 6-digit code, issuing a session cookie on success |
+| `POST` | `/api/v1/auth/passkey/start` | Return WebAuthn request options for sign-in passkeys (challenge, rpId, allowCredentials) |
 | `POST` | `/api/v1/auth/logout` | Revoke the current session and clear the cookie |
 | `GET` | `/api/v1/auth/session` | Return current session status (`authenticated`) |
 | `POST` | `/api/v1/dev/quick-login` | Available only when compiled with the `dev-quick-login` feature for local development sign-in |
+
+When multiple authentication factors are required, sign-in proceeds in username/password, Passkey, TOTP order; intermediate steps return a `login_token` valid for 5 minutes and bound to the source IP, and the token carries the completion of each step into the next factor. With a single factor, `/api/v1/auth/login` can complete sign-in in one request
 
 If admin credentials are not configured, login returns `503`.
 

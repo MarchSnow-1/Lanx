@@ -28,10 +28,17 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/v1/auth/login` | 校验用户名与口令（Argon2id），受登录限流保护，成功后下发 `HttpOnly` 会话 Cookie |
+| `GET` | `/api/v1/auth/methods` | 返回当前启用的登录认证方式 |
+| `POST` | `/api/v1/auth/login` | 一次性校验用户名与口令（Argon2id）及所需的 Passkey、TOTP，受登录限流保护，成功后下发 `HttpOnly` 会话 Cookie |
+| `POST` | `/api/v1/auth/login/password` | 分步登录的账密步骤：校验用户名与口令（Argon2id），需要后续因素时返回短期 `login_token` 与 `next`，否则直接下发会话 Cookie |
+| `POST` | `/api/v1/auth/login/passkey` | 分步登录的 Passkey 步骤：携带 `login_token`（密码未启用时可省略）与断言，成功后返回下一步或会话 Cookie |
+| `POST` | `/api/v1/auth/login/totp` | 分步登录的 TOTP 步骤：携带前一步的 `login_token`（无前置因素时可省略）与 6 位验证码，成功后下发会话 Cookie |
+| `POST` | `/api/v1/auth/passkey/start` | 返回登录通行密钥的 WebAuthn 请求选项（challenge、rpId、allowCredentials） |
 | `POST` | `/api/v1/auth/logout` | 吊销当前会话并清除 Cookie |
 | `GET` | `/api/v1/auth/session` | 返回当前会话状态（`authenticated`） |
 | `POST` | `/api/v1/dev/quick-login` | 仅在启用 `dev-quick-login` 编译特性时可用，用于本地开发快速登录 |
+
+需要多个认证方式时，登录按用户名口令、Passkey、TOTP 的顺序分步完成；中间步骤返回 `login_token`，有效期 5 分钟并绑定来源 IP，任一步完成后继续使用该令牌提交下一因素。仅启用一种认证方式时可以调用 `/api/v1/auth/login` 一次完成
 
 未配置管理员凭据时，登录接口返回 `503`
 

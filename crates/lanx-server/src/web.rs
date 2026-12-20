@@ -31,9 +31,9 @@ use crate::random::random_hex;
 use crate::rate_limit::RequestLimiter;
 use crate::services::{actions_revision, bump_actions_revision, service_applies};
 use crate::session::{
-    AdminCredentials, LoginLimiter, LoginOutcome, SessionStore, clear_cookie_value,
-    extract_session_id, generate_session_id, hash_admin_password, is_valid_admin_password_hash,
-    remaining_seconds, session_cookie_value,
+    AdminCredentials, LoginLimiter, LoginOutcome, PendingLoginStore, SessionStore,
+    clear_cookie_value, extract_session_id, generate_login_token, generate_session_id,
+    hash_admin_password, is_valid_admin_password_hash, remaining_seconds, session_cookie_value,
 };
 use crate::static_files::{StaticServer, decode_component};
 
@@ -189,6 +189,7 @@ pub struct WebApp {
     clock: ClockFn,
     budget: Arc<ResponseBudget>,
     json_limit: usize,
+    pending_logins: PendingLoginStore,
     mfa_challenges: ChallengeStore,
     pending_totp_secret: Mutex<Option<String>>,
 }
@@ -312,6 +313,7 @@ impl WebApp {
             clock,
             budget,
             json_limit,
+            pending_logins: PendingLoginStore::new(),
             mfa_challenges: ChallengeStore::new(),
             pending_totp_secret: Mutex::new(None),
         }
@@ -384,6 +386,9 @@ impl WebApp {
         }
         match request.path.as_str() {
             "/api/v1/auth/login" => self.login(request),
+            "/api/v1/auth/login/password" => self.login_password_step(request),
+            "/api/v1/auth/login/passkey" => self.login_passkey_step(request),
+            "/api/v1/auth/login/totp" => self.login_totp_step(request),
             "/api/v1/auth/logout" => self.logout(request),
             "/api/v1/auth/session" => self.session_status(request),
             "/api/v1/auth/methods" => self.auth_methods(request),
@@ -718,85 +723,125 @@ impl WebApp {
         let now = (self.clock)();
 
         if policy.require_password {
-            let (Some(username), Some(password)) =
-                (body.username.as_deref(), body.password.as_deref())
-            else {
-                return self.api_error(400, "bad_request");
-            };
-            if username.is_empty()
-                || password.is_empty()
-                || password.len() > MAX_LOGIN_PASSWORD_BYTES
-            {
-                return self.api_error(400, "bad_request");
-            }
-            match self
-                .limiter
-                .attempt(&admin, request.peer.ip(), now, username, password)
-            {
-                LoginOutcome::Accepted => {}
-                LoginOutcome::Rejected => return self.api_error(401, "unauthorized"),
-                LoginOutcome::RateLimited => return self.api_error(429, "rate_limited"),
+            if let Err((status, code)) = self.check_login_password(
+                &admin,
+                request,
+                body.username.as_deref(),
+                body.password.as_deref(),
+                now,
+            ) {
+                return self.api_error(status, code);
             }
         } else if !self.public_limiter.check(request.peer.ip(), now) {
             return self.api_error(429, "rate_limited");
         }
 
-        if policy.require_totp {
-            let Some(totp_code) = body.totp_code.as_deref() else {
-                return self.api_error(401, "totp_required");
-            };
-            let Some(secret) = load_totp_secret(self.store.as_ref()) else {
-                return self.api_error(503, "totp_not_configured");
-            };
-            if !verify_totp_code(&secret, totp_code, now / 1000) {
-                return self.api_error(401, "invalid_totp");
-            }
+        if policy.require_totp
+            && let Err((status, code)) = self.verify_login_totp(body.totp_code.as_deref(), now)
+        {
+            return self.api_error(status, code);
         }
 
         if policy.require_passkey {
             let Some(passkey_req) = body.passkey.as_ref() else {
                 return self.api_error(401, "passkey_required");
             };
-            let Some(challenge) = extract_challenge_from_client_data(&passkey_req.client_data_json)
-            else {
-                return self.api_error(400, "bad_request");
-            };
-            let Some(rp_id) = self
-                .mfa_challenges
-                .consume(&challenge, ChallengeKind::Login, now)
-            else {
-                return self.api_error(401, "invalid_challenge");
-            };
-            let mut passkeys = load_passkeys(self.store.as_ref());
-            let Some(pk_idx) = passkeys
-                .iter()
-                .position(|p| p.credential_id_b64 == passkey_req.credential_id)
-            else {
-                return self.api_error(401, "unknown_passkey");
-            };
-            let Some(pub_key_bytes) = base64url_decode(&passkeys[pk_idx].public_key_b64) else {
-                return self.api_error(500, "internal_error");
-            };
-            let Ok(new_sign_count) = verify_passkey_assertion(
-                &passkey_req.client_data_json,
-                &passkey_req.authenticator_data,
-                &passkey_req.signature,
-                &challenge,
-                &rp_id,
-                &pub_key_bytes,
-            ) else {
-                return self.api_error(401, "invalid_passkey_signature");
-            };
-            passkeys[pk_idx].sign_count = new_sign_count;
-            passkeys[pk_idx].last_used_at_ms = Some(now);
-            if save_passkeys(self.store.as_ref(), &passkeys, now).is_err() {
-                return self.api_error(500, "internal_error");
+            if let Err((status, code)) = self.verify_login_passkey(passkey_req, now) {
+                return self.api_error(status, code);
             }
         }
+        self.complete_login_response(request, now)
+    }
+
+    fn check_login_password(
+        &self,
+        admin: &AdminCredentials,
+        request: &HttpRequest,
+        username: Option<&str>,
+        password: Option<&str>,
+        now_ms: u64,
+    ) -> Result<(), (u16, &'static str)> {
+        let (Some(username), Some(password)) = (username, password) else {
+            return Err((400, "bad_request"));
+        };
+        if username.is_empty() || password.is_empty() || password.len() > MAX_LOGIN_PASSWORD_BYTES {
+            return Err((400, "bad_request"));
+        }
+        match self
+            .limiter
+            .attempt(admin, request.peer.ip(), now_ms, username, password)
+        {
+            LoginOutcome::Accepted => Ok(()),
+            LoginOutcome::Rejected => Err((401, "unauthorized")),
+            LoginOutcome::RateLimited => Err((429, "rate_limited")),
+        }
+    }
+
+    fn verify_login_totp(
+        &self,
+        totp_code: Option<&str>,
+        now_ms: u64,
+    ) -> Result<(), (u16, &'static str)> {
+        let Some(totp_code) = totp_code else {
+            return Err((401, "totp_required"));
+        };
+        let Some(secret) = load_totp_secret(self.store.as_ref()) else {
+            return Err((503, "totp_not_configured"));
+        };
+        if !verify_totp_code(&secret, totp_code, now_ms / 1000) {
+            return Err((401, "invalid_totp"));
+        }
+        Ok(())
+    }
+
+    fn verify_login_passkey(
+        &self,
+        passkey_req: &PasskeyAssertionRequest,
+        now_ms: u64,
+    ) -> Result<(), (u16, &'static str)> {
+        let Some(challenge) = extract_challenge_from_client_data(&passkey_req.client_data_json)
+        else {
+            return Err((400, "bad_request"));
+        };
+        let Some(rp_id) = self
+            .mfa_challenges
+            .consume(&challenge, ChallengeKind::Login, now_ms)
+        else {
+            return Err((401, "invalid_challenge"));
+        };
+        let mut passkeys = load_passkeys(self.store.as_ref());
+        let Some(pk_idx) = passkeys
+            .iter()
+            .position(|p| p.credential_id_b64 == passkey_req.credential_id)
+        else {
+            return Err((401, "unknown_passkey"));
+        };
+        let Some(pub_key_bytes) = base64url_decode(&passkeys[pk_idx].public_key_b64) else {
+            return Err((500, "internal_error"));
+        };
+        let Ok(new_sign_count) = verify_passkey_assertion(
+            &passkey_req.client_data_json,
+            &passkey_req.authenticator_data,
+            &passkey_req.signature,
+            &challenge,
+            &rp_id,
+            &pub_key_bytes,
+        ) else {
+            return Err((401, "invalid_passkey_signature"));
+        };
+        passkeys[pk_idx].sign_count = new_sign_count;
+        passkeys[pk_idx].last_used_at_ms = Some(now_ms);
+        if save_passkeys(self.store.as_ref(), &passkeys, now_ms).is_err() {
+            return Err((500, "internal_error"));
+        }
+        Ok(())
+    }
+
+    fn complete_login_response(&self, request: &HttpRequest, now_ms: u64) -> HttpResponse {
         let Ok(session_id) = generate_session_id() else {
             return self.api_error(500, "internal_error");
         };
-        if self.sessions.create(&session_id, now).is_err() {
+        if self.sessions.create(&session_id, now_ms).is_err() {
             return self.api_error(503, "internal_error");
         }
         self.json_response(
@@ -810,6 +855,221 @@ impl WebApp {
             "Set-Cookie",
             session_cookie_value(&session_id, self.session_ttl_seconds, request.is_tls),
         )
+    }
+
+    fn auth_configured(&self) -> bool {
+        self.admin
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_configured()
+    }
+
+    fn parse_auth_json<T: serde::de::DeserializeOwned>(
+        &self,
+        request: &HttpRequest,
+    ) -> Result<T, HttpResponse> {
+        if request.body.len() > MAX_AUTH_BODY_BYTES {
+            return Err(self.api_error(413, "payload_too_large"));
+        }
+        if !content_type_is_json(request) {
+            return Err(self.api_error(415, "bad_request"));
+        }
+        serde_json::from_slice::<T>(&request.body).map_err(|_| self.api_error(400, "bad_request"))
+    }
+
+    fn issue_pending_login(
+        &self,
+        request: &HttpRequest,
+        now_ms: u64,
+        passkey_verified: bool,
+    ) -> Result<String, HttpResponse> {
+        let Ok(token) = generate_login_token() else {
+            return Err(self.api_error(500, "internal_error"));
+        };
+        if self
+            .pending_logins
+            .create(&token, request.peer.ip(), now_ms, passkey_verified)
+            .is_err()
+        {
+            return Err(self.api_error(503, "internal_error"));
+        }
+        Ok(token)
+    }
+
+    fn pending_login_step(
+        &self,
+        request: &HttpRequest,
+        now_ms: u64,
+        passkey_verified: bool,
+        next: &'static str,
+    ) -> HttpResponse {
+        match self.issue_pending_login(request, now_ms, passkey_verified) {
+            Ok(token) => self.json_response(
+                200,
+                &LoginStepBody {
+                    ok: true,
+                    next,
+                    login_token: token,
+                },
+            ),
+            Err(response) => response,
+        }
+    }
+
+    fn login_password_step(&self, request: &HttpRequest) -> HttpResponse {
+        if request.method != "POST" {
+            return self.api_error(405, "method_not_allowed");
+        }
+        let admin = self
+            .admin
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !admin.is_configured() {
+            return self.api_error(503, "auth_not_configured");
+        }
+        let body: LoginPasswordStepRequest = match self.parse_auth_json(request) {
+            Ok(body) => body,
+            Err(response) => return response,
+        };
+        let policy = load_auth_policy(self.store.as_ref());
+        if !policy.require_password {
+            return self.api_error(400, "bad_request");
+        }
+        let now = (self.clock)();
+        if let Err((status, code)) = self.check_login_password(
+            &admin,
+            request,
+            body.username.as_deref(),
+            body.password.as_deref(),
+            now,
+        ) {
+            return self.api_error(status, code);
+        }
+        if policy.require_passkey {
+            return self.pending_login_step(request, now, false, "passkey");
+        }
+        if policy.require_totp {
+            return self.pending_login_step(request, now, false, "totp");
+        }
+        self.complete_login_response(request, now)
+    }
+
+    fn login_passkey_step(&self, request: &HttpRequest) -> HttpResponse {
+        if request.method != "POST" {
+            return self.api_error(405, "method_not_allowed");
+        }
+        if !self.auth_configured() {
+            return self.api_error(503, "auth_not_configured");
+        }
+        let body: LoginPasskeyStepRequest = match self.parse_auth_json(request) {
+            Ok(body) => body,
+            Err(response) => return response,
+        };
+        let policy = load_auth_policy(self.store.as_ref());
+        if !policy.require_passkey {
+            return self.api_error(400, "bad_request");
+        }
+        let now = (self.clock)();
+        if !policy.require_password && !self.public_limiter.check(request.peer.ip(), now) {
+            return self.api_error(429, "rate_limited");
+        }
+        let token = match body.login_token.as_deref() {
+            Some(token) => {
+                let Some(state) = self.pending_logins.lookup(token, request.peer.ip(), now) else {
+                    return self.api_error(401, "invalid_login_token");
+                };
+                if state.passkey_verified {
+                    return self.api_error(401, "invalid_login_token");
+                }
+                Some(token.to_owned())
+            }
+            None => {
+                if policy.require_password {
+                    return self.api_error(401, "invalid_login_token");
+                }
+                None
+            }
+        };
+        let Some(passkey_req) = body.passkey.as_ref() else {
+            return self.api_error(401, "passkey_required");
+        };
+        if let Err((status, code)) = self.verify_login_passkey(passkey_req, now) {
+            return self.api_error(status, code);
+        }
+        if policy.require_totp {
+            let token = match token {
+                Some(token) => {
+                    if !self
+                        .pending_logins
+                        .mark_passkey_verified(&token, request.peer.ip(), now)
+                    {
+                        return self.api_error(401, "invalid_login_token");
+                    }
+                    token
+                }
+                None => match self.issue_pending_login(request, now, true) {
+                    Ok(token) => token,
+                    Err(response) => return response,
+                },
+            };
+            return self.json_response(
+                200,
+                &LoginStepBody {
+                    ok: true,
+                    next: "totp",
+                    login_token: token,
+                },
+            );
+        }
+        if let Some(token) = token.as_deref() {
+            self.pending_logins.remove(token);
+        }
+        self.complete_login_response(request, now)
+    }
+
+    fn login_totp_step(&self, request: &HttpRequest) -> HttpResponse {
+        if request.method != "POST" {
+            return self.api_error(405, "method_not_allowed");
+        }
+        if !self.auth_configured() {
+            return self.api_error(503, "auth_not_configured");
+        }
+        let body: LoginTotpStepRequest = match self.parse_auth_json(request) {
+            Ok(body) => body,
+            Err(response) => return response,
+        };
+        let policy = load_auth_policy(self.store.as_ref());
+        if !policy.require_totp {
+            return self.api_error(400, "bad_request");
+        }
+        let now = (self.clock)();
+        if !policy.require_password && !self.public_limiter.check(request.peer.ip(), now) {
+            return self.api_error(429, "rate_limited");
+        }
+        let token = match body.login_token.as_deref() {
+            Some(token) => {
+                let Some(state) = self.pending_logins.lookup(token, request.peer.ip(), now) else {
+                    return self.api_error(401, "invalid_login_token");
+                };
+                if policy.require_passkey && !state.passkey_verified {
+                    return self.api_error(401, "invalid_login_token");
+                }
+                Some(token.to_owned())
+            }
+            None => {
+                if policy.require_password || policy.require_passkey {
+                    return self.api_error(401, "invalid_login_token");
+                }
+                None
+            }
+        };
+        if let Err((status, code)) = self.verify_login_totp(body.totp_code.as_deref(), now) {
+            return self.api_error(status, code);
+        }
+        if let Some(token) = token.as_deref() {
+            self.pending_logins.remove(token);
+        }
+        self.complete_login_response(request, now)
     }
 
     fn auth_methods(&self, request: &HttpRequest) -> HttpResponse {
@@ -4949,6 +5209,34 @@ struct LoginRequestBody {
     password: Option<String>,
     totp_code: Option<String>,
     passkey: Option<PasskeyAssertionRequest>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginPasswordStepRequest {
+    username: Option<String>,
+    password: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginPasskeyStepRequest {
+    login_token: Option<String>,
+    passkey: Option<PasskeyAssertionRequest>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginTotpStepRequest {
+    login_token: Option<String>,
+    totp_code: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct LoginStepBody {
+    ok: bool,
+    next: &'static str,
+    login_token: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -10377,6 +10665,178 @@ mod tests {
         assert_eq!(methods_after_json["totp_enabled"], Value::Bool(false));
         assert_eq!(methods_after_json["require_totp"], Value::Bool(false));
         assert_eq!(methods_after_json["require_password"], Value::Bool(true));
+    }
+
+    #[test]
+    fn staged_login_enforces_ordered_factors_and_token_binding() {
+        let harness = harness(Some(ADMIN_PASSWORD));
+        crate::mfa::save_auth_policy(
+            harness.store.as_ref(),
+            crate::mfa::AuthPolicy {
+                require_password: true,
+                require_totp: true,
+                require_passkey: true,
+            },
+            START_MS,
+        )
+        .expect("store the all-factor auth policy");
+
+        let password_body = serde_json::json!({
+            "username": ADMIN_USERNAME,
+            "password": ADMIN_PASSWORD,
+        })
+        .to_string();
+        let password_step = harness.app.handle(&request(
+            "POST",
+            "/api/v1/auth/login/password",
+            None,
+            &[("content-type", "application/json")],
+            password_body.as_bytes(),
+            false,
+        ));
+        assert_eq!(password_step.status, 200);
+        assert!(response_header(&password_step, "Set-Cookie").is_none());
+        let password_json = body_json(&password_step);
+        assert_eq!(password_json["next"], Value::String("passkey".to_owned()));
+        let token = password_json["login_token"]
+            .as_str()
+            .expect("the password step should return a login token")
+            .to_owned();
+
+        // 账密之后直接提交 TOTP 会被拒绝，必须先完成通行密钥
+        // Submitting TOTP right after the password step is rejected until Passkey is verified
+        let totp_before_passkey = harness.app.handle(&request(
+            "POST",
+            "/api/v1/auth/login/totp",
+            None,
+            &[("content-type", "application/json")],
+            serde_json::json!({"login_token": token, "totp_code": "000000"})
+                .to_string()
+                .as_bytes(),
+            false,
+        ));
+        assert_error(&totp_before_passkey, 401, "invalid_login_token");
+
+        // 缺少通行密钥断言时不会进入下一阶段
+        // A Passkey step without an assertion does not advance to the next factor
+        let missing_assertion = harness.app.handle(&request(
+            "POST",
+            "/api/v1/auth/login/passkey",
+            None,
+            &[("content-type", "application/json")],
+            serde_json::json!({"login_token": token})
+                .to_string()
+                .as_bytes(),
+            false,
+        ));
+        assert_error(&missing_assertion, 401, "passkey_required");
+
+        // 未完成账密阶段时不接受空令牌的通行密钥请求
+        // A Passkey request without a token is rejected before the password stage completes
+        let missing_token = harness.app.handle(&request(
+            "POST",
+            "/api/v1/auth/login/passkey",
+            None,
+            &[("content-type", "application/json")],
+            b"{}",
+            false,
+        ));
+        assert_error(&missing_token, 401, "invalid_login_token");
+    }
+
+    #[test]
+    fn staged_totp_login_preserves_the_password_step_and_clears_the_token() {
+        let harness = harness(Some(ADMIN_PASSWORD));
+        let secret = "JBSWY3DPEHPK3PXP".to_owned();
+        let mut settings = std::collections::BTreeMap::new();
+        settings.insert(
+            crate::mfa::TOTP_SECRET_SETTING_KEY.to_owned(),
+            secret.clone(),
+        );
+        settings.insert(
+            crate::mfa::TOTP_ENABLED_SETTING_KEY.to_owned(),
+            "true".to_owned(),
+        );
+        harness
+            .store
+            .set_settings(&settings, START_MS)
+            .expect("store the TOTP secret");
+        crate::mfa::save_auth_policy(
+            harness.store.as_ref(),
+            crate::mfa::AuthPolicy {
+                require_password: true,
+                require_totp: true,
+                require_passkey: false,
+            },
+            START_MS,
+        )
+        .expect("store the password and TOTP policy");
+        let secret_bytes = crate::mfa::base32_decode(&secret).expect("decode the TOTP secret");
+        let step = (START_MS / 1000) / 30;
+        let code = crate::mfa::compute_totp_at_step(&secret_bytes, step);
+        let valid_codes = [step.saturating_sub(1), step, step + 1]
+            .into_iter()
+            .map(|candidate| crate::mfa::compute_totp_at_step(&secret_bytes, candidate))
+            .collect::<Vec<_>>();
+        let wrong_code = (0..1_000_000u32)
+            .map(|value| format!("{value:06}"))
+            .find(|candidate| !valid_codes.contains(candidate))
+            .expect("find a code outside the accepted TOTP window");
+
+        let post_auth = |path: &str, body: &str| {
+            harness.app.handle(&request(
+                "POST",
+                path,
+                None,
+                &[("content-type", "application/json")],
+                body.as_bytes(),
+                false,
+            ))
+        };
+        let password_body = serde_json::json!({
+            "username": ADMIN_USERNAME,
+            "password": ADMIN_PASSWORD,
+        })
+        .to_string();
+        let password_step = post_auth("/api/v1/auth/login/password", &password_body);
+        assert_eq!(password_step.status, 200);
+        assert!(response_header(&password_step, "Set-Cookie").is_none());
+        let password_json = body_json(&password_step);
+        assert_eq!(password_json["next"], Value::String("totp".to_owned()));
+        let token = password_json["login_token"]
+            .as_str()
+            .expect("the password step should return a login token")
+            .to_owned();
+
+        let no_token = post_auth(
+            "/api/v1/auth/login/totp",
+            &serde_json::json!({"totp_code": code}).to_string(),
+        );
+        assert_error(&no_token, 401, "invalid_login_token");
+
+        let wrong_totp = post_auth(
+            "/api/v1/auth/login/totp",
+            &serde_json::json!({"login_token": token, "totp_code": wrong_code}).to_string(),
+        );
+        assert_error(&wrong_totp, 401, "invalid_totp");
+        assert!(response_header(&wrong_totp, "Set-Cookie").is_none());
+
+        let success_body = serde_json::json!({"login_token": token, "totp_code": code}).to_string();
+        let success = post_auth("/api/v1/auth/login/totp", &success_body);
+        assert_eq!(success.status, 200);
+        let success_json = body_json(&success);
+        assert_eq!(
+            success_json["expires_in_seconds"],
+            Value::from(SESSION_TTL_SECONDS)
+        );
+        let cookie = cookie_pair(&success);
+        let session = harness
+            .app
+            .handle(&get_with_cookie("/api/v1/auth/session", None, &cookie));
+        assert_eq!(body_json(&session)["authenticated"], Value::Bool(true));
+
+        let replay = post_auth("/api/v1/auth/login/totp", &success_body);
+        assert_error(&replay, 401, "invalid_login_token");
     }
 
     #[test]

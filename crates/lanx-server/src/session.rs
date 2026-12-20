@@ -42,6 +42,14 @@ pub const MAX_LOGIN_FAILURES: u32 = 10;
 /// Entry limit of the login failure table
 pub const MAX_LIMITER_ENTRIES: usize = 4096;
 
+/// 待完成登录令牌的有效期（5 分钟）
+/// Lifetime of a pending login token (5 minutes)
+pub const PENDING_LOGIN_TTL_MS: u64 = 5 * 60 * 1000;
+
+/// 同时存在的待完成登录上限
+/// Maximum number of pending logins kept at once
+pub const MAX_PENDING_LOGINS: usize = 1024;
+
 /// 会话表操作失败的原因
 /// Reason a session table operation failed
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,22 +160,151 @@ impl SessionStore {
     }
 }
 
+/// 待完成登录令牌保存的状态
+/// State kept for a pending login token
+#[derive(Debug, Clone, Copy)]
+pub struct PendingLoginState {
+    /// 该令牌是否已经完成通行密钥验证
+    /// Whether the token has already completed Passkey verification
+    pub passkey_verified: bool,
+}
+
+struct PendingLogin {
+    expires_at_ms: u64,
+    peer: IpAddr,
+    passkey_verified: bool,
+}
+
+/// 待完成登录表操作失败的原因
+/// Reason a pending login table operation failed
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingLoginError {
+    /// 清理过期项后待完成登录表仍然已满
+    /// The pending login table is still full after expired entries were removed
+    Full,
+}
+
+/// 以令牌摘要为键的待完成登录表，令牌绑定来源 IP 并带 TTL 与容量上限
+/// Pending login table keyed by token digest; tokens are bound to the source IP and have a TTL and capacity limit
+pub struct PendingLoginStore {
+    entries: Mutex<HashMap<[u8; 32], PendingLogin>>,
+    ttl_ms: u64,
+}
+
+impl Default for PendingLoginStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PendingLoginStore {
+    /// 创建一个空的待完成登录表
+    /// Create an empty pending login table
+    pub fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+            ttl_ms: PENDING_LOGIN_TTL_MS,
+        }
+    }
+
+    /// 记录一个待完成登录令牌，表满时在清理过期项后返回 `Full`
+    /// Record a pending login token, returning `Full` after removing expired entries when the table is full
+    pub fn create(
+        &self,
+        token: &str,
+        peer: IpAddr,
+        now_ms: u64,
+        passkey_verified: bool,
+    ) -> Result<(), PendingLoginError> {
+        if !is_valid_token(token) {
+            return Err(PendingLoginError::Full);
+        }
+        let mut entries = self.lock_entries();
+        entries.retain(|_, entry| entry.expires_at_ms > now_ms);
+        if entries.len() >= MAX_PENDING_LOGINS {
+            return Err(PendingLoginError::Full);
+        }
+        entries.insert(
+            token_digest(token),
+            PendingLogin {
+                expires_at_ms: now_ms.saturating_add(self.ttl_ms),
+                peer,
+                passkey_verified,
+            },
+        );
+        Ok(())
+    }
+
+    /// 查找仍有效且来源 IP 匹配的待完成登录状态
+    /// Look up a still-valid pending login state whose source IP matches
+    pub fn lookup(&self, token: &str, peer: IpAddr, now_ms: u64) -> Option<PendingLoginState> {
+        if !is_valid_token(token) {
+            return None;
+        }
+        let mut entries = self.lock_entries();
+        entries.retain(|_, entry| entry.expires_at_ms > now_ms);
+        entries
+            .get(&token_digest(token))
+            .filter(|entry| entry.peer == peer)
+            .map(|entry| PendingLoginState {
+                passkey_verified: entry.passkey_verified,
+            })
+    }
+
+    /// 把仍有效且来源 IP 匹配的令牌标记为已完成通行密钥验证
+    /// Mark a still-valid token with a matching source IP as having completed Passkey verification
+    pub fn mark_passkey_verified(&self, token: &str, peer: IpAddr, now_ms: u64) -> bool {
+        if !is_valid_token(token) {
+            return false;
+        }
+        let mut entries = self.lock_entries();
+        entries.retain(|_, entry| entry.expires_at_ms > now_ms);
+        let Some(entry) = entries.get_mut(&token_digest(token)) else {
+            return false;
+        };
+        if entry.peer != peer {
+            return false;
+        }
+        entry.passkey_verified = true;
+        true
+    }
+
+    /// 删除待完成登录令牌，返回该令牌是否存在
+    /// Remove a pending login token and return whether it existed
+    pub fn remove(&self, token: &str) -> bool {
+        if !is_valid_token(token) {
+            return false;
+        }
+        self.lock_entries().remove(&token_digest(token)).is_some()
+    }
+
+    fn lock_entries(&self) -> MutexGuard<'_, HashMap<[u8; 32], PendingLogin>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 fn remove_expired(sessions: &mut HashMap<[u8; 32], Session>, now_ms: u64) {
     sessions.retain(|_, session| session.expires_at_ms > now_ms);
 }
 
-/// 判断字符串是否是 64 位小写十六进制的会话 id
-/// Check whether a string is a session id of 64 lowercase hexadecimal characters
-pub fn is_valid_session_id(value: &str) -> bool {
+/// 判断字符串是否是 64 位小写十六进制的随机令牌
+/// Check whether a string is a random token of 64 lowercase hexadecimal characters
+pub fn is_valid_token(value: &str) -> bool {
     value.len() == SESSION_ID_BYTES * 2
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// 生成 32 字节 CSPRNG 随机会话 id 并编码为 64 位小写十六进制
-/// Generate a 32-byte CSPRNG session id and encode it as 64 lowercase hexadecimal characters
-pub fn generate_session_id() -> Result<String, getrandom::Error> {
+/// 判断字符串是否是 64 位小写十六进制的会话 id
+/// Check whether a string is a session id of 64 lowercase hexadecimal characters
+pub fn is_valid_session_id(value: &str) -> bool {
+    is_valid_token(value)
+}
+
+fn generate_hex_token() -> Result<String, getrandom::Error> {
     let mut bytes = [0u8; SESSION_ID_BYTES];
     getrandom::fill(&mut bytes)?;
     let mut encoded = String::with_capacity(SESSION_ID_BYTES * 2);
@@ -177,6 +314,18 @@ pub fn generate_session_id() -> Result<String, getrandom::Error> {
         encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
     }
     Ok(encoded)
+}
+
+/// 生成 32 字节 CSPRNG 随机会话 id 并编码为 64 位小写十六进制
+/// Generate a 32-byte CSPRNG session id and encode it as 64 lowercase hexadecimal characters
+pub fn generate_session_id() -> Result<String, getrandom::Error> {
+    generate_hex_token()
+}
+
+/// 生成待完成登录阶段使用的随机令牌，格式与会话 id 相同
+/// Generate a random token for a pending login stage, using the same format as a session id
+pub fn generate_login_token() -> Result<String, getrandom::Error> {
+    generate_hex_token()
 }
 
 /// 把剩余毫秒换算为向上取整的剩余秒数，保证仍有效的会话不会显示为 0 秒
@@ -449,9 +598,10 @@ mod tests {
 
     use super::{
         AdminCredentials, LOGIN_WINDOW_MS, LoginLimiter, LoginOutcome, MAX_LIMITER_ENTRIES,
-        MAX_LOGIN_FAILURES, MAX_SESSIONS, SessionError, SessionStore, clear_cookie_value,
-        example_admin_hash, extract_session_id, generate_session_id, is_valid_admin_password_hash,
-        is_valid_session_id, remaining_seconds, session_cookie_value,
+        MAX_LOGIN_FAILURES, MAX_SESSIONS, PENDING_LOGIN_TTL_MS, PendingLoginStore, SessionError,
+        SessionStore, clear_cookie_value, example_admin_hash, extract_session_id,
+        generate_session_id, is_valid_admin_password_hash, is_valid_session_id, remaining_seconds,
+        session_cookie_value,
     };
 
     const ADMIN_USERNAME: &str = "example";
@@ -468,6 +618,38 @@ mod tests {
 
     fn session_id(fill: u8) -> String {
         format!("{fill:02x}").repeat(32)
+    }
+
+    #[test]
+    fn pending_login_tokens_bind_peer_and_expire() {
+        let store = PendingLoginStore::new();
+        let token = session_id(0x11);
+        store
+            .create(&token, ip(1), 1_000, false)
+            .expect("create a pending login");
+        let state = store
+            .lookup(&token, ip(1), 2_000)
+            .expect("the pending login should exist");
+        assert!(!state.passkey_verified);
+        assert!(store.lookup(&token, ip(2), 2_000).is_none());
+        assert!(!store.mark_passkey_verified(&token, ip(2), 2_000));
+        assert!(store.mark_passkey_verified(&token, ip(1), 2_000));
+        assert!(
+            store
+                .lookup(&token, ip(1), 2_000)
+                .expect("the pending login should exist")
+                .passkey_verified
+        );
+        assert!(store.remove(&token));
+        assert!(store.lookup(&token, ip(1), 3_000).is_none());
+        store
+            .create(&token, ip(1), 3_000, false)
+            .expect("create an expired pending login");
+        assert!(
+            store
+                .lookup(&token, ip(1), 3_000 + PENDING_LOGIN_TTL_MS)
+                .is_none()
+        );
     }
 
     #[test]
