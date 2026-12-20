@@ -353,16 +353,18 @@ impl Collector {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let system = self.system.as_mut()?;
-            let updated = system.refresh_processes_specifics(
+            // 使用临时 System 仅统计数量并立即释放，避免在 Windows 上长期持有全部进程句柄
+            // Use a short-lived System solely to count processes and drop it immediately so Windows does not retain handles for every running process
+            let mut tmp = System::new().ok()?;
+            let updated = tmp.refresh_processes_specifics(
                 ProcessesToUpdate::All,
-                true,
+                false,
                 process_refresh_kind(),
             );
             if updated == 0 {
                 return None;
             }
-            let total = u32::try_from(system.processes().len()).unwrap_or(u32::MAX);
+            let total = u32::try_from(tmp.processes().len()).unwrap_or(u32::MAX);
             Some(ProcessMetrics { total })
         }
     }
