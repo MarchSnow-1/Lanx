@@ -2,7 +2,7 @@
 // Notification management page: integrates CRUD and test delivery for channels (Bark / Custom Webhook), notification groups, and alert rules
 
 import { Copy, Pencil, Plus, Send, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { fetchAdminAgents } from "@/admin/api/agents";
 import { fetchAdminGroups } from "@/admin/api/groups";
@@ -24,7 +24,18 @@ import {
 	MultiSelect,
 	type MultiSelectOption,
 } from "@/admin/components/multi-select";
-import { Button } from "@/admin/components/ui/button";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/admin/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/admin/components/ui/button";
+import { Checkbox } from "@/admin/components/ui/checkbox";
 import {
 	Dialog,
 	DialogContent,
@@ -56,6 +67,8 @@ import {
 	TabsTrigger,
 } from "@/admin/components/ui/tabs";
 import { Textarea } from "@/admin/components/ui/textarea";
+import { IconButton } from "@/admin/components/xui/icon-button";
+import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import type {
 	AlertRule,
@@ -193,6 +206,9 @@ export default function NotificationPage({
 	const [groupOptions, setGroupOptions] = useState<MultiSelectOption[]>([]);
 	const [serviceOptions, setServiceOptions] = useState<MultiSelectOption[]>([]);
 	const [testingId, setTestingId] = useState<string | null>(null);
+	const [selected, setSelected] = useState<Set<string>>(new Set());
+	const [deleteTargets, setDeleteTargets] = useState<string[] | null>(null);
+	const [bulkDeleting, setBulkDeleting] = useState(false);
 
 	// 渠道弹窗状态
 	// Channel dialog state
@@ -278,6 +294,88 @@ export default function NotificationPage({
 	useEffect(() => {
 		void reloadAll();
 	}, [reloadAll]);
+
+	const activeIds = useMemo(
+		() =>
+			activeTab === "channels"
+				? channels.map((channel) => channel.id)
+				: activeTab === "groups"
+					? groups.map((group) => group.id)
+					: rules.map((rule) => rule.id),
+		[activeTab, channels, groups, rules],
+	);
+	const allSelected =
+		activeIds.length > 0 && selected.size === activeIds.length;
+	const someSelected = selected.size > 0 && !allSelected;
+
+	useEffect(() => {
+		setSelected((current) => {
+			const available = new Set(activeIds);
+			let changed = false;
+			const next = new Set<string>();
+			for (const id of current) {
+				if (available.has(id)) next.add(id);
+				else changed = true;
+			}
+			return changed ? next : current;
+		});
+	}, [activeIds]);
+
+	const toggleAll = (checked: boolean | "indeterminate") => {
+		if (checked === true) {
+			setSelected(new Set(activeIds));
+		} else {
+			setSelected(new Set());
+		}
+	};
+
+	const toggleOne = (id: string, checked: boolean | "indeterminate") => {
+		setSelected((current) => {
+			const next = new Set(current);
+			if (checked === true) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	};
+
+	const requestBulkDelete = () => {
+		if (selected.size < 1) {
+			toast(t("Error"), { description: t("Results.NoRowsAreSelected") });
+			return;
+		}
+		setDeleteTargets([...selected]);
+	};
+
+	const handleBulkDelete = async () => {
+		if (!deleteTargets || bulkDeleting) return;
+		setBulkDeleting(true);
+		let failed = false;
+		for (const id of deleteTargets) {
+			try {
+				if (activeTab === "channels") {
+					await deleteNotificationChannel(id);
+				} else if (activeTab === "groups") {
+					await deleteNotificationGroup(id);
+				} else {
+					await deleteAlertRule(id);
+				}
+				setSelected((current) => {
+					const next = new Set(current);
+					next.delete(id);
+					return next;
+				});
+			} catch (caught) {
+				failed = true;
+				toast(t("Error"), {
+					description: adminErrorMessage(caught),
+				});
+			}
+		}
+		setBulkDeleting(false);
+		setDeleteTargets(null);
+		if (!failed) toast(t("Success"));
+		await reloadAll();
+	};
 
 	const openNewChannel = () => {
 		setEditingChannelId(undefined);
@@ -578,7 +676,11 @@ export default function NotificationPage({
 		<div className="px-3">
 			<Tabs
 				value={activeTab}
-				onValueChange={(v) => setActiveTab(v as NotificationTab)}
+				onValueChange={(v) => {
+					setActiveTab(v as NotificationTab);
+					setSelected(new Set());
+					setDeleteTargets(null);
+				}}
 			>
 				<div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
 					<TabsList>
@@ -592,24 +694,43 @@ export default function NotificationPage({
 							{t("AlertRule")}
 						</TabsTrigger>
 					</TabsList>
-					{activeTab === "channels" && (
-						<Button onClick={openNewChannel} data-testid="add-channel-btn">
-							<Plus className="mr-1 h-4 w-4" />
-							{t("Admin.AddChannel")}
-						</Button>
-					)}
-					{activeTab === "groups" && (
-						<Button onClick={openNewGroup} data-testid="add-notif-group-btn">
-							<Plus className="mr-1 h-4 w-4" />
-							{t("Admin.AddNotificationGroup")}
-						</Button>
-					)}
-					{activeTab === "rules" && (
-						<Button onClick={openNewRule} data-testid="add-alert-rule-btn">
-							<Plus className="mr-1 h-4 w-4" />
-							{t("Admin.AddAlertRule")}
-						</Button>
-					)}
+					<div className="flex gap-2 flex-wrap shrink-0">
+						<IconButton
+							variant="destructive"
+							icon="trash"
+							className="text-white"
+							aria-label={t("Delete")}
+							data-testid="notification-bulk-delete"
+							onClick={requestBulkDelete}
+						/>
+						{activeTab === "channels" && (
+							<IconButton
+								icon="plus"
+								aria-label={t("Admin.AddChannel")}
+								title={t("Admin.AddChannel")}
+								data-testid="add-channel-btn"
+								onClick={openNewChannel}
+							/>
+						)}
+						{activeTab === "groups" && (
+							<IconButton
+								icon="plus"
+								aria-label={t("Admin.AddNotificationGroup")}
+								title={t("Admin.AddNotificationGroup")}
+								data-testid="add-notif-group-btn"
+								onClick={openNewGroup}
+							/>
+						)}
+						{activeTab === "rules" && (
+							<IconButton
+								icon="plus"
+								aria-label={t("Admin.AddAlertRule")}
+								title={t("Admin.AddAlertRule")}
+								data-testid="add-alert-rule-btn"
+								onClick={openNewRule}
+							/>
+						)}
+					</div>
 				</div>
 
 				<TabsContent value="channels" className="space-y-4">
@@ -617,6 +738,19 @@ export default function NotificationPage({
 						<Table>
 							<TableHeader>
 								<TableRow>
+									<TableHead className="text-sm">
+										<Checkbox
+											checked={
+												allSelected
+													? true
+													: someSelected
+														? "indeterminate"
+														: false
+											}
+											onCheckedChange={toggleAll}
+											aria-label={t("Admin.SelectAll")}
+										/>
+									</TableHead>
 									<TableHead>{t("Name")}</TableHead>
 									<TableHead>{t("Type")}</TableHead>
 									<TableHead>{t("Enable")}</TableHead>
@@ -626,13 +760,26 @@ export default function NotificationPage({
 							<TableBody>
 								{channels.length === 0 ? (
 									<TableRow>
-										<TableCell colSpan={4} className="h-20 text-center">
+										<TableCell colSpan={5} className="h-20 text-center">
 											{t("NoResults")}
 										</TableCell>
 									</TableRow>
 								) : (
 									channels.map((ch) => (
-										<TableRow key={ch.id} data-testid={`channel-row-${ch.id}`}>
+										<TableRow
+											key={ch.id}
+											data-state={selected.has(ch.id) && "selected"}
+											data-testid={`channel-row-${ch.id}`}
+										>
+											<TableCell>
+												<Checkbox
+													checked={selected.has(ch.id)}
+													onCheckedChange={(checked) =>
+														toggleOne(ch.id, checked)
+													}
+													aria-label={t("Admin.SelectRow")}
+												/>
+											</TableCell>
 											<TableCell className="font-medium">{ch.name}</TableCell>
 											<TableCell className="uppercase">{ch.kind}</TableCell>
 											<TableCell>
@@ -703,6 +850,19 @@ export default function NotificationPage({
 						<Table>
 							<TableHeader>
 								<TableRow>
+									<TableHead className="text-sm">
+										<Checkbox
+											checked={
+												allSelected
+													? true
+													: someSelected
+														? "indeterminate"
+														: false
+											}
+											onCheckedChange={toggleAll}
+											aria-label={t("Admin.SelectAll")}
+										/>
+									</TableHead>
 									<TableHead>{t("Name")}</TableHead>
 									<TableHead>{t("Admin.NotificationChannels")}</TableHead>
 									<TableHead className="text-right">{t("Actions")}</TableHead>
@@ -711,13 +871,26 @@ export default function NotificationPage({
 							<TableBody>
 								{groups.length === 0 ? (
 									<TableRow>
-										<TableCell colSpan={3} className="h-20 text-center">
+										<TableCell colSpan={4} className="h-20 text-center">
 											{t("NoResults")}
 										</TableCell>
 									</TableRow>
 								) : (
 									groups.map((gr) => (
-										<TableRow key={gr.id} data-testid={`group-row-${gr.id}`}>
+										<TableRow
+											key={gr.id}
+											data-state={selected.has(gr.id) && "selected"}
+											data-testid={`group-row-${gr.id}`}
+										>
+											<TableCell>
+												<Checkbox
+													checked={selected.has(gr.id)}
+													onCheckedChange={(checked) =>
+														toggleOne(gr.id, checked)
+													}
+													aria-label={t("Admin.SelectRow")}
+												/>
+											</TableCell>
 											<TableCell className="font-medium">{gr.name}</TableCell>
 											<TableCell>{gr.channel_ids.length}</TableCell>
 											<TableCell className="text-right">
@@ -768,6 +941,19 @@ export default function NotificationPage({
 						<Table>
 							<TableHeader>
 								<TableRow>
+									<TableHead className="text-sm">
+										<Checkbox
+											checked={
+												allSelected
+													? true
+													: someSelected
+														? "indeterminate"
+														: false
+											}
+											onCheckedChange={toggleAll}
+											aria-label={t("Admin.SelectAll")}
+										/>
+									</TableHead>
 									<TableHead>{t("Name")}</TableHead>
 									<TableHead>{t("Type")}</TableHead>
 									<TableHead>{t("Enable")}</TableHead>
@@ -777,13 +963,26 @@ export default function NotificationPage({
 							<TableBody>
 								{rules.length === 0 ? (
 									<TableRow>
-										<TableCell colSpan={4} className="h-20 text-center">
+										<TableCell colSpan={5} className="h-20 text-center">
 											{t("NoResults")}
 										</TableCell>
 									</TableRow>
 								) : (
 									rules.map((ru) => (
-										<TableRow key={ru.id} data-testid={`rule-row-${ru.id}`}>
+										<TableRow
+											key={ru.id}
+											data-state={selected.has(ru.id) && "selected"}
+											data-testid={`rule-row-${ru.id}`}
+										>
+											<TableCell>
+												<Checkbox
+													checked={selected.has(ru.id)}
+													onCheckedChange={(checked) =>
+														toggleOne(ru.id, checked)
+													}
+													aria-label={t("Admin.SelectRow")}
+												/>
+											</TableCell>
 											<TableCell className="font-medium">{ru.name}</TableCell>
 											<TableCell className="text-xs text-muted-foreground">
 												{formatRuleSummary(ru, t)}
@@ -827,6 +1026,39 @@ export default function NotificationPage({
 					</div>
 				</TabsContent>
 			</Tabs>
+
+			<AlertDialog
+				open={deleteTargets !== null}
+				onOpenChange={(next) => {
+					if (!next) setDeleteTargets(null);
+				}}
+			>
+				<AlertDialogContent className="sm:max-w-lg">
+					<AlertDialogHeader>
+						<AlertDialogTitle>{t("ConfirmDeletion")}</AlertDialogTitle>
+						<AlertDialogDescription>
+							{t("Results.ThisOperationIsUnrecoverable")}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>{t("Close")}</AlertDialogCancel>
+						<AlertDialogAction
+							data-testid="notification-bulk-delete-confirm"
+							disabled={bulkDeleting}
+							className={buttonVariants({
+								variant: "destructive",
+								className: "text-white",
+							})}
+							onClick={(event) => {
+								event.preventDefault();
+								void handleBulkDelete();
+							}}
+						>
+							{t("Confirm")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 
 			{/* 渠道弹窗 */}
 			{/* Channel Dialog */}
