@@ -3,7 +3,7 @@
 
 /// 当前 schema 版本，存放于 `PRAGMA user_version`
 /// Current schema version, stored in `PRAGMA user_version`
-pub(super) const SCHEMA_VERSION: i32 = 2;
+pub(super) const SCHEMA_VERSION: i32 = 3;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
 /// Initial schema, using IF NOT EXISTS so it also runs safely when the tables already exist
@@ -167,9 +167,8 @@ CREATE TABLE IF NOT EXISTS ddns_profiles (
     ipv4_interface TEXT NOT NULL DEFAULT '',
     ipv6_source TEXT NOT NULL DEFAULT 'egress',
     ipv6_interface TEXT NOT NULL DEFAULT '',
-    notification_group_id TEXT NOT NULL DEFAULT '',
-    notify_on_success INTEGER NOT NULL DEFAULT 0,
-    notify_on_failure INTEGER NOT NULL DEFAULT 1,
+    notify_success_group_id TEXT NOT NULL DEFAULT '',
+    notify_failure_group_id TEXT NOT NULL DEFAULT '',
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
@@ -185,6 +184,18 @@ ALTER TABLE ddns_profiles ADD COLUMN ipv6_interface TEXT NOT NULL DEFAULT '';
 ALTER TABLE ddns_profiles ADD COLUMN notification_group_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE ddns_profiles ADD COLUMN notify_on_success INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE ddns_profiles ADD COLUMN notify_on_failure INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// v2 升级到 v3：把统一通知组与成功/失败开关迁移为独立的成功与失败通知组
+/// Upgrade v2 to v3: migrate the shared notification group and success/failure switches into separate success and failure groups
+pub(super) const MIGRATION_V3: &str = r#"
+ALTER TABLE ddns_profiles ADD COLUMN notify_success_group_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE ddns_profiles ADD COLUMN notify_failure_group_id TEXT NOT NULL DEFAULT '';
+UPDATE ddns_profiles SET notify_success_group_id = notification_group_id WHERE notify_on_success != 0;
+UPDATE ddns_profiles SET notify_failure_group_id = notification_group_id WHERE notify_on_failure != 0;
+ALTER TABLE ddns_profiles DROP COLUMN notify_on_success;
+ALTER TABLE ddns_profiles DROP COLUMN notify_on_failure;
+ALTER TABLE ddns_profiles DROP COLUMN notification_group_id;
 "#;
 
 /// 写入或更新 agent 汇总，元数据与 latest 快照只在时间戳不早于已存值时替换
@@ -678,7 +689,7 @@ SELECT id, name, provider, enable_ipv4, enable_ipv6, max_retries, domains_json,
        access_id, access_secret, webhook_url, webhook_method, webhook_request_type,
        webhook_request_body, webhook_headers,
        ipv4_source, ipv4_interface, ipv6_source, ipv6_interface,
-       notification_group_id, notify_on_success, notify_on_failure,
+       notify_success_group_id, notify_failure_group_id,
        created_ms, updated_ms
 FROM ddns_profiles
 ORDER BY created_ms ASC, id ASC
@@ -692,9 +703,9 @@ INSERT INTO ddns_profiles (
     access_id, access_secret, webhook_url, webhook_method, webhook_request_type,
     webhook_request_body, webhook_headers,
     ipv4_source, ipv4_interface, ipv6_source, ipv6_interface,
-    notification_group_id, notify_on_success, notify_on_failure,
+    notify_success_group_id, notify_failure_group_id,
     created_ms, updated_ms
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     provider = excluded.provider,
@@ -713,9 +724,8 @@ ON CONFLICT(id) DO UPDATE SET
     ipv4_interface = excluded.ipv4_interface,
     ipv6_source = excluded.ipv6_source,
     ipv6_interface = excluded.ipv6_interface,
-    notification_group_id = excluded.notification_group_id,
-    notify_on_success = excluded.notify_on_success,
-    notify_on_failure = excluded.notify_on_failure,
+    notify_success_group_id = excluded.notify_success_group_id,
+    notify_failure_group_id = excluded.notify_failure_group_id,
     updated_ms = excluded.updated_ms
 "#;
 

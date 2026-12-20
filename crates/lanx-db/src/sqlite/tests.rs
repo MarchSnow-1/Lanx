@@ -2377,6 +2377,60 @@ fn notification_channels_groups_rules_and_states_round_trip() {
 }
 
 #[test]
+fn v2_ddns_profiles_migrate_to_separate_notification_groups() {
+    let directory = TempDir::new();
+    let path = directory.path().join("lanx.db");
+    let dsn = sqlite_dsn(&path);
+    {
+        let connection = Connection::open(&path).expect("open raw connection");
+        connection
+            .execute_batch(
+                r#"
+CREATE TABLE ddns_profiles (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    enable_ipv4 INTEGER NOT NULL DEFAULT 0,
+    enable_ipv6 INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 3,
+    domains_json TEXT NOT NULL DEFAULT '[]',
+    access_id TEXT NOT NULL DEFAULT '',
+    access_secret TEXT NOT NULL DEFAULT '',
+    webhook_url TEXT NOT NULL DEFAULT '',
+    webhook_method INTEGER NOT NULL DEFAULT 1,
+    webhook_request_type INTEGER NOT NULL DEFAULT 1,
+    webhook_request_body TEXT NOT NULL DEFAULT '',
+    webhook_headers TEXT NOT NULL DEFAULT '',
+    ipv4_source TEXT NOT NULL DEFAULT 'egress',
+    ipv4_interface TEXT NOT NULL DEFAULT '',
+    ipv6_source TEXT NOT NULL DEFAULT 'egress',
+    ipv6_interface TEXT NOT NULL DEFAULT '',
+    notification_group_id TEXT NOT NULL DEFAULT '',
+    notify_on_success INTEGER NOT NULL DEFAULT 0,
+    notify_on_failure INTEGER NOT NULL DEFAULT 1,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+INSERT INTO ddns_profiles (id, name, provider, notification_group_id, notify_on_success, notify_on_failure, created_ms, updated_ms)
+VALUES ('ddns-example-000001', 'Example Both', 'dummy', 'grp-1', 1, 1, 1000, 1000);
+INSERT INTO ddns_profiles (id, name, provider, notification_group_id, notify_on_success, notify_on_failure, created_ms, updated_ms)
+VALUES ('ddns-example-000002', 'Example Failure Only', 'dummy', 'grp-2', 0, 1, 1000, 1000);
+PRAGMA user_version = 2;
+"#,
+            )
+            .expect("create the v2 ddns table");
+    }
+    let store = open(&dsn).expect("open the v2 database");
+    store.migrate().expect("migrate the v2 database");
+    let profiles = store.list_ddns_profiles().expect("list migrated profiles");
+    assert_eq!(profiles.len(), 2);
+    assert_eq!(profiles[0].notify_success_group_id, "grp-1");
+    assert_eq!(profiles[0].notify_failure_group_id, "grp-1");
+    assert_eq!(profiles[1].notify_success_group_id, "");
+    assert_eq!(profiles[1].notify_failure_group_id, "grp-2");
+}
+
+#[test]
 fn ddns_profiles_round_trip_and_batch_delete() {
     let store = memory_store();
     assert!(
@@ -2404,9 +2458,8 @@ fn ddns_profiles_round_trip_and_batch_delete() {
         ipv4_interface: String::new(),
         ipv6_source: "interface".to_owned(),
         ipv6_interface: "eth0".to_owned(),
-        notification_group_id: "grp-1".to_owned(),
-        notify_on_success: true,
-        notify_on_failure: true,
+        notify_success_group_id: "grp-1".to_owned(),
+        notify_failure_group_id: "grp-2".to_owned(),
         created_ms: 1_000,
         updated_ms: 1_000,
     };
@@ -2421,7 +2474,8 @@ fn ddns_profiles_round_trip_and_batch_delete() {
         access_secret: "example-rotated-secret".to_owned(),
         ipv4_source: "interface".to_owned(),
         ipv4_interface: "ens3".to_owned(),
-        notify_on_success: false,
+        notify_success_group_id: "grp-2".to_owned(),
+        notify_failure_group_id: "grp-3".to_owned(),
         created_ms: 9_999,
         updated_ms: 2_000,
         ..profile.clone()
@@ -2437,9 +2491,8 @@ fn ddns_profiles_round_trip_and_batch_delete() {
     assert_eq!(listed[0].ipv4_interface, "ens3");
     assert_eq!(listed[0].ipv6_source, "interface");
     assert_eq!(listed[0].ipv6_interface, "eth0");
-    assert_eq!(listed[0].notification_group_id, "grp-1");
-    assert!(!listed[0].notify_on_success);
-    assert!(listed[0].notify_on_failure);
+    assert_eq!(listed[0].notify_success_group_id, "grp-2");
+    assert_eq!(listed[0].notify_failure_group_id, "grp-3");
     assert_eq!(listed[0].created_ms, 1_000);
     assert_eq!(listed[0].updated_ms, 2_000);
     assert_eq!(listed[0].domains, profile.domains);

@@ -963,15 +963,12 @@ pub struct DdnsProfile {
     /// IPv6 指定网卡名称，来源为 interface 时生效
     /// Named IPv6 interface used when ipv6_source is interface
     pub ipv6_interface: String,
-    /// 更新结果发送到的通知组标识，为空表示不发送
-    /// Notification group identifier receiving update results; empty disables notifications
-    pub notification_group_id: String,
-    /// 更新成功时是否发送通知
-    /// Whether to notify when an update succeeds
-    pub notify_on_success: bool,
-    /// 更新失败时是否发送通知
-    /// Whether to notify when an update fails
-    pub notify_on_failure: bool,
+    /// 更新成功时发送到的通知组标识，为空表示不发送
+    /// Notification group identifier for successful updates; empty disables the notification
+    pub notify_success_group_id: String,
+    /// 更新失败时发送到的通知组标识，为空表示不发送
+    /// Notification group identifier for failed updates; empty disables the notification
+    pub notify_failure_group_id: String,
     /// 创建时刻的 Unix 毫秒时间戳
     /// Unix timestamp in milliseconds when the profile was created
     pub created_ms: u64,
