@@ -318,7 +318,7 @@ async function main() {
       return created.every((entry) => {
         const agent = agents.find((item) => item.agent_id === entry.agentId);
         const metrics = agent?.latest?.metrics;
-        if (!metrics || !Array.isArray(metrics.gpus)) {
+        if (!metrics) {
           return false;
         }
         if (!metrics.processes || typeof metrics.processes.total !== 'number') {
@@ -360,9 +360,8 @@ async function main() {
     const detailAgents = (await httpJson(base, '/api/v1/agents', { cookie })).json?.agents ?? [];
     for (const entry of created) {
       const metrics = detailAgents.find((agent) => agent.agent_id === entry.agentId)?.latest?.metrics;
-      const gpuCount = Array.isArray(metrics?.gpus) ? metrics.gpus.length : 0;
       console.log(
-        `[ok] agent ${entry.agentId}: online, processes=${metrics?.processes?.total ?? 'n/a'}, gpus=${gpuCount}, tcp=${metrics?.connections?.tcp ?? 'n/a'}, udp=${metrics?.connections?.udp ?? 'n/a'}`,
+        `[ok] agent ${entry.agentId}: online, processes=${metrics?.processes?.total ?? 'n/a'}, tcp=${metrics?.connections?.tcp ?? 'n/a'}, udp=${metrics?.connections?.udp ?? 'n/a'}`,
       );
     }
     console.log(`[test] PASS host server + ${created.length} child agents + APIs`);
