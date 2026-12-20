@@ -151,7 +151,7 @@ function findOpenssl() {
     }
   }
   throw new Error(
-    'openssl was not found; install OpenSSL or set OPENSSL_BIN and rerun npm run dev-tls',
+    'openssl was not found; install OpenSSL or set OPENSSL_BIN and rerun npm run dev -- --tls',
   );
 }
 
@@ -507,7 +507,7 @@ async function main() {
     );
     if (wslBuild.error || wslBuild.status !== 0 || !existsSync(linuxDebugAgentPath)) {
       throw new Error(
-        'Linux x86_64 debug agent build failed; install cargo-zigbuild and zig on PATH or set CARGO_ZIGBUILD and ZIG, then rerun npm run dev-wsl',
+        'Linux x86_64 debug agent build failed; install cargo-zigbuild and zig on PATH or set CARGO_ZIGBUILD and ZIG, then rerun npm run dev -- --wsl',
       );
     }
   }

@@ -9,8 +9,7 @@
 | `npm run build` | Build `web/dist` first, then build release binaries for the host target into `dist/<target>/` |
 | `npm run build:all` | Build every release target the host can produce, printing reasons for skipped or failed targets |
 | `npm run dev` | Fast debug build (with `dev-quick-login` feature) and launch host server + one host `lanx-agent` |
-| `npm run dev-wsl` | Same as `npm run dev` with `--wsl`, launching an additional Linux `lanx-agent` in WSL against the host server |
-| `npm run dev-tls` | Same as `npm run dev` with a self-signed HTTPS certificate on the Web listener for browser passkey testing |
+| `npm run dev -- --wsl --tls` | Same as `npm run dev` with optional flags: `--wsl` launches an additional Linux `lanx-agent` in WSL against the host server, and `--tls` puts the Web listener behind a self-signed HTTPS certificate for browser passkey testing; use either flag alone or both together |
 
 `scripts/build.mjs` release target matrix:
 

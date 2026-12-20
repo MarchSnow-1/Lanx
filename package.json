@@ -6,8 +6,6 @@
     "build": "node scripts/build.mjs --current",
     "build:all": "node scripts/build.mjs --all",
     "dev": "node scripts/dev.mjs",
-    "dev-wsl": "node scripts/dev.mjs --wsl",
-    "dev-tls": "node scripts/dev.mjs --tls",
     "test": "node scripts/test.mjs",
     "check": "cargo test --workspace --locked && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check",
     "version": "node scripts/sync-version.mjs && auto-changelog -p --commit-limit false --append-git-tag \"--merged HEAD\" && git add CHANGELOG.md"

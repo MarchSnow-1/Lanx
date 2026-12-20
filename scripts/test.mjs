@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Lanx 自动冒烟测试：构建当前平台，在本地启动宿主服务端与两个子 lanx-agent，断言登录、公开与私有 API、指标、流量和管理接口后退出
-// 该命令不调用 WSL；需要同时验证 WSL 内 Agent 时使用 npm run dev-wsl 启动开发环境人工查看
+// 该命令不调用 WSL；需要同时验证 WSL 内 Agent 时使用 npm run dev -- --wsl 启动开发环境人工查看
 //
 // Lanx automated smoke test: build the current platform, start the host server and two child lanx-agent processes, assert login, public and private APIs, metrics, traffic and admin endpoints, then exit
-// This command does not invoke WSL; use npm run dev-wsl to run a development environment that includes an agent inside WSL
+// This command does not invoke WSL; use npm run dev -- --wsl to run a development environment that includes an agent inside WSL
 
 import { spawn, spawnSync } from 'node:child_process';
 import { argon2Sync, randomBytes } from 'node:crypto';
