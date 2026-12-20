@@ -13,6 +13,7 @@ import {
 	loadPublicConfig,
 	resetPublicConfigForTests,
 	setServerVersion,
+	syncCustomAssetsForRoute,
 	useRuntimeConfig,
 } from "@/lib/runtime-config";
 import {
@@ -309,6 +310,47 @@ describe("运行时配置与环境映射", () => {
 		expect(getRuntimeConfig().server_version).toBe("1.2.3");
 		setServerVersion(undefined);
 		expect(getRuntimeConfig().server_version).toBe("");
+	});
+
+	it("路由进入 /admin 时移除自定义 CSS 与 HTML，返回前台时恢复", async () => {
+		resetPublicConfigForTests();
+		installFetchMock(
+			lanxRoutes({
+				publicConfig: () =>
+					ok({
+						ok: true,
+						config: {
+							custom_css: ".example-glass { opacity: 0.8; }",
+							custom_html: '<div class="example-footer">Example</div>',
+						},
+					}),
+			}),
+		);
+		await loadPublicConfig();
+		syncCustomAssetsForRoute("/");
+		expect(
+			document.querySelector('style[data-injected="custom-css"]')?.textContent,
+		).toContain(".example-glass");
+		expect(
+			document.querySelector('div[data-injected="custom-html"]')?.textContent,
+		).toBe("Example");
+
+		syncCustomAssetsForRoute("/admin/frontend");
+		expect(
+			document.querySelector('style[data-injected="custom-css"]'),
+		).toBeNull();
+		expect(
+			document.querySelector('div[data-injected="custom-html"]'),
+		).toBeNull();
+
+		syncCustomAssetsForRoute("/");
+		expect(
+			document.querySelector('style[data-injected="custom-css"]'),
+		).not.toBeNull();
+		expect(
+			document.querySelector('div[data-injected="custom-html"]'),
+		).not.toBeNull();
+		resetPublicConfigForTests();
 	});
 
 	it("历史请求返回 413 时图表历史回退为空且不抛出", async () => {

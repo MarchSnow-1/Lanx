@@ -24,6 +24,7 @@ import { buildLoginPath } from "@/lib/navigation";
 import {
 	loadPublicConfig,
 	setServerVersion,
+	syncCustomAssetsForRoute,
 	useRuntimeConfig,
 } from "@/lib/runtime-config";
 import { safeLocalStorage } from "@/lib/storage";
@@ -78,6 +79,18 @@ function LoginRequiredRedirect() {
 			replace: true,
 		});
 	}, [authStatus, location.pathname, location.search, navigate]);
+
+	return null;
+}
+
+// 监听 SPA 路由变化，确保进入后台时移除前台自定义 CSS 与 HTML
+// Watch SPA route changes so dashboard custom CSS and HTML are removed when entering admin routes
+function CustomAssetsRouteSync() {
+	const location = useLocation();
+
+	useEffect(() => {
+		syncCustomAssetsForRoute(location.pathname);
+	}, [location.pathname]);
 
 	return null;
 }
@@ -164,6 +177,7 @@ const App: React.FC = () => {
 
 	return (
 		<Router basename={import.meta.env.BASE_URL}>
+			<CustomAssetsRouteSync />
 			<LoginRequiredRedirect />
 			<Routes>
 				<Route path="/login" element={<LoginPage />} />

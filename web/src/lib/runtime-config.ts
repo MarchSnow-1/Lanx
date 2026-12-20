@@ -227,6 +227,41 @@ function hexToHslTriplet(hex: string): string | null {
 	return `${(h * 360).toFixed(1)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%`;
 }
 
+function applyCustomAssets(config: PublicConfig, pathname?: string): void {
+	if (typeof document === "undefined") return;
+	const currentPath =
+		pathname ?? (typeof window !== "undefined" ? window.location.pathname : "");
+	const isAdminRoute = currentPath.startsWith("/admin");
+	let customStyle = document.querySelector<HTMLStyleElement>(
+		'style[data-injected="custom-css"]',
+	);
+	const customCss = !isAdminRoute ? config.custom_css.trim() : "";
+	if (customCss) {
+		if (!customStyle) {
+			customStyle = document.createElement("style");
+			customStyle.setAttribute("data-injected", "custom-css");
+			document.head.appendChild(customStyle);
+		}
+		customStyle.textContent = customCss;
+	} else if (customStyle) {
+		customStyle.remove();
+	}
+	let customHtmlContainer = document.querySelector<HTMLDivElement>(
+		'div[data-injected="custom-html"]',
+	);
+	const customHtml = !isAdminRoute ? config.custom_html.trim() : "";
+	if (customHtml && document.body) {
+		if (!customHtmlContainer) {
+			customHtmlContainer = document.createElement("div");
+			customHtmlContainer.setAttribute("data-injected", "custom-html");
+			document.body.appendChild(customHtmlContainer);
+		}
+		customHtmlContainer.replaceChildren(sanitizeCustomHtml(customHtml));
+	} else if (customHtmlContainer) {
+		customHtmlContainer.remove();
+	}
+}
+
 function applyDocumentConfig(config: PublicConfig): void {
 	if (typeof document === "undefined") return;
 	const root = document.documentElement;
@@ -279,37 +314,13 @@ function applyDocumentConfig(config: PublicConfig): void {
 	} else if (descriptionMeta) {
 		descriptionMeta.remove();
 	}
-	const isAdminRoute =
-		typeof window !== "undefined" &&
-		window.location.pathname.startsWith("/admin");
-	let customStyle = document.querySelector<HTMLStyleElement>(
-		'style[data-injected="custom-css"]',
-	);
-	const customCss = !isAdminRoute ? config.custom_css.trim() : "";
-	if (customCss) {
-		if (!customStyle) {
-			customStyle = document.createElement("style");
-			customStyle.setAttribute("data-injected", "custom-css");
-			document.head.appendChild(customStyle);
-		}
-		customStyle.textContent = customCss;
-	} else if (customStyle) {
-		customStyle.remove();
-	}
-	let customHtmlContainer = document.querySelector<HTMLDivElement>(
-		'div[data-injected="custom-html"]',
-	);
-	const customHtml = !isAdminRoute ? config.custom_html.trim() : "";
-	if (customHtml && document.body) {
-		if (!customHtmlContainer) {
-			customHtmlContainer = document.createElement("div");
-			customHtmlContainer.setAttribute("data-injected", "custom-html");
-			document.body.appendChild(customHtmlContainer);
-		}
-		customHtmlContainer.replaceChildren(sanitizeCustomHtml(customHtml));
-	} else if (customHtmlContainer) {
-		customHtmlContainer.remove();
-	}
+	applyCustomAssets(config);
+}
+
+// 在 SPA 路由切换时按当前路径重新挂载或移除自定义 CSS 与 HTML，避免前后台串用
+// Re-apply or remove custom CSS and HTML on SPA route transitions so dashboard assets do not leak into admin routes
+export function syncCustomAssetsForRoute(pathname: string): void {
+	applyCustomAssets(snapshot, pathname);
 }
 
 let snapshot: PublicConfig = buildEnvDefaults();
