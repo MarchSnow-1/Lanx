@@ -77,6 +77,8 @@ function isSocketAddr(value: string): boolean {
 	return Boolean(match[1]?.includes(":"));
 }
 
+const AUTO_SAVE_DEBOUNCE_MS = 800;
+
 export default function SettingsPage() {
 	const { t } = useAdminTranslation();
 	const { settings, error, updateSettings } = useAdminSettings();
@@ -88,8 +90,14 @@ export default function SettingsPage() {
 	const [restartOpen, setRestartOpen] = useState(false);
 	const [restarting, setRestarting] = useState(false);
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const inputVersionRef = useRef(0);
+	const latestSavedVersionRef = useRef(0);
+	const lastAutoSavedRef = useRef<AdminSettings | null>(null);
 
 	useEffect(() => {
+		// 自动保存回传的配置不再覆盖正在输入的表单，避免 trim 或在途请求吞字与吞空格
+		// Do not overwrite the active form with auto-save responses so trimming or in-flight requests do not drop characters or spaces
+		if (settings === lastAutoSavedRef.current) return;
 		setForm(settings);
 	}, [settings]);
 
@@ -191,12 +199,15 @@ export default function SettingsPage() {
 	);
 
 	const persist = useCallback(
-		async (candidate: AdminSettings) => {
+		async (candidate: AdminSettings, version: number) => {
 			setGeneralError(null);
 			const { valid, next } = validate(candidate);
 			if (!valid) return;
 			try {
 				const saved = await saveAdminSettings(next);
+				if (version < latestSavedVersionRef.current) return;
+				latestSavedVersionRef.current = version;
+				lastAutoSavedRef.current = saved;
 				updateSettings(saved);
 				toast.success(t("Admin.Saved"));
 			} catch (err) {
@@ -209,14 +220,16 @@ export default function SettingsPage() {
 	);
 
 	const scheduleSave = (candidate: AdminSettings, immediate = false) => {
+		inputVersionRef.current += 1;
+		const version = inputVersionRef.current;
 		if (debounceRef.current) clearTimeout(debounceRef.current);
 		if (immediate) {
-			void persist(candidate);
+			void persist(candidate, version);
 			return;
 		}
 		debounceRef.current = setTimeout(() => {
-			void persist(candidate);
-		}, 500);
+			void persist(candidate, version);
+		}, AUTO_SAVE_DEBOUNCE_MS);
 	};
 
 	const update = <K extends keyof AdminSettings>(
