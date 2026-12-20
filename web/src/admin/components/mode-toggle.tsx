@@ -34,7 +34,7 @@ export function ModeToggle() {
 	return (
 		<Button
 			variant="ghost"
-			className="focus-visible:ring-0"
+			className="h-9 w-9 focus-visible:ring-0"
 			size="icon"
 			onClick={handleToggle}
 			title={t("Admin.ToggleTheme")}

@@ -29,7 +29,7 @@ export function LanguageToggle() {
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
-					className="focus-visible:ring-0"
+					className="h-9 w-9 focus-visible:ring-0"
 					size="icon"
 					aria-label={t("Admin.ToggleLanguage")}
 				>

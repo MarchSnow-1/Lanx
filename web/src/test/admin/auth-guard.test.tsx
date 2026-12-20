@@ -49,9 +49,8 @@ describe("admin auth guard", () => {
 		await screen.findByTestId("admin-agents-table");
 		const avatar = screen.getByTestId("admin-avatar-menu");
 		expect(avatar).toHaveAttribute("aria-label", "example");
-		await user.click(avatar);
-		const logoutItem = await screen.findByRole("menuitem", { name: /Logout/ });
-		await user.click(logoutItem);
+		const logoutButton = screen.getByRole("button", { name: "Logout" });
+		await user.click(logoutButton);
 		await waitFor(() => {
 			expect(
 				requests.some(
