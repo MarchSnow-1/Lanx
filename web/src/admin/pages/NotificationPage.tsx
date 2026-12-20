@@ -1515,7 +1515,7 @@ export default function NotificationPage({
 										onChange={(e) => setRuleCooldown(e.target.value)}
 									/>
 								</Field>
-								<div className="flex items-center justify-between rounded-md border px-3 py-2">
+								<div className="flex items-center justify-between">
 									<span className="text-sm">{t("Admin.NotifyRecovery")}</span>
 									<Switch
 										checked={ruleNotifyRecovery}
