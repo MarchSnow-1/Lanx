@@ -433,10 +433,22 @@ export default function ProfilePage() {
 								className="flex flex-col gap-4"
 								data-testid="totp-setup-form"
 							>
-								<div className="flex flex-col gap-1.5">
-									<Label>{t("Admin.Security.TotpQrLabel")}</Label>
+								<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+									<div className="flex min-w-0 flex-1 flex-col gap-2">
+										<Label className="text-base font-medium">
+											{t("Admin.Security.TotpQrLabel")}
+										</Label>
+										<p className="text-sm leading-relaxed text-muted-foreground">
+											{t("Admin.Security.TotpQrDescription")}
+										</p>
+										<ol className="list-inside list-decimal space-y-1 text-xs leading-relaxed text-muted-foreground">
+											<li>{t("Admin.Security.TotpQrStep1")}</li>
+											<li>{t("Admin.Security.TotpQrStep2")}</li>
+											<li>{t("Admin.Security.TotpQrStep3")}</li>
+										</ol>
+									</div>
 									<div
-										className="w-fit rounded-lg bg-white p-3"
+										className="w-fit shrink-0 rounded-lg bg-white p-3"
 										data-testid="totp-qr-code"
 									>
 										<QRCodeSVG
