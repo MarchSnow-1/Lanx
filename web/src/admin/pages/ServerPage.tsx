@@ -48,7 +48,7 @@ import { IconButton } from "@/admin/components/xui/icon-button";
 import { useAsyncResource } from "@/admin/hooks/useAsyncResource";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
-import { cn, formatDateTimeIso } from "@/admin/lib/utils";
+import { cn } from "@/admin/lib/utils";
 import type { AdminAgent } from "@/admin/types/admin";
 
 // 若设置了显示名称则仅显示名称，未设置时在名称位置回退显示 ID
@@ -73,10 +73,6 @@ export default function ServerPage() {
 	const { data, loading, error, refresh } = useAsyncResource(loader);
 	const allAgents = useMemo(() => data ?? [], [data]);
 	const [filter, setFilter] = useState("");
-	const [sort, setSort] = useState<{
-		key: "weight" | "created" | "region" | "version";
-		desc: boolean;
-	}>({ key: "weight", desc: false });
 	const [weightOverrides, setWeightOverrides] = useState<Map<
 		string,
 		number
@@ -126,30 +122,13 @@ export default function ServerPage() {
 		});
 		const created = (a: AdminAgent) => a.created_at_ms ?? 0;
 		return [...list].sort((a, b) => {
-			let r = 0;
-			if (sort.key === "weight") {
-				r = effectiveWeight(b) - effectiveWeight(a);
-				if (r === 0) r = created(a) - created(b);
-				if (r === 0) r = a.agent_id.localeCompare(b.agent_id);
-				return sort.desc ? -r : r;
-			}
-			if (sort.key === "region")
-				r = (a.region ?? "").localeCompare(b.region ?? "");
-			else if (sort.key === "version")
-				r = (a.agent_version ?? "").localeCompare(
-					b.agent_version ?? "",
-					undefined,
-					{ numeric: true },
-				);
+			let r = effectiveWeight(b) - effectiveWeight(a);
 			if (r === 0) r = created(a) - created(b);
-			return sort.desc ? -r : r;
+			if (r === 0) r = a.agent_id.localeCompare(b.agent_id);
+			return r;
 		});
-	}, [allAgents, filter, sort, effectiveWeight]);
-	const canDrag = !filter && sort.key === "weight" && !sort.desc && !reordering;
-	const toggleSort = (key: "weight" | "created" | "region" | "version") =>
-		setSort((cur) => ({ key, desc: cur.key === key ? !cur.desc : false }));
-	const sortMark = (key: string) =>
-		sort.key === key ? (sort.desc ? " ↓" : " ↑") : "";
+	}, [allAgents, filter, effectiveWeight]);
+	const canDrag = !filter && !reordering;
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [creating, setCreating] = useState(false);
 	const [issued, setIssued] = useState<IssuedCredentialState | null>(null);
@@ -386,6 +365,9 @@ export default function ServerPage() {
 								{t("Name")}
 							</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
+								{t("Admin.Status")}
+							</TableHead>
+							<TableHead className="whitespace-nowrap text-sm">
 								{t("Admin.Group")}
 							</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
@@ -402,23 +384,16 @@ export default function ServerPage() {
 								{t("Admin.CPU")}
 							</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
-								{t("Admin.Online")}
-							</TableHead>
-							<TableHead className="whitespace-nowrap text-sm">
-								{t("Version")}
-							</TableHead>
-							<TableHead
-								className="whitespace-nowrap text-sm cursor-pointer select-none hover:text-foreground"
-								onClick={() => toggleSort("created")}
-							>
-								{t("Admin.CreatedAt")}
-								{sortMark("created")}
+								{t("Admin.AgentVersion")}
 							</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
 								{t("HideForGuest")}
 							</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
-								{t("Note")}
+								{t("Admin.PrivateNote")}
+							</TableHead>
+							<TableHead className="whitespace-nowrap text-sm">
+								{t("Admin.PublicNoteLabel")}
 							</TableHead>
 							<TableHead className="whitespace-nowrap text-sm">
 								{t("Actions")}
@@ -517,6 +492,9 @@ export default function ServerPage() {
 											{agentDisplayName(agent)}
 										</div>
 									</TableCell>
+									<TableCell className="whitespace-nowrap text-xsm">
+										{agent.online ? t("Admin.Online") : t("Admin.Offline")}
+									</TableCell>
 									<TableCell className="text-xsm">
 										<div className="max-w-24 whitespace-normal break-words">
 											{agent.group_name || "-"}
@@ -546,21 +524,7 @@ export default function ServerPage() {
 										</div>
 									</TableCell>
 									<TableCell className="whitespace-nowrap text-xsm">
-										{agent.online ? t("Admin.Online") : t("Admin.Offline")}
-									</TableCell>
-									<TableCell className="whitespace-nowrap text-xsm">
 										{agent.agent_version || t("Unknown")}
-									</TableCell>
-									<TableCell className="whitespace-nowrap text-xsm">
-										<span
-											title={
-												formatDateTimeIso(agent.created_at_ms) || undefined
-											}
-										>
-											{agent.created_at_ms
-												? new Date(agent.created_at_ms).toLocaleString()
-												: "-"}
-										</span>
 									</TableCell>
 									<TableCell className="whitespace-nowrap text-xsm">
 										{agent.hide_for_guest ? t("Admin.Yes") : t("Admin.No")}
@@ -568,6 +532,11 @@ export default function ServerPage() {
 									<TableCell className="text-xsm">
 										<div className="max-w-28 whitespace-normal break-words">
 											{agent.note || "-"}
+										</div>
+									</TableCell>
+									<TableCell className="text-xsm">
+										<div className="max-w-28 whitespace-normal break-words">
+											{agent.public_note || "-"}
 										</div>
 									</TableCell>
 									<TableCell className="text-xsm">

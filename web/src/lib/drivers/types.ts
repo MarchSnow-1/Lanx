@@ -42,6 +42,8 @@ export type NezhaAPISafe = {
 	display_index: number;
 	hide_for_guest: boolean;
 	public_ip: string | null;
+	note: string | null;
+	public_note: string | null;
 	host: DashboardHost;
 	status: DashboardStatus;
 };

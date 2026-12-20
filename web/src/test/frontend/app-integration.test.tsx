@@ -78,6 +78,7 @@ describe("前台公开访问", () => {
 			tags: ["example", "edge"],
 			group_name: "edge",
 			display_index: 5,
+			public_note: "Example public note",
 		});
 		const offlineSummary = createPublicAgent({
 			agent_id: "example-agent-02",
@@ -208,6 +209,13 @@ describe("前台公开访问", () => {
 			screen.getAllByText("United States of America").length,
 		).toBeGreaterThan(0);
 		expect(screen.getByText("Example CPU 8-Core")).toBeInTheDocument();
+		expect(await screen.findByText("Example public note")).toBeInTheDocument();
+		expect(
+			screen.getByText(translate("ServerDetailClient.Note")),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText(translate("ServerDetailClient.PrivateNote")),
+		).toBeNull();
 		expect(document.body.textContent).toMatch(
 			/0\.12\s*\/\s*0\.45\s*\/\s*0\.78/,
 		);

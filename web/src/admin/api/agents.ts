@@ -68,6 +68,7 @@ export function normalizeAgent(value: unknown): AdminAgent | null {
 		display_index: asNumber(record.display_index, 0),
 		hide_for_guest: asBoolean(record.hide_for_guest),
 		note: asNullableString(record.note),
+		public_note: asNullableString(record.public_note),
 		enable_ddns: asBoolean(record.enable_ddns),
 		ddns_profiles: asStringArray(record.ddns_profiles),
 	};
@@ -102,6 +103,7 @@ function normalizeMetadata(value: unknown): Partial<AgentMetadata> {
 		display_index: asNumber(record.display_index, 0),
 		hide_for_guest: asBoolean(record.hide_for_guest),
 		note: asNullableString(record.note),
+		public_note: asNullableString(record.public_note),
 		region: asNullableString(record.region),
 		enable_ddns: asBoolean(record.enable_ddns),
 		ddns_profiles: asStringArray(record.ddns_profiles),

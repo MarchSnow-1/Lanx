@@ -36,6 +36,8 @@ interface Metadata {
 	group_name: string | null;
 	display_index: number;
 	hide_for_guest: boolean;
+	note: string | null;
+	public_note: string | null;
 }
 
 function metadataFromAgent(agent: AgentSummary): Metadata {
@@ -55,6 +57,8 @@ function metadataFromAgent(agent: AgentSummary): Metadata {
 		group_name: agent.group_name ?? null,
 		display_index: agent.display_index ?? 0,
 		hide_for_guest: agent.hide_for_guest ?? false,
+		note: agent.note ?? null,
+		public_note: agent.public_note ?? null,
 	};
 }
 
@@ -75,6 +79,8 @@ function metadataFromPublic(agent: PublicAgentSummary): Metadata {
 		group_name: agent.group_name ?? null,
 		display_index: agent.display_index ?? 0,
 		hide_for_guest: false,
+		note: null,
+		public_note: agent.public_note ?? null,
 	};
 }
 
@@ -212,6 +218,8 @@ function assemble(
 		display_index: meta.display_index,
 		hide_for_guest: meta.hide_for_guest,
 		public_ip: meta.public_ip,
+		note: meta.note,
+		public_note: meta.public_note,
 		host,
 		status: buildStatus(metrics),
 	};
@@ -312,6 +320,8 @@ export function dashboardServerFromReport(
 		group_name: base.group_name,
 		display_index: base.display_index,
 		hide_for_guest: base.hide_for_guest,
+		note: base.note,
+		public_note: base.public_note,
 	};
 	return assemble(
 		meta,

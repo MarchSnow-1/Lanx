@@ -85,6 +85,9 @@
 		"Load": "负载",
 		"LastActive": "最后上报时间",
 		"BootTime": "启动时间",
+		"Note": "备注",
+		"PrivateNote": "私有备注",
+		"PublicNote": "公开备注",
 		"Unknown": "未知"
 	},
 	"ServerListClient": {

@@ -8,7 +8,6 @@ import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
 import type { AdminAgent } from "@/admin/types/admin";
-import { CenteredTip } from "./centered-tip";
 import { Field } from "./field";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -50,6 +49,7 @@ export function AgentEditDialog({
 	const [displayIndex, setDisplayIndex] = useState("0");
 	const [hideForGuest, setHideForGuest] = useState(false);
 	const [note, setNote] = useState("");
+	const [publicNote, setPublicNote] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [regionError, setRegionError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -62,6 +62,7 @@ export function AgentEditDialog({
 		setDisplayIndex(String(agent.display_index ?? 0));
 		setHideForGuest(agent.hide_for_guest ?? false);
 		setNote(agent.note ?? "");
+		setPublicNote(agent.public_note ?? "");
 		setError(null);
 		setRegionError(null);
 	};
@@ -87,6 +88,7 @@ export function AgentEditDialog({
 		const trimmedGroup = groupName.trim();
 		const trimmedRegion = region.trim().toUpperCase();
 		const trimmedNote = note.trim();
+		const trimmedPublicNote = publicNote.trim();
 		setRegionError(null);
 		if (trimmedRegion && !/^[A-Z0-9]{2,8}$/.test(trimmedRegion)) {
 			setRegionError(t("Admin.InvalidRegion"));
@@ -101,9 +103,11 @@ export function AgentEditDialog({
 			utf8ByteLength(trimmedName) > MAX_NAME_LENGTH ||
 			utf8ByteLength(trimmedGroup) > MAX_GROUP_LENGTH ||
 			utf8ByteLength(trimmedNote) > MAX_NOTE_LENGTH ||
+			utf8ByteLength(trimmedPublicNote) > MAX_NOTE_LENGTH ||
 			hasControlCharacter(trimmedName) ||
 			hasControlCharacter(trimmedGroup) ||
-			hasControlCharacter(trimmedNote)
+			hasControlCharacter(trimmedNote) ||
+			hasControlCharacter(trimmedPublicNote)
 		) {
 			setError(t("Validation.InvalidForm"));
 			return;
@@ -121,6 +125,7 @@ export function AgentEditDialog({
 				display_index: parsedIndex,
 				hide_for_guest: hideForGuest,
 				note: trimmedNote,
+				public_note: trimmedPublicNote,
 				// DDNS 绑定统一在 DDNS 页面维护，此处原样保留已有配置避免覆盖
 				// DDNS bindings are managed on the DDNS page; preserve existing values here so editing metadata never clears them
 				enable_ddns: agent.enable_ddns ?? false,
@@ -137,8 +142,6 @@ export function AgentEditDialog({
 		onSaved();
 	};
 
-	// 公开备注在 Lanx 后端暂未提供，保留该分区并用居中提示说明
-	// Public notes are not provided by the Lanx backend yet; keep the section with a centered tip
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogTrigger asChild>
@@ -238,7 +241,7 @@ export function AgentEditDialog({
 								</div>
 							</div>
 							<Field
-								label={`${t("Private")}${t("Note")}`}
+								label={t("PrivateNote")}
 								htmlFor={`agent-note-${agent.agent_id}`}
 							>
 								<Textarea
@@ -248,13 +251,17 @@ export function AgentEditDialog({
 									onChange={(event) => setNote(event.target.value)}
 								/>
 							</Field>
-							<div className="space-y-2">
-								<Label>{t("PublicNote.Label")}</Label>
-								<CenteredTip
-									testId="admin-agent-edit-unsupported-tip"
-									title={t("Admin.UnsupportedSection")}
+							<Field
+								label={t("PublicNoteLabel")}
+								htmlFor={`agent-public-note-${agent.agent_id}`}
+							>
+								<Textarea
+									id={`agent-public-note-${agent.agent_id}`}
+									className="resize-none"
+									value={publicNote}
+									onChange={(event) => setPublicNote(event.target.value)}
 								/>
-							</div>
+							</Field>
 							{error ? (
 								<p
 									role="alert"

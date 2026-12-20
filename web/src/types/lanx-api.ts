@@ -105,6 +105,7 @@ export interface AgentSummary {
 	display_index?: number | null;
 	hide_for_guest?: boolean | null;
 	note?: string | null;
+	public_note?: string | null;
 }
 
 export interface AgentsResponse {
@@ -168,6 +169,7 @@ export interface PublicAgentSummary {
 	tags?: string[] | null;
 	group_name?: string | null;
 	display_index?: number | null;
+	public_note?: string | null;
 }
 
 export interface PublicAgentsResponse {

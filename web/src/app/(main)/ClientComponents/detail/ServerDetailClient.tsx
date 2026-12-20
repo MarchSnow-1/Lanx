@@ -11,6 +11,7 @@ import { ServerDetailLoading } from "@/components/loading/ServerDetailLoading";
 import ServerFlag from "@/components/ServerFlag";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { useAuthStatus } from "@/lib/auth";
 import { describeFrontendError } from "@/lib/errors";
 import { formatRegionName } from "@/lib/region-display";
 import { useTranslations } from "@/lib/use-translations";
@@ -25,6 +26,7 @@ export default function ServerDetailClient({
 	const tError = useTranslations("errors");
 	const { i18n } = useTranslation();
 	const navigate = useNavigate();
+	const authenticated = useAuthStatus() === "authenticated";
 
 	const [hasHistory, setHasHistory] = useState(false);
 
@@ -86,6 +88,8 @@ export default function ServerDetailClient({
 		net_in_transfer,
 		last_active_time_string,
 		boot_time_string,
+		note,
+		public_note,
 	} = formatNezhaInfo(serverData);
 	const regionName = country_code
 		? formatRegionName(country_code, {
@@ -274,6 +278,47 @@ export default function ServerDetailClient({
 						</section>
 					</CardContent>
 				</Card>
+			</section>
+			<section className="mt-1 grid w-full gap-2 sm:grid-cols-2">
+				{authenticated ? (
+					<>
+						<Card className="border-none bg-transparent shadow-none ring-0">
+							<CardContent className="px-1.5 py-1">
+								<section className="flex flex-col items-start gap-0.5">
+									<p className="text-muted-foreground text-xs">
+										{t("PrivateNote")}
+									</p>
+									<div className="whitespace-pre-wrap break-words text-xs">
+										{note?.trim() ? note : "-"}
+									</div>
+								</section>
+							</CardContent>
+						</Card>
+						<Card className="border-none bg-transparent shadow-none ring-0">
+							<CardContent className="px-1.5 py-1">
+								<section className="flex flex-col items-start gap-0.5">
+									<p className="text-muted-foreground text-xs">
+										{t("PublicNote")}
+									</p>
+									<div className="whitespace-pre-wrap break-words text-xs">
+										{public_note?.trim() ? public_note : "-"}
+									</div>
+								</section>
+							</CardContent>
+						</Card>
+					</>
+				) : (
+					<Card className="border-none bg-transparent shadow-none ring-0">
+						<CardContent className="px-1.5 py-1">
+							<section className="flex flex-col items-start gap-0.5">
+								<p className="text-muted-foreground text-xs">{t("Note")}</p>
+								<div className="whitespace-pre-wrap break-words text-xs">
+									{public_note?.trim() ? public_note : "-"}
+								</div>
+							</section>
+						</CardContent>
+					</Card>
+				)}
 			</section>
 		</div>
 	);

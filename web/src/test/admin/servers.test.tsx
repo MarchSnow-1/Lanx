@@ -34,6 +34,7 @@ const configAgent = makeAgent({
 	display_index: 2,
 	hide_for_guest: true,
 	note: "Example note",
+	public_note: "Example public note",
 	agent_version: "0.1.0",
 	online: true,
 });
@@ -52,6 +53,7 @@ const webuiAgent = makeAgent({
 	cpu_model: null,
 	agent_version: null,
 	note: null,
+	public_note: null,
 	display_index: 0,
 	hide_for_guest: false,
 	online: false,
@@ -78,6 +80,7 @@ describe("admin server list", () => {
 		expect(within(row).getByText("Admin.Online")).toBeInTheDocument();
 		expect(within(row).getByText("0.1.0")).toBeInTheDocument();
 		expect(within(row).getByText("Example note")).toBeInTheDocument();
+		expect(within(row).getByText("Example public note")).toBeInTheDocument();
 
 		const fallbackRow = screen.getByTestId("admin-agent-row-example-agent-02");
 		expect(
@@ -178,7 +181,7 @@ describe("admin agent metadata", () => {
 		savedInput.mockReset();
 	});
 
-	it("edits metadata and keeps the unsupported section as a centered tip", async () => {
+	it("edits metadata including private and public notes", async () => {
 		const user = userEvent.setup();
 		const { requests } = installAdminFetchMock(
 			adminRoutes({
@@ -199,9 +202,6 @@ describe("admin agent metadata", () => {
 			within(row).getByTestId("admin-agent-edit-example-agent-01"),
 		);
 		const dialog = await screen.findByRole("dialog");
-		expect(
-			within(dialog).getByTestId("admin-agent-edit-unsupported-tip"),
-		).toBeInTheDocument();
 
 		const nameInput = within(dialog).getByLabelText("Name");
 		await user.clear(nameInput);
@@ -218,6 +218,9 @@ describe("admin agent metadata", () => {
 		const noteInput = within(dialog).getByLabelText("PrivateNote");
 		await user.clear(noteInput);
 		await user.type(noteInput, "Example updated note");
+		const publicNoteInput = within(dialog).getByLabelText("PublicNoteLabel");
+		await user.clear(publicNoteInput);
+		await user.type(publicNoteInput, "Example updated public note");
 		const hideCheckbox = within(dialog).getByRole("checkbox", {
 			name: "HideForGuest",
 		});
@@ -235,6 +238,7 @@ describe("admin agent metadata", () => {
 				display_index: 5,
 				hide_for_guest: false,
 				note: "Example updated note",
+				public_note: "Example updated public note",
 				enable_ddns: false,
 				ddns_profiles: [],
 			} satisfies AgentMetadataInput),

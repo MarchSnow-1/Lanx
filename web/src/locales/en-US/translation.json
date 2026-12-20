@@ -85,6 +85,9 @@
 		"Load": "Load",
 		"LastActive": "Last Active",
 		"BootTime": "Boot Time",
+		"Note": "Note",
+		"PrivateNote": "Private Note",
+		"PublicNote": "Public Note",
 		"Unknown": "Unknown"
 	},
 	"ServerListClient": {

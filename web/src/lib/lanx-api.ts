@@ -254,6 +254,7 @@ function isAgentSummaryLike(value: unknown): value is AgentSummary {
 		value.display_name,
 		value.group_name,
 		value.note,
+		value.public_note,
 	];
 	const validMetadata =
 		metadataText.every(
@@ -293,6 +294,7 @@ function isPublicAgentLike(value: unknown): value is PublicAgentSummary {
 		value.public_ip,
 		value.display_name,
 		value.group_name,
+		value.public_note,
 	];
 	const validMetadata =
 		metadataText.every(
