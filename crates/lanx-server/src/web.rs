@@ -8911,7 +8911,11 @@ mod tests {
                 "disable_cartoon": true,
                 "show_online_periods": false,
                 "show_version": true,
-                "offline_after_seconds": OFFLINE_AFTER_SECONDS
+                "offline_after_seconds": OFFLINE_AFTER_SECONDS,
+                "web_listen": "",
+                "http_listen": "",
+                "ws_listen": "",
+                "tcp_listen": ""
             }))
         );
 
@@ -9656,7 +9660,11 @@ mod tests {
                 "disable_cartoon": true,
                 "show_online_periods": false,
                 "show_version": true,
-                "offline_after_seconds": OFFLINE_AFTER_SECONDS
+                "offline_after_seconds": OFFLINE_AFTER_SECONDS,
+                "web_listen": "",
+                "http_listen": "",
+                "ws_listen": "",
+                "tcp_listen": ""
             }))
         );
         assert_eq!(
