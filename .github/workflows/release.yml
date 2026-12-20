@@ -84,7 +84,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-test-linux-x64
+          shared-key: ci-linux
 
       - name: Download frontend dist
         uses: actions/download-artifact@v7
@@ -179,7 +179,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-${{ matrix.key }}
+          shared-key: ci-${{ matrix.key }}
           cache-on-failure: true
 
       - name: Download frontend dist
@@ -260,7 +260,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-windows-${{ matrix.key }}
+          shared-key: ci-windows-${{ matrix.key }}
           cache-on-failure: true
 
       - name: Download frontend dist

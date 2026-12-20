@@ -38,11 +38,85 @@ jobs:
           name: web-dist
           path: web/dist
 
-  # 在单台 ubuntu-latest 复用 rust-cache 完成检查测试并构建 Linux amd64/arm64，与两台 Windows runner 并行执行
-  # Reuse one ubuntu-latest runner and rust-cache for checks, tests, and Linux amd64/arm64 builds in parallel with the two Windows runners
-  rust:
+  test:
     runs-on: ubuntu-latest
     needs: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-linux
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Format check, clippy, and test
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace --locked
+
+  # 与 release.yml 平级对齐：在推送到 main 时并发构建全部 Linux 与 FreeBSD 目标，并按目标隔离 shared-key 供 Release 直接命中
+  # Mirrors release.yml: build all Linux and FreeBSD targets in parallel on pushes to main with isolated shared-keys reused by releases
+  package:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: linux-x64-gnu
+            group: linux
+            target: x86_64-unknown-linux-gnu
+            zig_target: x86_64-unknown-linux-gnu.2.17
+          - key: linux-x64-musl
+            group: linux
+            target: x86_64-unknown-linux-musl
+            zig_target: x86_64-unknown-linux-musl
+          - key: linux-arm64-gnu
+            group: linux
+            target: aarch64-unknown-linux-gnu
+            zig_target: aarch64-unknown-linux-gnu.2.17
+          - key: linux-arm64-musl
+            group: linux
+            target: aarch64-unknown-linux-musl
+            zig_target: aarch64-unknown-linux-musl
+          - key: linux-i686
+            group: linux
+            target: i686-unknown-linux-gnu
+            zig_target: i686-unknown-linux-gnu.2.17
+          - key: linux-armv7
+            group: linux
+            target: armv7-unknown-linux-gnueabihf
+            zig_target: armv7-unknown-linux-gnueabihf.2.17
+          - key: linux-riscv64
+            group: linux
+            target: riscv64gc-unknown-linux-gnu
+            zig_target: riscv64gc-unknown-linux-gnu
+          - key: linux-ppc64le
+            group: linux
+            target: powerpc64le-unknown-linux-gnu
+            zig_target: powerpc64le-unknown-linux-gnu
+          - key: linux-s390x
+            group: linux
+            target: s390x-unknown-linux-gnu
+            zig_target: s390x-unknown-linux-gnu
+          - key: freebsd-x64
+            group: other
+            target: x86_64-unknown-freebsd
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -53,28 +127,19 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
-          components: rustfmt, clippy
-          targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu
+          targets: ${{ matrix.target }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: dev-linux
+          shared-key: ci-${{ matrix.key }}
+          cache-on-failure: true
 
       - name: Download frontend dist
         uses: actions/download-artifact@v7
         with:
           name: web-dist
           path: web/dist
-
-      - name: Format check
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test --workspace --locked
 
       - name: Compute version
         id: version
@@ -92,64 +157,66 @@ jobs:
           echo "Computed version: ${VER}"
 
       - name: Setup Zig
+        if: matrix.group == 'linux'
         uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
 
       - name: Install cargo-zigbuild
+        if: matrix.group == 'linux'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
 
-      - name: Build Linux amd64 and arm64 binaries
+      - name: Install cross
+        if: matrix.group == 'other'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+
+      - name: Build binaries
         shell: bash
         env:
           LANX_VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           set -euo pipefail
-          cargo zigbuild --release --locked -p lanx-agent -p lanx-server \
-            --target x86_64-unknown-linux-gnu.2.17 \
-            --target aarch64-unknown-linux-gnu.2.17
+          case "${{ matrix.group }}" in
+            linux)
+              cargo zigbuild --release --locked -p lanx-agent -p lanx-server --target "${{ matrix.zig_target }}"
+              ;;
+            other)
+              cross build --release --locked -p lanx-agent -p lanx-server --target "${{ matrix.target }}"
+              ;;
+          esac
 
-      - name: Upload lanx-agent (linux-amd64)
+      - name: Upload lanx-agent
         uses: actions/upload-artifact@v7
         with:
-          name: lanx-agent-${{ steps.version.outputs.VERSION }}-x86_64-unknown-linux-gnu
-          path: target/x86_64-unknown-linux-gnu/release/lanx-agent
+          name: lanx-agent-${{ steps.version.outputs.VERSION }}-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/lanx-agent
           if-no-files-found: error
 
-      - name: Upload lanx-server (linux-amd64)
+      - name: Upload lanx-server
         uses: actions/upload-artifact@v7
         with:
-          name: lanx-server-${{ steps.version.outputs.VERSION }}-x86_64-unknown-linux-gnu
-          path: target/x86_64-unknown-linux-gnu/release/lanx-server
+          name: lanx-server-${{ steps.version.outputs.VERSION }}-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/lanx-server
           if-no-files-found: error
 
-      - name: Upload lanx-agent (linux-arm64)
-        uses: actions/upload-artifact@v7
-        with:
-          name: lanx-agent-${{ steps.version.outputs.VERSION }}-aarch64-unknown-linux-gnu
-          path: target/aarch64-unknown-linux-gnu/release/lanx-agent
-          if-no-files-found: error
-
-      - name: Upload lanx-server (linux-arm64)
-        uses: actions/upload-artifact@v7
-        with:
-          name: lanx-server-${{ steps.version.outputs.VERSION }}-aarch64-unknown-linux-gnu
-          path: target/aarch64-unknown-linux-gnu/release/lanx-server
-          if-no-files-found: error
-
-  # 两台 windows-latest 并发构建 Windows amd64 与 arm64，与 Ubuntu 任务同时开跑
-  # Two concurrent windows-latest runners build Windows amd64 and arm64 in parallel with the Ubuntu job
-  windows:
+  # 并发构建全部 3 个 Windows MSVC 目标，与 package 平级依赖 web 与 test
+  # Build all 3 Windows MSVC targets in parallel alongside package, depending on web and test
+  package-windows:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, test]
     runs-on: windows-latest
-    needs: web
     strategy:
       fail-fast: false
       matrix:
         include:
           - key: x64
             target: x86_64-pc-windows-msvc
+          - key: i686
+            target: i686-pc-windows-msvc
           - key: arm64
             target: aarch64-pc-windows-msvc
     steps:
@@ -167,7 +234,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: dev-windows-${{ matrix.key }}
+          shared-key: ci-windows-${{ matrix.key }}
           cache-on-failure: true
 
       - name: Download frontend dist
@@ -193,10 +260,11 @@ jobs:
 
       # ring 编译 aarch64-pc-windows-msvc 时需要 clang，优先使用 Visual Studio 自带的 LLVM 目录以便找到全部头文件
       # ring requires clang for aarch64-pc-windows-msvc, so prefer Visual Studio's bundled LLVM directory so all headers are found
-      - name: Add LLVM to PATH for ARM64
+      - name: Configure LLVM clang for arm64
         if: matrix.target == 'aarch64-pc-windows-msvc'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $candidates = @()
           if (Test-Path $vswhere) {
