@@ -4,14 +4,14 @@
 //! Startup flow: open the database, read TLS material, bind listeners, start listener threads and collect the exit reason
 //! Outward error text is fixed and contains no DSN, token or raw configuration
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ use crate::files::{check_private_permissions, read_limited};
 use crate::ingest::{Ingest, IngestOptions, db_error_category, server_now_ms};
 use crate::services::current_actions_for_agent;
 use crate::static_files::StaticServer;
-use crate::web::WebApp;
+use crate::web::{ReportListenAddrs, WebApp};
 
 /// TLS 证书与私钥文件的读取上限（各 1 MiB）
 /// Read limit for each TLS certificate and private key file (1 MiB)
@@ -182,6 +182,13 @@ pub fn run() -> Result<(), StartupError> {
     store
         .migrate()
         .map_err(|error| StartupError::Migrate(db_error_category(&error)))?;
+    let saved_settings = store.all_settings().unwrap_or_default();
+    let effective_web_listen = resolve_startup_web_listen(&saved_settings, config.web_listen);
+    let effective_report_listen = ReportListenAddrs {
+        http: resolve_startup_report_listen(&saved_settings, "http_listen", config.http_listen),
+        ws: resolve_startup_report_listen(&saved_settings, "ws_listen", config.ws_listen),
+        tcp: resolve_startup_report_listen(&saved_settings, "tcp_listen", config.tcp_listen),
+    };
 
     let has_web_tls = config.web_tls_cert.is_some() && config.web_tls_key.is_some();
     let has_agent_tls = config.agent_tls_cert.is_some() && config.agent_tls_key.is_some();
@@ -215,10 +222,11 @@ pub fn run() -> Result<(), StartupError> {
         None => StaticServer::embedded(config.web_csp.as_deref()),
     };
 
-    let shared_web_agent = config.web_listen.is_some() && config.web_listen == config.agent_listen;
+    let shared_web_agent =
+        effective_web_listen.is_some() && effective_web_listen == config.agent_listen;
     let mut bound_addrs = HashSet::new();
 
-    let web_listener = match config.web_listen {
+    let web_listener = match effective_web_listen {
         Some(address) => {
             bound_addrs.insert(address);
             Some((address, bind(address)?))
@@ -238,19 +246,7 @@ pub fn run() -> Result<(), StartupError> {
         Some(address) if bound_addrs.insert(address) => Some((address, bind(address)?)),
         _ => None,
     };
-
-    let mut extra_listeners = Vec::new();
-    for (name, addr_opt) in [
-        ("http", config.http_listen),
-        ("ws", config.ws_listen),
-        ("tcp", config.tcp_listen),
-    ] {
-        if let Some(address) = addr_opt
-            && bound_addrs.insert(address)
-        {
-            extra_listeners.push((name, bind(address)?));
-        }
-    }
+    let static_addrs = bound_addrs;
 
     println!(
         "lanx-server: database driver `{}`",
@@ -264,7 +260,7 @@ pub fn run() -> Result<(), StartupError> {
             "admin credentials not configured"
         }
     );
-    if let Some(address) = config.web_listen {
+    if let Some(address) = effective_web_listen {
         if shared_web_agent {
             let mode = if has_web_tls || has_agent_tls {
                 "tls https/wss"
@@ -469,36 +465,37 @@ pub fn run() -> Result<(), StartupError> {
             .map_err(|_| StartupError::ThreadSpawn)?;
     }
 
-    for (name, listener) in extra_listeners {
-        let sender = sender.clone();
-        let thread_options = options.clone();
-        let thread_auth = Arc::clone(&auth);
-        let thread_report = Arc::clone(&on_report);
+    let report_manager = Arc::new(Mutex::new(ReportListenerManager::new(
+        options.clone(),
+        Arc::clone(&auth),
+        Arc::clone(&on_report),
         #[cfg(feature = "tls")]
-        let thread_tls = agent_tls_material.clone();
-        thread::Builder::new()
-            .name(format!("lanx-server-{name}"))
-            .spawn(move || {
-                #[cfg(feature = "tls")]
-                let result = if let Some((cert_pem, key_pem)) = thread_tls {
-                    lanx_connect::serve_tls(
-                        listener,
-                        thread_options,
-                        cert_pem,
-                        key_pem,
-                        thread_auth,
-                        thread_report,
-                    )
-                } else {
-                    lanx_connect::serve_plain(listener, thread_options, thread_auth, thread_report)
-                };
-                #[cfg(not(feature = "tls"))]
-                let result =
-                    lanx_connect::serve_plain(listener, thread_options, thread_auth, thread_report);
-                let _ = sender.send((name, result));
-            })
-            .map_err(|_| StartupError::ThreadSpawn)?;
+        agent_tls_material.clone(),
+        config.agent_allow_insecure,
+        static_addrs,
+    )));
+    if let Ok(mut manager) = report_manager.lock() {
+        if let Err(code) = manager.reconcile(effective_report_listen) {
+            eprintln!(
+                "lanx-server: failed to start initial report listeners ({code})"
+            );
+        }
     }
+    web_app.set_default_web_listen(config.web_listen);
+    let reloader_manager = Arc::clone(&report_manager);
+    web_app.set_report_listener_reloader(
+        ReportListenAddrs {
+            http: config.http_listen,
+            ws: config.ws_listen,
+            tcp: config.tcp_listen,
+        },
+        Arc::new(move |target| {
+            let mut manager = reloader_manager
+                .lock()
+                .map_err(|_| "internal_error")?;
+            manager.reconcile(target)
+        }),
+    );
 
     let alert_shutdown = Arc::new(AtomicBool::new(false));
     let ddns_shutdown = Arc::new(AtomicBool::new(false));
@@ -534,6 +531,9 @@ pub fn run() -> Result<(), StartupError> {
         println!("lanx-server: shutting down");
         alert_shutdown.store(true, Ordering::Relaxed);
         ddns_shutdown.store(true, Ordering::Relaxed);
+        if let Ok(mut manager) = report_manager.lock() {
+            manager.stop_all();
+        }
         let (finished_tx, finished_rx) = mpsc::channel();
         for handle in [alert_evaluator, ddns_worker] {
             let finished_tx = finished_tx.clone();
@@ -559,6 +559,219 @@ pub fn run() -> Result<(), StartupError> {
 
 fn bind(address: SocketAddr) -> Result<TcpListener, StartupError> {
     TcpListener::bind(address).map_err(|_| StartupError::Bind { address })
+}
+
+fn resolve_startup_web_listen(
+    saved: &BTreeMap<String, String>,
+    fallback: Option<SocketAddr>,
+) -> Option<SocketAddr> {
+    saved
+        .get("web_listen")
+        .map(|raw| raw.trim())
+        .filter(|raw| !raw.is_empty())
+        .and_then(|raw| raw.parse::<SocketAddr>().ok())
+        .or(fallback)
+}
+
+// 数据库中存在该键时优先使用其值，空字符串表示显式关闭对应额外监听
+// Prefer the database value when present; an empty string explicitly disables that extra listener
+fn resolve_startup_report_listen(
+    saved: &BTreeMap<String, String>,
+    key: &str,
+    fallback: Option<SocketAddr>,
+) -> Option<SocketAddr> {
+    match saved.get(key) {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                trimmed.parse::<SocketAddr>().ok()
+            }
+        }
+        None => fallback,
+    }
+}
+
+struct ActiveReportListener {
+    addr: SocketAddr,
+    shutdown: Arc<AtomicBool>,
+    handle: thread::JoinHandle<()>,
+}
+
+// 管理可动态启停的 HTTP/WS/TCP 额外上报监听线程，避免修改上报端口时重启整个服务端
+// Manage dynamically startable/stoppable HTTP/WS/TCP report listener threads so changing report ports needs no server restart
+struct ReportListenerManager {
+    options: ServerOptions,
+    auth: AuthFn,
+    on_report: ReportFn,
+    #[cfg(feature = "tls")]
+    agent_tls: Option<(Vec<u8>, Vec<u8>)>,
+    agent_allow_insecure: bool,
+    static_addrs: HashSet<SocketAddr>,
+    active: HashMap<&'static str, ActiveReportListener>,
+}
+
+impl ReportListenerManager {
+    fn new(
+        options: ServerOptions,
+        auth: AuthFn,
+        on_report: ReportFn,
+        #[cfg(feature = "tls")] agent_tls: Option<(Vec<u8>, Vec<u8>)>,
+        agent_allow_insecure: bool,
+        static_addrs: HashSet<SocketAddr>,
+    ) -> Self {
+        Self {
+            options,
+            auth,
+            on_report,
+            #[cfg(feature = "tls")]
+            agent_tls,
+            agent_allow_insecure,
+            static_addrs,
+            active: HashMap::new(),
+        }
+    }
+
+    fn has_tls(&self) -> bool {
+        #[cfg(feature = "tls")]
+        {
+            self.agent_tls.is_some()
+        }
+        #[cfg(not(feature = "tls"))]
+        {
+            false
+        }
+    }
+
+    fn reconcile(&mut self, target: ReportListenAddrs) -> Result<(), &'static str> {
+        let entries = [
+            ("http", target.http),
+            ("ws", target.ws),
+            ("tcp", target.tcp),
+        ];
+        for (_, addr_opt) in entries {
+            if let Some(addr) = addr_opt
+                && !addr.ip().is_loopback()
+                && !self.has_tls()
+                && !self.agent_allow_insecure
+            {
+                return Err("insecure_listen_not_allowed");
+            }
+        }
+
+        // 先绑定所有需要变更的新端口，失败时保持原有监听不受影响
+        // Bind all new or changed listeners before stopping existing ones so failures leave active listeners running
+        let mut pending_binds: Vec<(&'static str, SocketAddr, TcpListener)> = Vec::new();
+        let mut pending_addrs = HashSet::new();
+        for (name, addr_opt) in entries {
+            if let Some(current) = self.active.get(name)
+                && Some(current.addr) == addr_opt
+            {
+                pending_addrs.insert(current.addr);
+            }
+        }
+        for (name, addr_opt) in entries {
+            let current_addr = self.active.get(name).map(|item| item.addr);
+            if current_addr == addr_opt {
+                continue;
+            }
+            let Some(addr) = addr_opt else {
+                continue;
+            };
+            if self.static_addrs.contains(&addr) {
+                continue;
+            }
+            // 允许同一组新配置中不同协议指向同一地址时只绑定一次
+            // When multiple report protocols share one newly requested address, bind it only once
+            if !pending_addrs.insert(addr) {
+                continue;
+            }
+            let listener = TcpListener::bind(addr).map_err(|_| "listen_bind_failed")?;
+            pending_binds.push((name, addr, listener));
+        }
+
+        for (name, addr_opt) in entries {
+            let current_addr = self.active.get(name).map(|item| item.addr);
+            if current_addr == addr_opt {
+                continue;
+            }
+            if let Some(old) = self.active.remove(name) {
+                old.shutdown.store(true, Ordering::Relaxed);
+                let _ = old.handle.join();
+                println!("lanx-server: {name} report listener stopped on {}", old.addr);
+            }
+        }
+
+        for (name, addr, listener) in pending_binds {
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let thread_shutdown = Arc::clone(&shutdown);
+            let thread_options = self.options.clone();
+            let thread_auth = Arc::clone(&self.auth);
+            let thread_report = Arc::clone(&self.on_report);
+            #[cfg(feature = "tls")]
+            let thread_tls = self.agent_tls.clone();
+            let mode = if self.has_tls() {
+                "tls"
+            } else {
+                "plain"
+            };
+            let handle = thread::Builder::new()
+                .name(format!("lanx-server-{name}"))
+                .spawn(move || {
+                    #[cfg(feature = "tls")]
+                    let result = if let Some((cert_pem, key_pem)) = thread_tls {
+                        lanx_connect::serve_tls_until(
+                            listener,
+                            thread_options,
+                            cert_pem,
+                            key_pem,
+                            thread_auth,
+                            thread_report,
+                            thread_shutdown,
+                        )
+                    } else {
+                        lanx_connect::serve_plain_until(
+                            listener,
+                            thread_options,
+                            thread_auth,
+                            thread_report,
+                            thread_shutdown,
+                        )
+                    };
+                    #[cfg(not(feature = "tls"))]
+                    let result = lanx_connect::serve_plain_until(
+                        listener,
+                        thread_options,
+                        thread_auth,
+                        thread_report,
+                        thread_shutdown,
+                    );
+                    if let Err(error) = result {
+                        eprintln!("lanx-server: {name} report listener exited: {error}");
+                    }
+                })
+                .map_err(|_| "listen_bind_failed")?;
+            println!("lanx-server: {name} report listener started on {addr} ({mode})");
+            self.active.insert(
+                name,
+                ActiveReportListener {
+                    addr,
+                    shutdown,
+                    handle,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn stop_all(&mut self) {
+        for (name, old) in self.active.drain() {
+            old.shutdown.store(true, Ordering::Relaxed);
+            let _ = old.handle.join();
+            println!("lanx-server: {name} report listener stopped on {}", old.addr);
+        }
+    }
 }
 
 #[cfg(feature = "tls")]

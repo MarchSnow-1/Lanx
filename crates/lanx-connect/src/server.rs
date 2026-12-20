@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -38,8 +38,8 @@ pub type ReportFn = Arc<dyn Fn(&AgentReport) -> Result<ReportAck, String> + Send
 /// Read-only request received by the HTTP app callback
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
-    /// 方法名，当前支持 GET 与 POST
-    /// Method name; GET and POST are currently supported
+    /// 方法名，当前支持 GET、POST 与 DELETE
+    /// Method name; GET, POST and DELETE are currently supported
     pub method: String,
     /// 不含查询串的原始路径
     /// Raw path without the query string
@@ -379,7 +379,19 @@ pub fn serve_plain(
     auth: AuthFn,
     on_report: ReportFn,
 ) -> Result<(), ConnectError> {
-    serve_plain_inner(listener, options, auth, on_report, None)
+    serve_plain_inner(listener, options, auth, on_report, None, None)
+}
+
+/// 在明文端口上运行与 `serve_plain` 相同的服务，并在 `shutdown` 变为 true 时退出接受循环
+/// Run the same plain-port service as `serve_plain` and exit the accept loop when `shutdown` becomes true
+pub fn serve_plain_until(
+    listener: TcpListener,
+    options: ServerOptions,
+    auth: AuthFn,
+    on_report: ReportFn,
+    shutdown: Arc<AtomicBool>,
+) -> Result<(), ConnectError> {
+    serve_plain_inner(listener, options, auth, on_report, None, Some(shutdown))
 }
 
 /// 在明文端口上提供与 `serve_plain` 相同的服务，并把健康检查与上报之外的 GET/POST/DELETE 请求交给 app
@@ -391,7 +403,7 @@ pub fn serve_plain_with_app(
     on_report: ReportFn,
     app: HttpAppFn,
 ) -> Result<(), ConnectError> {
-    serve_plain_inner(listener, options, auth, on_report, Some(app))
+    serve_plain_inner(listener, options, auth, on_report, Some(app), None)
 }
 
 /// 规范化选项并启动明文监听，app 为 None 时未匹配的路由返回 404
@@ -402,10 +414,11 @@ fn serve_plain_inner(
     auth: AuthFn,
     on_report: ReportFn,
     app: Option<HttpAppFn>,
+    shutdown: Option<Arc<AtomicBool>>,
 ) -> Result<(), ConnectError> {
     let options = normalize_options(options)?;
     let shared = Arc::new(ServerShared::new(options, auth, on_report, app));
-    serve_loop(listener, shared, None)
+    serve_loop(listener, shared, None, shutdown)
 }
 
 /// 在 TLS 端口上提供 HTTPS 上报/健康检查与 WSS 服务，证书与私钥从 PEM 字节加载
@@ -419,7 +432,33 @@ pub fn serve_tls(
     auth: AuthFn,
     on_report: ReportFn,
 ) -> Result<(), ConnectError> {
-    serve_tls_inner(listener, options, cert_pem, key_pem, auth, on_report, None)
+    serve_tls_inner(
+        listener, options, cert_pem, key_pem, auth, on_report, None, None,
+    )
+}
+
+/// 在 TLS 端口上运行与 `serve_tls` 相同的服务，并在 `shutdown` 变为 true 时退出接受循环
+/// Run the same TLS-port service as `serve_tls` and exit the accept loop when `shutdown` becomes true
+#[cfg(feature = "tls")]
+pub fn serve_tls_until(
+    listener: TcpListener,
+    options: ServerOptions,
+    cert_pem: Vec<u8>,
+    key_pem: Vec<u8>,
+    auth: AuthFn,
+    on_report: ReportFn,
+    shutdown: Arc<AtomicBool>,
+) -> Result<(), ConnectError> {
+    serve_tls_inner(
+        listener,
+        options,
+        cert_pem,
+        key_pem,
+        auth,
+        on_report,
+        None,
+        Some(shutdown),
+    )
 }
 
 /// 在 TLS 端口上提供与 `serve_tls` 相同的服务，并把健康检查与上报之外的 GET/POST/DELETE 请求交给 app
@@ -442,12 +481,14 @@ pub fn serve_tls_with_app(
         auth,
         on_report,
         Some(app),
+        None,
     )
 }
 
 /// 加载 TLS 材料并启动 TLS 监听，app 为 None 时未匹配的路由返回 404
 /// Load TLS material and start the TLS listener; when app is None unmatched routes return 404
 #[cfg(feature = "tls")]
+#[allow(clippy::too_many_arguments)]
 fn serve_tls_inner(
     listener: TcpListener,
     options: ServerOptions,
@@ -456,12 +497,15 @@ fn serve_tls_inner(
     auth: AuthFn,
     on_report: ReportFn,
     app: Option<HttpAppFn>,
+    shutdown: Option<Arc<AtomicBool>>,
 ) -> Result<(), ConnectError> {
     let options = normalize_options(options)?;
     let config = crate::tls::server_config(&cert_pem, &key_pem)?;
     let shared = Arc::new(ServerShared::new(options, auth, on_report, app));
-    serve_loop(listener, shared, Some(TlsServer(config)))
+    serve_loop(listener, shared, Some(TlsServer(config)), shutdown)
 }
+
+const SHUTDOWN_ACCEPT_POLL: Duration = Duration::from_millis(100);
 
 /// 接受连接循环：占用连接名额并启动小栈连接线程，遇到资源耗尽的瞬时错误时短暂退避后继续
 /// Accept loop: take a connection slot and start a small-stack connection thread; transient resource exhaustion errors back off briefly and continue
@@ -469,15 +513,34 @@ fn serve_loop(
     listener: TcpListener,
     shared: Arc<ServerShared>,
     tls: Option<TlsServer>,
+    shutdown: Option<Arc<AtomicBool>>,
 ) -> Result<(), ConnectError> {
+    if shutdown.is_some() {
+        listener
+            .set_nonblocking(true)
+            .map_err(|_| ConnectError::Io("failed to configure listener"))?;
+    }
     let mut accept_backoff = ACCEPT_BACKOFF_MIN;
     loop {
+        if shutdown
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            return Ok(());
+        }
         let (tcp, peer) = match listener.accept() {
             Ok(pair) => {
                 accept_backoff = ACCEPT_BACKOFF_MIN;
+                if shutdown.is_some() {
+                    let _ = pair.0.set_nonblocking(false);
+                }
                 pair
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) if shutdown.is_some() && error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(SHUTDOWN_ACCEPT_POLL);
+                continue;
+            }
             Err(error) if is_transient_accept_error(&error) => {
                 thread::sleep(accept_backoff);
                 accept_backoff = (accept_backoff * 2).min(ACCEPT_BACKOFF_MAX);

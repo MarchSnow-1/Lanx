@@ -180,6 +180,9 @@ pub struct WebApp {
     sessions: SessionStore,
     limiter: LoginLimiter,
     offline_after_seconds: Arc<AtomicU64>,
+    default_web_listen: RwLock<Option<std::net::SocketAddr>>,
+    default_report_listen: RwLock<ReportListenAddrs>,
+    reload_report_listeners: RwLock<Option<ReloadReportListenersFn>>,
     session_ttl_seconds: u64,
     public_homepage: bool,
     online_retention_days: u64,
@@ -193,6 +196,20 @@ pub struct WebApp {
     mfa_challenges: ChallengeStore,
     pending_totp_secret: Mutex<Option<String>>,
 }
+
+/// 动态重载 HTTP/WS/TCP 上报监听端口的目标地址（None 表示关闭对应额外监听）
+/// Target addresses for dynamically reloading HTTP/WS/TCP report listeners (None disables the listener)
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReportListenAddrs {
+    pub http: Option<std::net::SocketAddr>,
+    pub ws: Option<std::net::SocketAddr>,
+    pub tcp: Option<std::net::SocketAddr>,
+}
+
+/// 上报监听地址重载回调，返回 Err(error_code) 时设置不落库并直接返回错误给管理端
+/// Report listener reload callback; returning Err(error_code) rejects the update before persisting settings
+pub type ReloadReportListenersFn =
+    Arc<dyn Fn(ReportListenAddrs) -> Result<(), &'static str> + Send + Sync>;
 
 impl fmt::Debug for WebApp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -300,6 +317,9 @@ impl WebApp {
             sessions: SessionStore::new(session_ttl_seconds),
             limiter: LoginLimiter::new(),
             offline_after_seconds: Arc::new(AtomicU64::new(effective_offline_after)),
+            default_web_listen: RwLock::new(None),
+            default_report_listen: RwLock::new(ReportListenAddrs::default()),
+            reload_report_listeners: RwLock::new(None),
             session_ttl_seconds,
             public_homepage,
             online_retention_days,
@@ -323,6 +343,29 @@ impl WebApp {
     /// Return the shared offline grace window handle so ingest and alert evaluation read live updates
     pub fn offline_after_seconds_handle(&self) -> Arc<AtomicU64> {
         Arc::clone(&self.offline_after_seconds)
+    }
+
+    /// 设置默认 WebUI 监听地址，仅在数据库未保存 web_listen 时用于展示
+    /// Set the default WebUI listen address used for display when web_listen is not saved in the database
+    pub fn set_default_web_listen(&self, address: Option<std::net::SocketAddr>) {
+        if let Ok(mut guard) = self.default_web_listen.write() {
+            *guard = address;
+        }
+    }
+
+    /// 注册 HTTP/WS/TCP 上报监听动态重载回调及默认地址
+    /// Register the dynamic reload callback and default addresses for HTTP/WS/TCP report listeners
+    pub fn set_report_listener_reloader(
+        &self,
+        defaults: ReportListenAddrs,
+        reloader: ReloadReportListenersFn,
+    ) {
+        if let Ok(mut guard) = self.default_report_listen.write() {
+            *guard = defaults;
+        }
+        if let Ok(mut guard) = self.reload_report_listeners.write() {
+            *guard = Some(reloader);
+        }
     }
 
     fn effective_offline_after_seconds(&self) -> u64 {
@@ -4020,6 +4063,25 @@ impl WebApp {
                     .or_insert_with(|| {
                         serde_json::Value::from(self.effective_offline_after_seconds())
                     });
+                let default_web = self.default_web_listen.read().ok().and_then(|guard| *guard);
+                let default_report = self
+                    .default_report_listen
+                    .read()
+                    .ok()
+                    .map(|guard| *guard)
+                    .unwrap_or_default();
+                for (key, default_addr) in [
+                    ("web_listen", default_web),
+                    ("http_listen", default_report.http),
+                    ("ws_listen", default_report.ws),
+                    ("tcp_listen", default_report.tcp),
+                ] {
+                    settings.entry(key.to_owned()).or_insert_with(|| {
+                        serde_json::Value::String(
+                            default_addr.map(|addr| addr.to_string()).unwrap_or_default(),
+                        )
+                    });
+                }
                 self.json_response(200, &SettingsBody { ok: true, settings })
             }
             Err(error) => {
@@ -4048,6 +4110,42 @@ impl WebApp {
             encoded.insert(key.clone(), stored);
         }
         if !encoded.is_empty() {
+            let report_listen_changed = encoded.contains_key("http_listen")
+                || encoded.contains_key("ws_listen")
+                || encoded.contains_key("tcp_listen");
+            if report_listen_changed {
+                let reloader = self
+                    .reload_report_listeners
+                    .read()
+                    .ok()
+                    .and_then(|guard| guard.clone());
+                if let Some(reloader) = reloader {
+                    let current = self.store.all_settings().unwrap_or_default();
+                    let defaults = self
+                        .default_report_listen
+                        .read()
+                        .ok()
+                        .map(|guard| *guard)
+                        .unwrap_or_default();
+                    let resolve = |key: &str, fallback: Option<std::net::SocketAddr>| {
+                        if let Some(raw) = encoded.get(key) {
+                            parse_setting_socket_addr(raw)
+                        } else if let Some(raw) = current.get(key) {
+                            parse_setting_socket_addr(raw)
+                        } else {
+                            fallback
+                        }
+                    };
+                    let target = ReportListenAddrs {
+                        http: resolve("http_listen", defaults.http),
+                        ws: resolve("ws_listen", defaults.ws),
+                        tcp: resolve("tcp_listen", defaults.tcp),
+                    };
+                    if let Err(code) = reloader(target) {
+                        return self.api_error(400, code);
+                    }
+                }
+            }
             let now = (self.clock)();
             if let Err(error) = self.store.set_settings(&encoded, now) {
                 eprintln!(
@@ -5419,6 +5517,7 @@ enum SettingKind {
     Links,
     LogoUrl,
     ReportUrl,
+    SocketAddr,
     Text(usize),
     Color,
     FontFamily,
@@ -5453,7 +5552,17 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         "size_unit" => Some(SettingKind::SizeUnit),
         "speed_unit" => Some(SettingKind::SpeedUnit),
         "report_http_url" | "report_ws_url" | "report_tcp_url" => Some(SettingKind::ReportUrl),
+        "web_listen" | "http_listen" | "ws_listen" | "tcp_listen" => Some(SettingKind::SocketAddr),
         _ => None,
+    }
+}
+
+fn parse_setting_socket_addr(raw: &str) -> Option<std::net::SocketAddr> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        trimmed.parse::<std::net::SocketAddr>().ok()
     }
 }
 
@@ -5509,6 +5618,11 @@ fn encode_setting(key: &str, value: &serde_json::Value) -> Option<String> {
                             .any(|scheme| is_safe_http_url(url, scheme)))
             })
             .map(str::to_owned),
+        SettingKind::SocketAddr => value
+            .as_str()
+            .map(str::trim)
+            .filter(|raw| raw.is_empty() || raw.parse::<std::net::SocketAddr>().is_ok())
+            .map(str::to_owned),
         SettingKind::Text(max_len) => value
             .as_str()
             .filter(|text| is_safe_admin_text(text, max_len, true))
@@ -5541,7 +5655,11 @@ fn decode_settings(
         let Some(kind) = setting_kind(key) else {
             continue;
         };
-        if !include_admin_only && matches!(kind, SettingKind::ReportUrl | SettingKind::OfflineAfter)
+        if !include_admin_only
+            && matches!(
+                kind,
+                SettingKind::ReportUrl | SettingKind::OfflineAfter | SettingKind::SocketAddr
+            )
         {
             continue;
         }
@@ -5563,6 +5681,7 @@ fn decode_settings(
             | SettingKind::FontFamily
             | SettingKind::LogoUrl
             | SettingKind::ReportUrl
+            | SettingKind::SocketAddr
             | SettingKind::SizeUnit
             | SettingKind::SpeedUnit => Some(serde_json::Value::String(stored.clone())),
             SettingKind::Links => serde_json::from_str::<serde_json::Value>(stored)
