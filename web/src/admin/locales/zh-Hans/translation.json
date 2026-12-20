@@ -872,7 +872,7 @@
 		"DisableCartoon": "隐藏卡通人物",
 		"DisableCartoonHint": "隐藏首页的卡通人物装饰",
 		"ReduceMotion": "减轻动态效果",
-		"ReduceMotionHint": "切换亮色/暗色主题时跳过过渡动画",
+		"ReduceMotionHint": "跳过部分过渡动画",
 		"ShowTag": "显示标签",
 		"ShowTagHint": "在服务器列表显示标签切换栏",
 		"ShowTagCount": "显示标签数量",

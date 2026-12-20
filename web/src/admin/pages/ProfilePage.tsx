@@ -56,6 +56,7 @@ import { Label } from "@/admin/components/ui/label";
 import { useAsyncResource } from "@/admin/hooks/useAsyncResource";
 import { useAuth } from "@/admin/hooks/useAuth";
 import { useMediaQuery } from "@/admin/hooks/useMediaQuery";
+import { useAdminSettings } from "@/admin/hooks/useSettings";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { cn, copyToClipboard } from "@/admin/lib/utils";
@@ -68,6 +69,7 @@ const DEFAULT_POLICY: SecurityPolicy = {
 
 export default function ProfilePage() {
 	const { t } = useAdminTranslation();
+	const { settings } = useAdminSettings();
 	const { profile, refreshProfile } = useAuth();
 	const isDesktop = useMediaQuery("(min-width: 890px)");
 
@@ -449,7 +451,11 @@ export default function ProfilePage() {
 												data-testid="totp-secret-input"
 												className={cn(
 													"pr-10",
-													!totpSecretVisible && "select-none blur-[5px]",
+													!settings.reduce_motion &&
+														"transition-[filter] duration-300 ease-out",
+													totpSecretVisible
+														? "select-text blur-[0px]"
+														: "select-none blur-[5px]",
 												)}
 											/>
 											<Button
@@ -504,7 +510,11 @@ export default function ProfilePage() {
 												data-testid="totp-uri-input"
 												className={cn(
 													"pr-10",
-													!totpUriVisible && "select-none blur-[5px]",
+													!settings.reduce_motion &&
+														"transition-[filter] duration-300 ease-out",
+													totpUriVisible
+														? "select-text blur-[0px]"
+														: "select-none blur-[5px]",
 												)}
 											/>
 											<Button

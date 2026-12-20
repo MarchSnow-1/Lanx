@@ -8,6 +8,7 @@ import type { SecurityPolicy, SecurityStatus } from "@/admin/api/security";
 import {
 	adminRoutes,
 	installAdminFetchMock,
+	makeSettings,
 	ok,
 	renderAdmin,
 } from "./admin-test-utils";
@@ -133,10 +134,13 @@ describe("admin security & MFA", () => {
 		const uriInput = screen.getByTestId("totp-uri-input");
 		expect(secretInput.className).toContain("blur-[5px]");
 		expect(uriInput.className).toContain("blur-[5px]");
+		expect(secretInput.className).toContain("transition-[filter]");
 		await user.click(screen.getByTestId("totp-secret-toggle"));
+		expect(secretInput.className).toContain("blur-[0px]");
 		expect(secretInput.className).not.toContain("blur-[5px]");
 		expect(uriInput.className).toContain("blur-[5px]");
 		await user.click(screen.getByTestId("totp-uri-toggle"));
+		expect(uriInput.className).toContain("blur-[0px]");
 		expect(uriInput.className).not.toContain("blur-[5px]");
 
 		await user.type(screen.getByTestId("totp-code-input"), "123456");
@@ -156,6 +160,49 @@ describe("admin security & MFA", () => {
 				screen.queryByTestId("totp-enabled-badge"),
 			).not.toBeInTheDocument(),
 		);
+	});
+
+	it("skips the TOTP reveal transition when motion reduction is enabled", async () => {
+		const user = userEvent.setup();
+		const base = adminRoutes({
+			profile: () => ({ username: "example-admin" }),
+			settings: () => makeSettings({ reduce_motion: true }),
+		});
+		installAdminFetchMock((req) => {
+			const { url, method } = req;
+			if (method === "GET" && url === "/api/v1/admin/security") {
+				return ok({
+					ok: true,
+					policy: {
+						require_password: true,
+						require_totp: false,
+						require_passkey: false,
+					},
+					totp_enabled: false,
+					passkeys: [],
+				});
+			}
+			if (method === "POST" && url === "/api/v1/admin/security/totp/setup") {
+				return ok({
+					ok: true,
+					secret: "EXAMPLEBASE32SECRET",
+					otpauth_uri:
+						"otpauth://totp/Lanx:example-admin?secret=EXAMPLEBASE32SECRET",
+				});
+			}
+			return base(req);
+		});
+
+		renderAdmin("/admin/profile");
+		await user.click(await screen.findByTestId("totp-enable-button"));
+		const secretInput = await screen.findByTestId("totp-secret-input");
+		await waitFor(() =>
+			expect(secretInput.className).not.toContain("transition-[filter]"),
+		);
+		expect(secretInput.className).toContain("blur-[5px]");
+		await user.click(screen.getByTestId("totp-secret-toggle"));
+		expect(secretInput.className).toContain("blur-[0px]");
+		expect(secretInput.className).not.toContain("transition-[filter]");
 	});
 
 	it("registers and deletes a passkey", async () => {

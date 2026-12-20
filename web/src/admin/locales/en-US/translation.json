@@ -872,7 +872,7 @@
 		"DisableCartoon": "Disable Cartoon Character",
 		"DisableCartoonHint": "Hide the cartoon character on the home page",
 		"ReduceMotion": "Reduce Motion",
-		"ReduceMotionHint": "Skip theme transition animations when switching light and dark",
+		"ReduceMotionHint": "Skip some transition animations",
 		"ShowTag": "Show Tags",
 		"ShowTagHint": "Show the tag bar on the server list",
 		"ShowTagCount": "Show Tag Count",
