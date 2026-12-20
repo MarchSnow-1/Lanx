@@ -58,12 +58,8 @@ describe("admin settings", () => {
 		expect(screen.getByTestId("admin-setting-show_version")).toBeChecked();
 		expect(screen.getByText("Admin.ShowFlagHint")).toBeInTheDocument();
 		expect(screen.getByText("Admin.DisableIndexHint")).toBeInTheDocument();
-		expect(
-			screen.getByTestId("admin-custom-code-user-tip"),
-		).toBeInTheDocument();
-		expect(
-			screen.getByTestId("admin-custom-code-dashboard-tip"),
-		).toBeInTheDocument();
+		expect(screen.getByTestId("admin-setting-custom-css")).toBeInTheDocument();
+		expect(screen.getByTestId("admin-setting-custom-html")).toBeInTheDocument();
 	});
 
 	it("auto-saves checkbox changes immediately on /admin/settings/frontends", async () => {

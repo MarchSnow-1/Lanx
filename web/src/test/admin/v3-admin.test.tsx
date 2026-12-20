@@ -48,17 +48,12 @@ describe("admin UI", () => {
 		).toBeInTheDocument();
 	});
 
-	it("renders Theme and Custom Code sections on /admin/settings/frontends", async () => {
+	it("renders Custom CSS and HTML sections on /admin/settings/frontends", async () => {
 		installAdminFetchMock(adminRoutes({}));
 		renderAdmin("/admin/settings/frontends");
 		expect(
-			await screen.findByTestId("settings-user-theme"),
+			await screen.findByTestId("admin-setting-custom-css"),
 		).toBeInTheDocument();
-		expect(
-			screen.getByTestId("admin-custom-code-user-tip"),
-		).toBeInTheDocument();
-		expect(
-			screen.getByTestId("admin-custom-code-dashboard-tip"),
-		).toBeInTheDocument();
+		expect(screen.getByTestId("admin-setting-custom-html")).toBeInTheDocument();
 	});
 });

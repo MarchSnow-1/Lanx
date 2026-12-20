@@ -1,16 +1,21 @@
-// 主题与样式页：集中管理 Logo、链接、字体、主题色、刷新间隔、前台显示开关及主题/自定义代码区域，修改后自动保存
-// Theme & style page: manages logo, links, font, theme color, fetch interval, display switches, and theme/custom code sections with auto-save
+// 主题与样式页：集中管理 Logo、链接、字体、主题色、刷新间隔、前台显示开关及自定义 CSS/前端 HTML，修改后自动保存
+// Theme & style page: manages logo, links, font, theme color, fetch interval, display switches, and custom CSS/frontend HTML with auto-save
 
+import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { saveAdminSettings } from "@/admin/api/settings";
-import { CenteredTip } from "@/admin/components/centered-tip";
+import {
+	saveAdminSettings,
+	saveAdminSettingsPatch,
+} from "@/admin/api/settings";
 import { Field } from "@/admin/components/field";
+import { InfoTooltip } from "@/admin/components/info-tooltip";
 import { SettingsTab } from "@/admin/components/settings-tab";
 import { Button } from "@/admin/components/ui/button";
 import { Checkbox } from "@/admin/components/ui/checkbox";
 import { Input } from "@/admin/components/ui/input";
 import { Label } from "@/admin/components/ui/label";
+import { Textarea } from "@/admin/components/ui/textarea";
 import { useAdminSettings } from "@/admin/hooks/useSettings";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
@@ -26,6 +31,8 @@ interface ThemeStyleErrors {
 	font_family?: string;
 	theme_color?: string;
 	fetch_interval_ms?: string;
+	custom_css?: string;
+	custom_html?: string;
 }
 
 function isHttpUrl(value: string): boolean {
@@ -55,6 +62,7 @@ export default function FrontendManagerPage() {
 	const [form, setForm] = useState<AdminSettings>(settings);
 	const [errors, setErrors] = useState<ThemeStyleErrors>({});
 	const [generalError, setGeneralError] = useState<string | null>(null);
+	const [savingCustom, setSavingCustom] = useState(false);
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	useEffect(() => {
@@ -157,6 +165,45 @@ export default function FrontendManagerPage() {
 		const next = { ...form, [key]: value };
 		setForm(next);
 		scheduleSave(next, immediate);
+	};
+
+	const customDirty =
+		form.custom_css !== settings.custom_css ||
+		form.custom_html !== settings.custom_html;
+
+	const handleSaveCustom = async () => {
+		const nextErrors: ThemeStyleErrors = {};
+		const encoder = new TextEncoder();
+		if (encoder.encode(form.custom_css).length > 16_384) {
+			nextErrors.custom_css = t("Admin.ValidationCustomCodeLength");
+		}
+		if (encoder.encode(form.custom_html).length > 16_384) {
+			nextErrors.custom_html = t("Admin.ValidationCustomCodeLength");
+		}
+		setErrors((prev) => ({
+			...prev,
+			custom_css: nextErrors.custom_css,
+			custom_html: nextErrors.custom_html,
+		}));
+		if (Object.keys(nextErrors).length > 0) return;
+		setSavingCustom(true);
+		try {
+			const saved = await saveAdminSettingsPatch(
+				{
+					custom_css: form.custom_css,
+					custom_html: form.custom_html,
+				},
+				settings,
+			);
+			updateSettings(saved);
+			toast.success(t("Admin.Saved"));
+		} catch (err) {
+			const message = adminErrorMessage(err);
+			setGeneralError(message);
+			toast.error(message);
+		} finally {
+			setSavingCustom(false);
+		}
 	};
 
 	const updateLink = (index: number, patch: Partial<AdminLink>) => {
@@ -408,25 +455,73 @@ export default function FrontendManagerPage() {
 					) : null}
 				</div>
 
-				<div className="border-t pt-6 space-y-6">
-					<div className="space-y-2" data-testid="settings-user-theme">
-						<Field label={t("Theme")}>
-							<CenteredTip
-								testId="admin-user-theme-tip"
-								title={t("Admin.NotProvided")}
-							/>
-						</Field>
+				<div className="border-t pt-4 space-y-4">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<div className="flex items-center gap-2">
+							<h3 className="text-sm font-medium text-foreground">
+								{t("Admin.CustomFrontend")}
+							</h3>
+							<InfoTooltip content={t("Admin.CustomFrontendHint")} />
+						</div>
+						<Button
+							type="button"
+							size="sm"
+							variant={customDirty ? "default" : "outline"}
+							disabled={!customDirty || savingCustom}
+							data-testid="admin-setting-custom-save"
+							onClick={() => void handleSaveCustom()}
+						>
+							{savingCustom ? (
+								<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+							) : (
+								t("Save")
+							)}
+						</Button>
 					</div>
-					<Field label={t("CustomCodes")}>
-						<CenteredTip
-							testId="admin-custom-code-user-tip"
-							title={t("Admin.CustomCodeUnsupported")}
+					<Field
+						label={t("Admin.CustomCss")}
+						description={t("Admin.CustomCssHint")}
+						error={errors.custom_css}
+						htmlFor="admin-setting-custom-css"
+					>
+						<Textarea
+							id="admin-setting-custom-css"
+							data-testid="admin-setting-custom-css"
+							rows={6}
+							className="resize-y font-mono text-xs"
+							placeholder=":root { --radius: 0.75rem; }"
+							value={form.custom_css}
+							disabled={savingCustom}
+							onChange={(event) => {
+								setForm((prev) => ({
+									...prev,
+									custom_css: event.target.value,
+								}));
+								setErrors((prev) => ({ ...prev, custom_css: undefined }));
+							}}
 						/>
 					</Field>
-					<Field label={t("CustomCodesDashboard")}>
-						<CenteredTip
-							testId="admin-custom-code-dashboard-tip"
-							title={t("Admin.CustomCodeUnsupported")}
+					<Field
+						label={t("Admin.CustomHtml")}
+						description={t("Admin.CustomHtmlHint")}
+						error={errors.custom_html}
+						htmlFor="admin-setting-custom-html"
+					>
+						<Textarea
+							id="admin-setting-custom-html"
+							data-testid="admin-setting-custom-html"
+							rows={6}
+							className="resize-y font-mono text-xs"
+							placeholder="<!-- <footer>...</footer> -->"
+							value={form.custom_html}
+							disabled={savingCustom}
+							onChange={(event) => {
+								setForm((prev) => ({
+									...prev,
+									custom_html: event.target.value,
+								}));
+								setErrors((prev) => ({ ...prev, custom_html: undefined }));
+							}}
 						/>
 					</Field>
 				</div>

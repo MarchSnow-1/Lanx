@@ -152,6 +152,11 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.report_tcp_url,
 			DEFAULT_ADMIN_SETTINGS.report_tcp_url,
 		),
+		custom_css: asString(record.custom_css, DEFAULT_ADMIN_SETTINGS.custom_css),
+		custom_html: asString(
+			record.custom_html,
+			DEFAULT_ADMIN_SETTINGS.custom_html,
+		),
 		web_listen: asString(record.web_listen, DEFAULT_ADMIN_SETTINGS.web_listen),
 		web_tls_cert: asString(
 			record.web_tls_cert,

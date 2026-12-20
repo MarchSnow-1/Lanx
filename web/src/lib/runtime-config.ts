@@ -39,6 +39,8 @@ export interface PublicConfig {
 	theme_color: string;
 	size_unit: SizeUnit;
 	speed_unit: SpeedUnit;
+	custom_css: string;
+	custom_html: string;
 	server_version: string;
 }
 
@@ -130,8 +132,78 @@ function buildEnvDefaults(): PublicConfig {
 		theme_color: viteEnv("THEME_COLOR") ?? "",
 		size_unit: viteEnv("SIZE_UNIT") === "binary" ? "binary" : "decimal",
 		speed_unit: viteEnv("SPEED_UNIT") === "bytes" ? "bytes" : "bits",
+		custom_css: "",
+		custom_html: "",
 		server_version: "",
 	};
+}
+
+const FORBIDDEN_HTML_TAGS = new Set([
+	"SCRIPT",
+	"IFRAME",
+	"OBJECT",
+	"EMBED",
+	"LINK",
+	"META",
+	"BASE",
+	"FORM",
+	"STYLE",
+]);
+
+function isSafeCustomUrl(value: string): boolean {
+	const trimmed = value.trim().toLowerCase();
+	if (trimmed.startsWith("#") || trimmed.startsWith("/")) return true;
+	if (
+		trimmed.startsWith("http://") ||
+		trimmed.startsWith("https://") ||
+		trimmed.startsWith("mailto:")
+	) {
+		return true;
+	}
+	return (
+		trimmed.startsWith("data:image/") && !trimmed.startsWith("data:image/svg")
+	);
+}
+
+// 过滤自定义前端 HTML 中的脚本、嵌入标签与危险事件/协议，保持严格 CSP 下的安全性
+// Sanitize custom frontend HTML by stripping script/embed tags, inline event handlers, and unsafe URL schemes under strict CSP
+function sanitizeCustomHtml(raw: string): DocumentFragment {
+	const doc = new DOMParser().parseFromString(raw, "text/html");
+	const fragment = document.createDocumentFragment();
+	const sanitizeNode = (node: Node): Node | null => {
+		if (node.nodeType === Node.TEXT_NODE) {
+			return document.createTextNode(node.textContent ?? "");
+		}
+		if (node.nodeType !== Node.ELEMENT_NODE) {
+			return null;
+		}
+		const source = node as Element;
+		if (FORBIDDEN_HTML_TAGS.has(source.tagName.toUpperCase())) {
+			return null;
+		}
+		const target = document.createElement(source.tagName);
+		for (const attr of Array.from(source.attributes)) {
+			const name = attr.name.toLowerCase();
+			if (name.startsWith("on") || name === "srcdoc") continue;
+			if (
+				(name === "href" || name === "src" || name === "xlink:href") &&
+				!isSafeCustomUrl(attr.value)
+			) {
+				continue;
+			}
+			target.setAttribute(attr.name, attr.value);
+		}
+		for (const child of Array.from(source.childNodes)) {
+			const cleaned = sanitizeNode(child);
+			if (cleaned) target.appendChild(cleaned);
+		}
+		return target;
+	};
+	for (const child of Array.from(doc.body.childNodes)) {
+		const cleaned = sanitizeNode(child);
+		if (cleaned) fragment.appendChild(cleaned);
+	}
+	return fragment;
 }
 
 function hexToHslTriplet(hex: string): string | null {
@@ -207,6 +279,37 @@ function applyDocumentConfig(config: PublicConfig): void {
 	} else if (descriptionMeta) {
 		descriptionMeta.remove();
 	}
+	const isAdminRoute =
+		typeof window !== "undefined" &&
+		window.location.pathname.startsWith("/admin");
+	let customStyle = document.querySelector<HTMLStyleElement>(
+		'style[data-injected="custom-css"]',
+	);
+	const customCss = !isAdminRoute ? config.custom_css.trim() : "";
+	if (customCss) {
+		if (!customStyle) {
+			customStyle = document.createElement("style");
+			customStyle.setAttribute("data-injected", "custom-css");
+			document.head.appendChild(customStyle);
+		}
+		customStyle.textContent = customCss;
+	} else if (customStyle) {
+		customStyle.remove();
+	}
+	let customHtmlContainer = document.querySelector<HTMLDivElement>(
+		'div[data-injected="custom-html"]',
+	);
+	const customHtml = !isAdminRoute ? config.custom_html.trim() : "";
+	if (customHtml && document.body) {
+		if (!customHtmlContainer) {
+			customHtmlContainer = document.createElement("div");
+			customHtmlContainer.setAttribute("data-injected", "custom-html");
+			document.body.appendChild(customHtmlContainer);
+		}
+		customHtmlContainer.replaceChildren(sanitizeCustomHtml(customHtml));
+	} else if (customHtmlContainer) {
+		customHtmlContainer.remove();
+	}
 }
 
 let snapshot: PublicConfig = buildEnvDefaults();
@@ -268,6 +371,12 @@ function parsePublicConfig(
 	}
 	if (raw.speed_unit === "bytes" || raw.speed_unit === "bits") {
 		result.speed_unit = raw.speed_unit;
+	}
+	if (typeof raw.custom_css === "string") {
+		result.custom_css = raw.custom_css;
+	}
+	if (typeof raw.custom_html === "string") {
+		result.custom_html = raw.custom_html;
 	}
 	const links = parseLinks(raw.links);
 	if (links) result.links = links;
