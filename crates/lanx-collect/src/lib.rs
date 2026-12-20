@@ -55,6 +55,11 @@ pub struct HostDetails {
     pub cpu_model: Option<String>,
 }
 
+/// 进程总数缓存刷新周期：进程数变化较慢，避免在短上报间隔下反复枚举
+/// Cache interval for total process count; process counts change slowly so avoid re-enumerating on every short report tick
+#[cfg(not(target_os = "linux"))]
+const PROCESS_COUNT_CACHE_TTL: Duration = Duration::from_secs(30);
+
 /// 系统指标采集器，保存 sysinfo 句柄与上次采样的计数器基线
 /// Metrics collector holding the sysinfo handles and the counter baselines of the previous sample
 pub struct Collector {
@@ -64,6 +69,8 @@ pub struct Collector {
     disk_baselines: HashMap<DiskKey, DiskBaseline>,
     disk_baselines_scratch: HashMap<DiskKey, DiskBaseline>,
     network_baselines: HashMap<OsString, NetworkBaseline>,
+    #[cfg(not(target_os = "linux"))]
+    cached_process_count: Option<(Instant, u32)>,
     host_details: HostDetails,
     last_sample: Instant,
 }
@@ -86,6 +93,8 @@ impl Collector {
             disk_baselines: HashMap::new(),
             disk_baselines_scratch: HashMap::new(),
             network_baselines: HashMap::new(),
+            #[cfg(not(target_os = "linux"))]
+            cached_process_count: None,
             host_details,
             last_sample: Instant::now(),
         };
@@ -353,6 +362,12 @@ impl Collector {
         }
         #[cfg(not(target_os = "linux"))]
         {
+            let now = Instant::now();
+            if let Some((sampled_at, total)) = self.cached_process_count
+                && now.duration_since(sampled_at) < PROCESS_COUNT_CACHE_TTL
+            {
+                return Some(ProcessMetrics { total });
+            }
             // 使用临时 System 仅统计数量并立即释放，避免在 Windows 上长期持有全部进程句柄
             // Use a short-lived System solely to count processes and drop it immediately so Windows does not retain handles for every running process
             let mut tmp = System::new().ok()?;
@@ -365,6 +380,7 @@ impl Collector {
                 return None;
             }
             let total = u32::try_from(tmp.processes().len()).unwrap_or(u32::MAX);
+            self.cached_process_count = Some((now, total));
             Some(ProcessMetrics { total })
         }
     }
