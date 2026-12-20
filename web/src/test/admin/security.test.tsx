@@ -51,6 +51,7 @@ describe("admin security & MFA", () => {
 			expect(screen.getByTestId("policy-require-totp")).not.toBeDisabled(),
 		);
 		expect(screen.getByTestId("policy-require-passkey")).toBeDisabled();
+		expect(screen.getByTestId("policy-require-password")).toBeDisabled();
 
 		await user.click(screen.getByTestId("policy-require-totp"));
 
@@ -68,8 +69,8 @@ describe("admin security & MFA", () => {
 			expect(screen.getByTestId("policy-require-password")).toBeEnabled(),
 		);
 
-		// 仍有其他因子时取消密码会自动保存；取消最后一个因子不应发送保存请求
-		// Unchecking password while another factor remains auto-saves; unchecking the last factor should not send a save request
+		// 仍有其他因子时取消密码会自动保存；只剩一个认证方式时该项会被锁定
+		// Unchecking password while another factor remains auto-saves; the last remaining factor is locked
 		await user.click(screen.getByTestId("policy-require-password"));
 		await waitFor(() =>
 			expect(savedPolicies).toEqual([
@@ -86,9 +87,8 @@ describe("admin security & MFA", () => {
 			]),
 		);
 		await waitFor(() =>
-			expect(screen.getByTestId("policy-require-totp")).toBeEnabled(),
+			expect(screen.getByTestId("policy-require-totp")).toBeDisabled(),
 		);
-		await user.click(screen.getByTestId("policy-require-totp"));
 		expect(savedPolicies).toHaveLength(2);
 		expect(screen.getByTestId("policy-require-totp")).toBeChecked();
 	});

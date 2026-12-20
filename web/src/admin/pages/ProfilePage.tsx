@@ -105,6 +105,13 @@ export default function ProfilePage() {
 	const totpEnabled = securityData?.totp_enabled ?? false;
 	const passkeys: PasskeyInfo[] = securityData?.passkeys ?? [];
 	const username = profile?.username ?? "";
+	const enabledFactorCount =
+		Number(policy.require_password) +
+		Number(policy.require_totp) +
+		Number(policy.require_passkey);
+	const passwordLocked = policy.require_password && enabledFactorCount === 1;
+	const totpLocked = policy.require_totp && enabledFactorCount === 1;
+	const passkeyLocked = policy.require_passkey && enabledFactorCount === 1;
 
 	const updateProfile = useCallback(async () => {
 		await refreshProfile();
@@ -323,12 +330,12 @@ export default function ProfilePage() {
 						<div className="flex flex-col gap-3">
 							<label
 								htmlFor="policy-require-password"
-								className="flex items-center gap-3 cursor-pointer"
+								className={`flex items-center gap-3 ${passwordLocked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
 							>
 								<Checkbox
 									id="policy-require-password"
 									checked={policy.require_password}
-									disabled={savingPolicy}
+									disabled={savingPolicy || passwordLocked}
 									onCheckedChange={(checked) =>
 										void handlePolicyChange(
 											"require_password",
@@ -341,12 +348,12 @@ export default function ProfilePage() {
 							</label>
 							<label
 								htmlFor="policy-require-totp"
-								className={`flex items-center gap-3 ${totpEnabled ? "cursor-pointer" : "opacity-50 cursor-not-allowed"}`}
+								className={`flex items-center gap-3 ${totpEnabled && !totpLocked ? "cursor-pointer" : "opacity-50 cursor-not-allowed"}`}
 							>
 								<Checkbox
 									id="policy-require-totp"
 									checked={policy.require_totp}
-									disabled={!totpEnabled || savingPolicy}
+									disabled={!totpEnabled || savingPolicy || totpLocked}
 									onCheckedChange={(checked) =>
 										void handlePolicyChange("require_totp", checked === true)
 									}
@@ -356,12 +363,14 @@ export default function ProfilePage() {
 							</label>
 							<label
 								htmlFor="policy-require-passkey"
-								className={`flex items-center gap-3 ${passkeys.length > 0 ? "cursor-pointer" : "opacity-50 cursor-not-allowed"}`}
+								className={`flex items-center gap-3 ${passkeys.length > 0 && !passkeyLocked ? "cursor-pointer" : "opacity-50 cursor-not-allowed"}`}
 							>
 								<Checkbox
 									id="policy-require-passkey"
 									checked={policy.require_passkey}
-									disabled={passkeys.length === 0 || savingPolicy}
+									disabled={
+										passkeys.length === 0 || savingPolicy || passkeyLocked
+									}
 									onCheckedChange={(checked) =>
 										void handlePolicyChange("require_passkey", checked === true)
 									}
