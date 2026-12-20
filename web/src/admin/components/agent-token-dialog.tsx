@@ -287,7 +287,7 @@ export function AgentTokenDialog({
 														aria-hidden="true"
 													/>
 												) : (
-													t("Admin.Save")
+													t("Save")
 												)}
 											</Button>
 										</div>
