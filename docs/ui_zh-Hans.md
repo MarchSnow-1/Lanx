@@ -41,6 +41,6 @@
 
 ## 3. 隐私与安全边界
 
-- 公开接口（`/api/v1/public/*`）与未登录前台不返回也不展示出口 IP、内网网卡 IP 与 MAC 地址
+- 公开接口（`/api/v1/public/*`）与未登录前台不返回也不展示出口 IP、内网网卡 IP 与 MAC 地址；未登录机器详情页只展示公开备注（标签为“备注”），登录后分别展示私有备注与公开备注，空备注以 `-` 表示
 - 完整网络详情仅在管理员登录后通过 `/api/v1/admin/agents/{id}/detail` 获取并在后台「主机详情」弹窗中展示
 - DDNS 管理接口不返回写入态凭据（`access_secret`、`webhook_url`、`webhook_request_body`、`webhook_headers`），编辑时这些字段留空保留已存值

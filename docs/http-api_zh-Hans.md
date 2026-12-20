@@ -20,6 +20,7 @@
 `lanx-server` 采用单管理员模型：
 
 - `public_homepage = true` 时，`/api/v1/public/*` 无需登录即可访问，但受公开接口限流保护，且不返回出口 IP、内网网卡 IP 或 MAC 地址等敏感网络字段
+- 公开主机接口只返回 `public_note`，私有 `note` 仅在需会话的接口中返回
 - `public_homepage = false` 时，公开监控接口返回 `401`，仅保留 `/api/v1/auth/*` 可用
 - `/api/v1/agents*` 与 `/api/v1/admin/*` 始终要求有效管理员会话 Cookie
 
@@ -45,7 +46,7 @@ Agent 通过 `POST /api/v1/agent/report`（或协议文档中的对应路径）�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/v1/public/config` | 站点标题、默认语言、主题、公开开关与前端显示设置（含 `disable_cartoon`、`reduce_motion`） |
-| `GET` | `/api/v1/public/agents` | 公开主机列表与最新状态摘要（不含出口 IP、内网网卡 IP、MAC） |
+| `GET` | `/api/v1/public/agents` | 公开主机列表与最新状态摘要（含 `public_note`，不含私有备注、出口 IP、内网网卡 IP、MAC） |
 | `GET` | `/api/v1/public/agents/{id}` | 单台主机公开详情 |
 | `GET` | `/api/v1/public/agents/{id}/history` | 主机监控历史曲线 |
 | `GET` | `/api/v1/public/agents/{id}/online-history` | 主机在线状态历史 |
@@ -83,7 +84,7 @@ Agent 通过 `POST /api/v1/agent/report`（或协议文档中的对应路径）�
 | --- | --- | --- |
 | `GET` | `/api/v1/admin/agents` | 列出所有已配置 Agent |
 | `POST` | `/api/v1/admin/agents` | 新增 Agent 并生成初始 token |
-| `PUT` | `/api/v1/admin/agents/{id}` | 更新 Agent 名称、备注、分组、显示顺序、DDNS 绑定等元数据 |
+| `PUT` | `/api/v1/admin/agents/{id}` | 更新 Agent 名称、私有备注、公开备注、分组、显示顺序、DDNS 绑定等元数据 |
 | `DELETE` | `/api/v1/admin/agents/{id}` | 删除 Agent |
 | `POST` | `/api/v1/admin/agents/{id}/rotate-token` | 轮换 Agent token |
 | `GET` | `/api/v1/admin/agents/{id}/install` | 获取带当前服务端地址与 token 的安装命令 |
@@ -111,7 +112,7 @@ Agent 通过 `POST /api/v1/agent/report`（或协议文档中的对应路径）�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `GET` | `/api/v1/admin/ddns` | 列出 DDNS 配置；不返回 `access_secret`、`webhook_url`、`webhook_request_body` 与 `webhook_headers` |
-| `GET` | `/api/v1/admin/ddns/providers` | 列出支持的 provider：`dummy`、`webhook`、`cloudflare`、`tencentcloud`、`he` |
+| `GET` | `/api/v1/admin/ddns/providers` | 列出支持的 provider：`webhook`、`cloudflare`、`tencentcloud`、`he` |
 | `POST` | `/api/v1/admin/ddns` | 创建或更新 DDNS 配置（携带 `id` 表示更新；更新时写入态凭据留空保留已存值） |
 | `POST` | `/api/v1/admin/ddns/batch-delete` | 批量删除 DDNS 配置并解除 agent 绑定 |
 | `POST` | `/api/v1/admin/ddns/{id}/delete` | 删除单个 DDNS 配置并解除其 agent 绑定 |
@@ -119,6 +120,7 @@ Agent 通过 `POST /api/v1/agent/report`（或协议文档中的对应路径）�
 - 后台 worker 每 15 秒扫描一次，读取已启用 DDNS 的 agent 最新上报的出口 IPv4 与 IPv6 地址，按配置开关更新 A 或 AAAA 记录；地址缺失时删除对应记录，HE 以回环地址清空记录；同一期望状态只更新一次，失败后按配置的最大重试次数退避重试
 - agent 元数据接口的 `enable_ddns` 与 `ddns_profiles` 字段控制绑定：`ddns_profiles` 为 DDNS 配置标识列表，更新时按顺序去重并校验配置存在
 - DDNS 配置会校验名称、provider、规范化后的 IDN 域名、1 到 10 的重试次数以及所选 provider 必需的凭据；webhook 地址沿用通知 webhook 的 HTTP(S) 校验与超时策略，模板支持 `#ip#`、`#domain#`、`#type#`、`#record#`、`#access_id#` 与 `#access_secret#` 占位符
+- 通过网卡获取地址时，`ipv4_match` 与 `ipv6_match` 选择可用地址：为空取第一个可用地址，`@1`、`@2`、`@3` 等取第 N 个可用地址，其他值作为正则表达式匹配地址；序号超出范围或正则没有匹配时回落到第一个可用地址，`@0` 视为无地址，保存时拒绝无法编译的正则表达式
 
 ### 站点设置
 

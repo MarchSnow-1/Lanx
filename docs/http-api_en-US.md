@@ -20,6 +20,7 @@ Run `lanx-server --init-config [PATH]` to generate a minimal configuration with 
 `lanx-server` uses a single-admin model:
 
 - When `public_homepage = true`, `/api/v1/public/*` is accessible without login, subject to public rate limiting, and omits sensitive network fields such as egress IPs, private NIC IPs, and MAC addresses
+- Public agent endpoints return only `public_note`; the private `note` is returned only by endpoints that require a session
 - When `public_homepage = false`, public monitoring endpoints return `401`, leaving only `/api/v1/auth/*` accessible
 - `/api/v1/agents*` and `/api/v1/admin/*` always require a valid admin session cookie
 
@@ -45,7 +46,7 @@ Available anonymously when `public_homepage = true`, subject to rate limiting:
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/v1/public/config` | Site title, default locale, theme, public flags, and frontend display settings (`disable_cartoon`, `reduce_motion`) |
-| `GET` | `/api/v1/public/agents` | Public server list and latest status summary (omits egress IPs, private NIC IPs, and MACs) |
+| `GET` | `/api/v1/public/agents` | Public server list and latest status summary (includes `public_note`; omits the private note, egress IPs, private NIC IPs, and MACs) |
 | `GET` | `/api/v1/public/agents/{id}` | Public details for a single server |
 | `GET` | `/api/v1/public/agents/{id}/history` | Server metric history |
 | `GET` | `/api/v1/public/agents/{id}/online-history` | Server online status history |
@@ -83,7 +84,7 @@ All admin endpoints require an admin session cookie:
 | --- | --- | --- |
 | `GET` | `/api/v1/admin/agents` | List all configured agents |
 | `POST` | `/api/v1/admin/agents` | Create an agent and generate an initial token |
-| `PUT` | `/api/v1/admin/agents/{id}` | Update agent metadata such as name, notes, group, display order, and DDNS bindings |
+| `PUT` | `/api/v1/admin/agents/{id}` | Update agent metadata such as name, private note, public note, group, display order, and DDNS bindings |
 | `DELETE` | `/api/v1/admin/agents/{id}` | Delete an agent |
 | `POST` | `/api/v1/admin/agents/{id}/rotate-token` | Rotate an agent token |
 | `GET` | `/api/v1/admin/agents/{id}/install` | Get install command with current server URL and token |
@@ -111,7 +112,7 @@ All admin endpoints require an admin session cookie:
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/v1/admin/ddns` | List DDNS profiles; `access_secret`, `webhook_url`, `webhook_request_body`, and `webhook_headers` are not returned |
-| `GET` | `/api/v1/admin/ddns/providers` | List supported providers: `dummy`, `webhook`, `cloudflare`, `tencentcloud`, `he` |
+| `GET` | `/api/v1/admin/ddns/providers` | List supported providers: `webhook`, `cloudflare`, `tencentcloud`, `he` |
 | `POST` | `/api/v1/admin/ddns` | Create or update a DDNS profile (an `id` updates the existing profile; empty write-only credentials keep their stored values on update) |
 | `POST` | `/api/v1/admin/ddns/batch-delete` | Batch delete DDNS profiles and clear their agent bindings |
 | `POST` | `/api/v1/admin/ddns/{id}/delete` | Delete one DDNS profile and clear its agent bindings |
@@ -119,6 +120,7 @@ All admin endpoints require an admin session cookie:
 - The background worker scans every 15 seconds, reads the latest reported egress IPv4 and IPv6 addresses of agents with DDNS enabled, and updates the A or AAAA records selected by each profile; a missing address deletes the corresponding record, while HE clears the record with a loopback address; an unchanged desired state is updated once, and failures are retried with backoff up to the profile's maximum retry count
 - The `enable_ddns` and `ddns_profiles` fields of the agent metadata API control bindings: `ddns_profiles` is a list of DDNS profile identifiers, deduplicated in order and checked for existence on update
 - DDNS profiles validate the name, provider, normalized IDN domains, retry count from 1 to 10, and the credentials required by the selected provider; webhook URLs use the same HTTP(S) validation and timeout policy as notification webhooks, and templates support the `#ip#`, `#domain#`, `#type#`, `#record#`, `#access_id#`, and `#access_secret#` placeholders
+- When an address comes from a network interface, `ipv4_match` and `ipv6_match` select among usable addresses: an empty rule picks the first usable address, `@1`, `@2`, `@3` and similar pick the Nth usable address, and any other value is a regular expression matched against addresses; an out-of-range index or a regex with no match falls back to the first usable address, `@0` yields no address, and saving rejects regular expressions that fail to compile
 
 ### Site Settings
 

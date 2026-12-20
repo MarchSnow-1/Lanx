@@ -41,6 +41,6 @@ All `/admin/*` routes are guarded and redirect to `/login` when unauthenticated:
 
 ## 3. Privacy and Security Boundaries
 
-- Public endpoints (`/api/v1/public/*`) and the unauthenticated frontend neither return nor display egress IPs, private NIC IPs, or MAC addresses
+- Public endpoints (`/api/v1/public/*`) and the unauthenticated frontend neither return nor display egress IPs, private NIC IPs, or MAC addresses; the signed-out machine detail page shows only the public note under the label Note, while signed-in pages show private and public notes separately and render an empty note as `-`
 - Full network details are fetched only when authenticated via `/api/v1/admin/agents/{id}/detail` and shown in the admin Machine Details dialog
 - DDNS management endpoints do not return write-only credentials (`access_secret`, `webhook_url`, `webhook_request_body`, `webhook_headers`); leaving those fields empty while editing keeps the stored values
