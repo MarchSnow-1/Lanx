@@ -60,9 +60,9 @@ describe("admin locales", () => {
 	});
 
 	it("uses Lanx as the brand and provides Lanx-only admin strings", () => {
-		expect(zhHans).toMatchObject({ nezha: "Lanx" });
-		expect(zhHant).toMatchObject({ nezha: "Lanx" });
-		expect(enUS).toMatchObject({ nezha: "Lanx" });
+		expect(zhHans).toMatchObject({ lanx: "Lanx" });
+		expect(zhHant).toMatchObject({ lanx: "Lanx" });
+		expect(enUS).toMatchObject({ lanx: "Lanx" });
 		for (const locale of [zhHans, zhHant, enUS] as Record<string, any>[]) {
 			for (const key of [
 				"NotProvided",
@@ -212,7 +212,7 @@ describe("admin i18n instance", () => {
 
 	it("translates Lanx admin strings and persists an explicit language choice", async () => {
 		await adminI18n.changeLanguage("zh-Hans");
-		expect(adminI18n.t("nezha")).toBe("Lanx");
+		expect(adminI18n.t("lanx")).toBe("Lanx");
 		expect(adminI18n.t("Admin.CreateAgent")).toBe("创建 Agent");
 		applyAdminLanguage("en-US", true);
 		expect(localStorage.getItem("language")).toBe("en-US");

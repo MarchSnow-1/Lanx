@@ -89,7 +89,7 @@ export default function Header() {
 	const brand = (
 		<span className="flex items-center">
 			<LanxLogo className="h-7 w-auto" />
-			<span className="sr-only">{t("nezha")}</span>
+			<span className="sr-only">{t("lanx")}</span>
 		</span>
 	);
 
