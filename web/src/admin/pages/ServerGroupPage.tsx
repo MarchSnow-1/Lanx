@@ -120,8 +120,11 @@ export default function ServerGroupPage() {
 
 	return (
 		<div className="px-3">
-			<div className="mt-6 mb-4 flex items-center justify-end">
-				<div className="flex ml-auto self-end sm:self-auto gap-2 flex-wrap shrink-0">
+			<div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3 mt-6 mb-4">
+				<h1 className="text-3xl font-bold tracking-tight">
+					{t("ServerGroup")}
+				</h1>
+				<div className="flex gap-2 flex-wrap shrink-0">
 					<IconButton
 						variant="destructive"
 						icon="trash"

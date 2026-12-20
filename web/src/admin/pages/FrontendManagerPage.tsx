@@ -410,12 +410,12 @@ export default function FrontendManagerPage() {
 
 				<div className="border-t pt-6 space-y-6">
 					<div className="space-y-2" data-testid="settings-user-theme">
-						<Label>{t("Theme")}</Label>
-						<div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
-							<div className="flex flex-wrap items-center gap-2 text-sm">
-								<span className="font-medium">{t("Admin.NotProvided")}</span>
-							</div>
-						</div>
+						<Field label={t("Theme")}>
+							<CenteredTip
+								testId="admin-user-theme-tip"
+								title={t("Admin.NotProvided")}
+							/>
+						</Field>
 					</div>
 					<Field label={t("CustomCodes")}>
 						<CenteredTip

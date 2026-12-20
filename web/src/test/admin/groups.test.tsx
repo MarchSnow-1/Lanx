@@ -37,6 +37,9 @@ describe("admin server groups", () => {
 			}),
 		);
 		renderAdmin("/admin/server-group");
+		expect(
+			await screen.findByRole("heading", { name: "ServerGroup" }),
+		).toBeInTheDocument();
 		const row = await screen.findByTestId("admin-group-row-example-group");
 		expect(within(row).getByText("example-group")).toBeInTheDocument();
 		expect(
