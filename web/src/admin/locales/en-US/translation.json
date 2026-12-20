@@ -1060,12 +1060,6 @@
 		"SaveFailed": "Failed to save",
 		"Saved": "Saved",
 		"InvalidJson": "Invalid JSON format",
-		"RegionNames": {
-			"CN": "China Mainland",
-			"TW": "Taiwan, China",
-			"HK": "Hong Kong, China",
-			"MO": "Macao, China"
-		},
 		"RejectPasswordUnsupported": "Reject-password login is not supported yet",
 		"Security": {
 			"Title": "Security & Multi-Factor Authentication",

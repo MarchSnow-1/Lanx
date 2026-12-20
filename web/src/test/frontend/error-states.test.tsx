@@ -77,7 +77,7 @@ function tooltipData(country: string, countryCode: string) {
 	};
 }
 
-const seedTooltipData = tooltipData("China", "CN");
+const seedTooltipData = tooltipData("United States", "US");
 
 function TooltipSeeder() {
 	const { setTooltipData } = useTooltip();
@@ -218,8 +218,6 @@ describe.each(LOCALES)("错误态本地化 %s", (locale) => {
 				<MapTooltip />
 			</MapTooltipProvider>,
 		);
-		expect(
-			await screen.findByText(locale === "zh-Hans" ? "中国大陆" : "中國大陸"),
-		).toBeInTheDocument();
+		expect(await screen.findByText("United States")).toBeInTheDocument();
 	});
 });

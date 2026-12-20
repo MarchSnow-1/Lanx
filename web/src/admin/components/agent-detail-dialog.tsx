@@ -142,7 +142,7 @@ export function AgentDetailDialog({
 				.join(" ")
 		: "";
 	const regionText = active?.region
-		? `${adminRegionFlagCode(active.region)} · ${adminRegionLabel(active.region, t)}`
+		? `${adminRegionFlagCode(active.region)} · ${adminRegionLabel(active.region)}`
 		: "";
 
 	return (

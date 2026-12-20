@@ -1060,12 +1060,6 @@
 		"SaveFailed": "儲存失敗",
 		"Saved": "已儲存",
 		"InvalidJson": "JSON 格式無效",
-		"RegionNames": {
-			"CN": "中國大陸",
-			"TW": "中國台灣",
-			"HK": "中國香港",
-			"MO": "中國澳門"
-		},
 		"RejectPasswordUnsupported": "禁止密碼登入暫未支援",
 		"Security": {
 			"Title": "安全與多因素認證",

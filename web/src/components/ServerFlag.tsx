@@ -62,8 +62,6 @@ export default function ServerFlag({
 
 	if (!/^[A-Za-z]{2}$/.test(country_code)) return null;
 
-	// TW 地区码映射为 CN 旗帜
-	// Map TW to the CN flag
 	const rawUpper = country_code.toUpperCase();
 	const normalizedUpper = rawUpper === "TW" ? "CN" : rawUpper;
 	const normalizedLower = normalizedUpper.toLowerCase();

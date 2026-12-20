@@ -160,27 +160,6 @@ describe("admin locales", () => {
 		expect(zhHans.MCPOAuth.Resource).toBe("Lanx MCP 地址");
 		expect(enUS.MCPOAuth.Resource).toBe("Lanx MCP address");
 	});
-
-	it("uses the agreed region labels in all three languages", () => {
-		expect(enUS.Admin.RegionNames).toEqual({
-			CN: "China Mainland",
-			TW: "Taiwan, China",
-			HK: "Hong Kong, China",
-			MO: "Macao, China",
-		});
-		expect(zhHans.Admin.RegionNames).toEqual({
-			CN: "中国大陆",
-			TW: "中国台湾",
-			HK: "中国香港",
-			MO: "中国澳门",
-		});
-		expect(zhHant.Admin.RegionNames).toEqual({
-			CN: "中國大陸",
-			TW: "中國台灣",
-			HK: "中國香港",
-			MO: "中國澳門",
-		});
-	});
 });
 
 describe("admin zh-Hant locale quality", () => {
