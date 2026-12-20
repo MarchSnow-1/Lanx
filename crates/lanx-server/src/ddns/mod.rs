@@ -25,7 +25,7 @@ pub use providers::{
 
 /// 支持的 DDNS provider 标识，顺序与后台表单一致
 /// Supported DDNS provider identifiers, in the order used by the admin form
-pub const PROVIDERS: &[&str] = &["dummy", "webhook", "cloudflare", "tencentcloud", "he"];
+pub const PROVIDERS: &[&str] = &["webhook", "cloudflare", "tencentcloud", "he"];
 
 /// 单个配置允许的域名数量上限
 /// Maximum number of domains allowed in one profile
@@ -42,6 +42,10 @@ pub const MAX_CREDENTIAL_LEN: usize = 4096;
 /// Webhook 地址的最大字节数
 /// Maximum byte length of a webhook URL
 pub const MAX_WEBHOOK_URL_LEN: usize = 2048;
+
+/// IP 匹配规则的最大字节数
+/// Maximum byte length of an IP match rule
+pub const MAX_IP_MATCH_LEN: usize = 256;
 
 /// Webhook 请求头与请求体模板的最大字节数
 /// Maximum byte length of the webhook header and body templates
@@ -173,6 +177,16 @@ pub fn validate_profile(profile: &DdnsProfile) -> Result<(), &'static str> {
             return Err("invalid_interface");
         }
     }
+    for rule in [&profile.ipv4_match, &profile.ipv6_match] {
+        let trimmed = rule.trim();
+        if rule.len() > MAX_IP_MATCH_LEN || rule.chars().any(char::is_control) {
+            return Err("invalid_ip_match");
+        }
+        if !trimmed.is_empty() && !is_at_index_rule(trimmed) && regex::Regex::new(trimmed).is_err()
+        {
+            return Err("invalid_ip_match");
+        }
+    }
     if profile.enable_ipv4
         && profile.ipv4_source == "interface"
         && profile.ipv4_interface.trim().is_empty()
@@ -195,7 +209,6 @@ pub fn validate_profile(profile: &DdnsProfile) -> Result<(), &'static str> {
         return Err("invalid_notification_group");
     }
     match profile.provider.as_str() {
-        "dummy" => Ok(()),
         "webhook" => validate_webhook(profile),
         "cloudflare" => {
             if profile.access_secret.is_empty() {
@@ -317,60 +330,107 @@ pub fn addresses_from_report(report: &AgentReport) -> Addresses {
 pub fn resolve_addresses(report: &AgentReport, profile: &DdnsProfile) -> Addresses {
     let egress = addresses_from_report(report);
     let ipv4 = if profile.ipv4_source == "interface" {
-        pick_interface_ipv4(report, &profile.ipv4_interface)
+        pick_interface_ipv4(report, &profile.ipv4_interface, &profile.ipv4_match)
     } else {
         egress.ipv4
     };
     let ipv6 = if profile.ipv6_source == "interface" {
-        pick_interface_ipv6(report, &profile.ipv6_interface)
+        pick_interface_ipv6(report, &profile.ipv6_interface, &profile.ipv6_match)
     } else {
         egress.ipv6
     };
     Addresses { ipv4, ipv6 }
 }
 
-fn pick_interface_ipv4(report: &AgentReport, interface: &str) -> Option<String> {
-    let iface = report
-        .metrics
-        .networks
-        .iter()
-        .find(|net| net.interface == interface)?;
-    let mut fallback = None;
-    for raw in &iface.ipv4_addrs {
-        let trimmed = raw.trim();
-        if let Ok(addr) = trimmed.parse::<Ipv4Addr>() {
-            if !addr.is_loopback() && !addr.is_link_local() && !addr.is_unspecified() {
-                return Some(addr.to_string());
-            }
-            if fallback.is_none() {
-                fallback = Some(addr.to_string());
-            }
-        }
-    }
-    fallback
+/// 判断匹配规则是否为 @N 形式的序号
+/// Check whether a match rule uses the @N index form
+pub fn is_at_index_rule(rule: &str) -> bool {
+    rule.strip_prefix('@')
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn pick_interface_ipv6(report: &AgentReport, interface: &str) -> Option<String> {
+/// 按 ddns-go 的语义从可用地址中选择：空规则取第一个，@N 取第 N 个，其他视为正则表达式
+/// Select from usable addresses with ddns-go semantics: an empty rule picks the first, @N picks the Nth and any other rule is a regular expression
+pub fn select_matched_address(candidates: &[String], rule: &str) -> Option<String> {
+    let first = candidates.first()?;
+    let trimmed = rule.trim();
+    if trimmed.is_empty() {
+        return Some(first.clone());
+    }
+    if let Some(index_text) = trimmed.strip_prefix('@')
+        && let Ok(index) = index_text.parse::<usize>()
+    {
+        if index == 0 {
+            return None;
+        }
+        return Some(
+            candidates
+                .get(index - 1)
+                .cloned()
+                .unwrap_or_else(|| first.clone()),
+        );
+    }
+    match regex::Regex::new(trimmed) {
+        Ok(pattern) => candidates
+            .iter()
+            .find(|candidate| pattern.is_match(candidate))
+            .cloned()
+            .or_else(|| Some(first.clone())),
+        Err(_) => Some(first.clone()),
+    }
+}
+
+/// 按规则选择指定网卡地址族中可用的地址
+/// Pick a usable address of the requested family from the named interface using the match rule
+fn pick_interface_address(
+    report: &AgentReport,
+    interface: &str,
+    ipv6: bool,
+    rule: &str,
+) -> Option<String> {
     let iface = report
         .metrics
         .networks
         .iter()
         .find(|net| net.interface == interface)?;
-    let mut fallback = None;
-    for raw in &iface.ipv6_addrs {
-        let trimmed = raw.trim().split('%').next().unwrap_or("").trim();
-        if let Ok(addr) = trimmed.parse::<Ipv6Addr>() {
-            let seg0 = addr.segments()[0];
-            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
-            if !addr.is_loopback() && !addr.is_unspecified() && !is_link_local {
-                return Some(addr.to_string());
+    let mut candidates = Vec::new();
+    if ipv6 {
+        for raw in &iface.ipv6_addrs {
+            let trimmed = raw.trim().split('%').next().unwrap_or("").trim();
+            if let Ok(addr) = trimmed.parse::<Ipv6Addr>()
+                && is_usable_ipv6(addr)
+            {
+                candidates.push(addr.to_string());
             }
-            if fallback.is_none() {
-                fallback = Some(addr.to_string());
+        }
+    } else {
+        for raw in &iface.ipv4_addrs {
+            if let Ok(addr) = raw.trim().parse::<Ipv4Addr>()
+                && is_usable_ipv4(addr)
+            {
+                candidates.push(addr.to_string());
             }
         }
     }
-    fallback
+    select_matched_address(&candidates, rule)
+}
+
+fn is_usable_ipv4(addr: Ipv4Addr) -> bool {
+    !addr.is_loopback() && !addr.is_link_local() && !addr.is_unspecified()
+}
+
+fn is_usable_ipv6(addr: Ipv6Addr) -> bool {
+    let seg0 = addr.segments()[0];
+    let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+    !addr.is_loopback() && !addr.is_unspecified() && !is_link_local
+}
+
+fn pick_interface_ipv4(report: &AgentReport, interface: &str, rule: &str) -> Option<String> {
+    pick_interface_address(report, interface, false, rule)
+}
+
+fn pick_interface_ipv6(report: &AgentReport, interface: &str, rule: &str) -> Option<String> {
+    pick_interface_address(report, interface, true, rule)
 }
 
 /// 一个 agent 与一个 DDNS 配置的同步状态
@@ -622,11 +682,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use lanx_db::{AgentMetadataInput, DdnsProfile, Store};
-    use lanx_proto::{AgentReport, CpuMetrics, MemoryMetrics, Metrics, SCHEMA_VERSION};
+    use lanx_proto::{
+        AgentReport, CpuMetrics, MemoryMetrics, Metrics, NetworkMetrics, SCHEMA_VERSION,
+    };
 
     use super::{
         Addresses, WorkerState, addresses_from_report, is_valid_profile_id, normalize_domains,
-        sync_once, validate_profile,
+        resolve_addresses, select_matched_address, sync_once, validate_profile,
     };
 
     fn memory_store() -> Arc<dyn Store> {
@@ -639,22 +701,24 @@ mod tests {
         DdnsProfile {
             id: "ddns-example-000001".to_owned(),
             name: "Example DDNS".to_owned(),
-            provider: "dummy".to_owned(),
+            provider: "webhook".to_owned(),
             enable_ipv4: true,
             enable_ipv6: false,
             max_retries: 3,
             domains: vec!["home.example.com".to_owned()],
             access_id: String::new(),
             access_secret: String::new(),
-            webhook_url: String::new(),
+            webhook_url: "https://example.com/update".to_owned(),
             webhook_method: 1,
             webhook_request_type: 1,
             webhook_request_body: String::new(),
             webhook_headers: String::new(),
             ipv4_source: "egress".to_owned(),
             ipv4_interface: String::new(),
+            ipv4_match: String::new(),
             ipv6_source: "egress".to_owned(),
             ipv6_interface: String::new(),
+            ipv6_match: String::new(),
             notify_success_group_id: String::new(),
             notify_failure_group_id: String::new(),
             created_ms: 1_000,
@@ -804,7 +868,7 @@ mod tests {
 
         profile.provider = "unsupported".to_owned();
         assert_eq!(validate_profile(&profile), Err("unsupported_provider"));
-        profile.provider = "dummy".to_owned();
+        profile.provider = "webhook".to_owned();
         profile.max_retries = 0;
         assert_eq!(validate_profile(&profile), Err("invalid_max_retries"));
         profile.max_retries = 11;
@@ -833,6 +897,70 @@ mod tests {
         let addresses = addresses_from_report(&report);
         assert_eq!(addresses.ipv4, None);
         assert_eq!(addresses.ipv6.as_deref(), Some("2001:db8::20"));
+    }
+
+    #[test]
+    fn interface_match_selects_indexed_or_regex_addresses() {
+        let mut report = example_report("example-agent", 1_000, Some("192.0.2.10"));
+        report.metrics.networks = vec![NetworkMetrics {
+            interface: "eth0".to_owned(),
+            rx_bytes: 0,
+            tx_bytes: 0,
+            rx_bytes_per_sec: 0.0,
+            tx_bytes_per_sec: 0.0,
+            mac_address: None,
+            ipv4_addrs: vec![
+                "192.0.2.20".to_owned(),
+                "127.0.0.1".to_owned(),
+                "192.0.2.30".to_owned(),
+            ],
+            ipv6_addrs: vec![
+                "fe80::1".to_owned(),
+                "2001:db8::1".to_owned(),
+                "2001:db8::2".to_owned(),
+                "2001:db8::3".to_owned(),
+            ],
+        }];
+        let mut profile = example_profile();
+        profile.enable_ipv4 = true;
+        profile.enable_ipv6 = true;
+        profile.ipv4_source = "interface".to_owned();
+        profile.ipv4_interface = "eth0".to_owned();
+        profile.ipv6_source = "interface".to_owned();
+        profile.ipv6_interface = "eth0".to_owned();
+
+        let addresses = resolve_addresses(&report, &profile);
+        assert_eq!(addresses.ipv4.as_deref(), Some("192.0.2.20"));
+        assert_eq!(addresses.ipv6.as_deref(), Some("2001:db8::1"));
+
+        profile.ipv4_match = "@2".to_owned();
+        profile.ipv6_match = "@3".to_owned();
+        let addresses = resolve_addresses(&report, &profile);
+        assert_eq!(addresses.ipv4.as_deref(), Some("192.0.2.30"));
+        assert_eq!(addresses.ipv6.as_deref(), Some("2001:db8::3"));
+
+        profile.ipv4_match = r"^192\.0\.2\.30$".to_owned();
+        profile.ipv6_match = r"^2001:db8::2$".to_owned();
+        let addresses = resolve_addresses(&report, &profile);
+        assert_eq!(addresses.ipv4.as_deref(), Some("192.0.2.30"));
+        assert_eq!(addresses.ipv6.as_deref(), Some("2001:db8::2"));
+
+        assert_eq!(select_matched_address(&[], "@1"), None);
+        let candidates = vec!["2001:db8::1".to_owned(), "2001:db8::2".to_owned()];
+        assert_eq!(
+            select_matched_address(&candidates, "@9").as_deref(),
+            Some("2001:db8::1")
+        );
+        assert_eq!(select_matched_address(&candidates, "@0"), None);
+        assert_eq!(
+            select_matched_address(&candidates, "no-match").as_deref(),
+            Some("2001:db8::1")
+        );
+
+        profile.ipv6_match = "(".to_owned();
+        assert_eq!(validate_profile(&profile), Err("invalid_ip_match"));
+        profile.ipv6_match = "@12".to_owned();
+        assert!(validate_profile(&profile).is_ok());
     }
 
     #[test]

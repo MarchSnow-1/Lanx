@@ -116,7 +116,6 @@ pub fn update_profile_with(
     now_secs: u64,
 ) -> Result<(), String> {
     match profile.provider.as_str() {
-        "dummy" => Ok(()),
         "webhook" => update_webhook(profile, domains, addresses, transport),
         "cloudflare" => update_cloudflare(profile, domains, addresses, transport),
         "tencentcloud" => update_tencent(profile, domains, addresses, transport, now_secs),
@@ -996,8 +995,10 @@ mod tests {
             webhook_headers: String::new(),
             ipv4_source: "egress".to_owned(),
             ipv4_interface: String::new(),
+            ipv4_match: String::new(),
             ipv6_source: "egress".to_owned(),
             ipv6_interface: String::new(),
+            ipv6_match: String::new(),
             notify_success_group_id: String::new(),
             notify_failure_group_id: String::new(),
             created_ms: 1_000,
@@ -1532,23 +1533,5 @@ mod tests {
         let url = url::Url::parse(&requests[0].url).expect("parse request URL");
         let query: BTreeMap<String, String> = url.query_pairs().into_owned().collect();
         assert_eq!(query.get("myip").map(String::as_str), Some("::1"));
-    }
-
-    #[test]
-    fn dummy_provider_performs_no_requests() {
-        let profile = example_profile("dummy");
-        let transport = FakeTransport::new(|_request| response(200, "unexpected"));
-        update_profile_with(
-            &profile,
-            &profile.domains,
-            &Addresses {
-                ipv4: Some("192.0.2.10".to_owned()),
-                ipv6: None,
-            },
-            &transport,
-            1_000,
-        )
-        .expect("dummy update");
-        assert!(transport.requests().is_empty());
     }
 }

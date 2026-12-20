@@ -865,6 +865,7 @@ dependencies = [
  "lanx-connect",
  "lanx-db",
  "lanx-proto",
+ "regex",
  "ring",
  "rust-embed",
  "rustls",

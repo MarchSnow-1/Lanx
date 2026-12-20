@@ -1330,6 +1330,7 @@ impl WebApp {
                     display_index: metadata.map(|entry| entry.display_index).unwrap_or(0),
                     hide_for_guest: metadata.map(|entry| entry.hide_for_guest).unwrap_or(false),
                     note: metadata.and_then(|entry| entry.note.clone()),
+                    public_note: metadata.and_then(|entry| entry.public_note.clone()),
                     latest: &agent.latest,
                 }
             })
@@ -2071,6 +2072,7 @@ impl WebApp {
                 view.display_index = entry.display_index;
                 view.hide_for_guest = entry.hide_for_guest;
                 view.note = entry.note.clone();
+                view.public_note = entry.public_note.clone();
                 view.enable_ddns = entry.enable_ddns;
                 view.ddns_profiles = entry.ddns_profiles.clone();
                 if entry.region.is_some() {
@@ -3012,6 +3014,9 @@ impl WebApp {
                 .map(|entry| entry.hide_for_guest)
                 .unwrap_or(false),
             note: existing.as_ref().and_then(|entry| entry.note.clone()),
+            public_note: existing
+                .as_ref()
+                .and_then(|entry| entry.public_note.clone()),
             region: existing.as_ref().and_then(|entry| entry.region.clone()),
             enable_ddns: existing.as_ref().is_some_and(|entry| entry.enable_ddns),
             ddns_profiles: existing
@@ -3072,6 +3077,17 @@ impl WebApp {
         }
         if let Some(note) = body.note {
             input.note = match note {
+                Some(value) if !value.is_empty() => {
+                    if !is_safe_admin_text(&value, MAX_AGENT_NOTE_LEN, false) {
+                        return self.api_error(400, "bad_request");
+                    }
+                    Some(value)
+                }
+                _ => None,
+            };
+        }
+        if let Some(public_note) = body.public_note {
+            input.public_note = match public_note {
                 Some(value) if !value.is_empty() => {
                     if !is_safe_admin_text(&value, MAX_AGENT_NOTE_LEN, false) {
                         return self.api_error(400, "bad_request");
@@ -3541,6 +3557,11 @@ impl WebApp {
                         .map(|profile| profile.ipv4_interface.clone())
                 })
                 .unwrap_or_default(),
+            ipv4_match: body
+                .ipv4_match
+                .map(|value| value.trim().to_owned())
+                .or_else(|| existing.as_ref().map(|profile| profile.ipv4_match.clone()))
+                .unwrap_or_default(),
             ipv6_source: body
                 .ipv6_source
                 .map(|value| value.trim().to_ascii_lowercase())
@@ -3555,6 +3576,11 @@ impl WebApp {
                         .as_ref()
                         .map(|profile| profile.ipv6_interface.clone())
                 })
+                .unwrap_or_default(),
+            ipv6_match: body
+                .ipv6_match
+                .map(|value| value.trim().to_owned())
+                .or_else(|| existing.as_ref().map(|profile| profile.ipv6_match.clone()))
                 .unwrap_or_default(),
             notify_success_group_id: body
                 .notify_success_group_id
@@ -4001,6 +4027,7 @@ struct AgentView<'a> {
     display_index: i64,
     hide_for_guest: bool,
     note: Option<String>,
+    public_note: Option<String>,
     latest: &'a Option<lanx_proto::AgentReport>,
 }
 
@@ -4031,6 +4058,7 @@ struct PublicAgentView<'a> {
     tags: Vec<String>,
     group_name: Option<String>,
     display_index: i64,
+    public_note: Option<String>,
     uptime_seconds: Option<u64>,
     cpu_percent: Option<f64>,
     memory_total_bytes: Option<u64>,
@@ -4295,6 +4323,7 @@ struct AdminAgentView {
     display_index: i64,
     hide_for_guest: bool,
     note: Option<String>,
+    public_note: Option<String>,
     enable_ddns: bool,
     ddns_profiles: Vec<String>,
 }
@@ -4322,6 +4351,7 @@ impl AdminAgentView {
             display_index: 0,
             hide_for_guest: false,
             note: None,
+            public_note: None,
             enable_ddns: false,
             ddns_profiles: Vec::new(),
         }
@@ -4393,6 +4423,8 @@ struct MetadataUpdateBody {
     #[serde(default, deserialize_with = "deserialize_nullable_string")]
     note: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_nullable_string")]
+    public_note: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_string")]
     region: Option<Option<String>>,
     enable_ddns: Option<bool>,
     ddns_profiles: Option<Vec<String>>,
@@ -4422,6 +4454,7 @@ struct MetadataView {
     display_index: i64,
     hide_for_guest: bool,
     note: Option<String>,
+    public_note: Option<String>,
     region: Option<String>,
     enable_ddns: bool,
     ddns_profiles: Vec<String>,
@@ -4437,6 +4470,7 @@ impl MetadataView {
             display_index: metadata.display_index,
             hide_for_guest: metadata.hide_for_guest,
             note: metadata.note.clone(),
+            public_note: metadata.public_note.clone(),
             region: metadata.region.clone(),
             enable_ddns: metadata.enable_ddns,
             ddns_profiles: metadata.ddns_profiles.clone(),
@@ -4531,8 +4565,10 @@ struct DdnsProfileUpsertBody {
     webhook_headers: Option<String>,
     ipv4_source: Option<String>,
     ipv4_interface: Option<String>,
+    ipv4_match: Option<String>,
     ipv6_source: Option<String>,
     ipv6_interface: Option<String>,
+    ipv6_match: Option<String>,
     notify_success_group_id: Option<String>,
     notify_failure_group_id: Option<String>,
 }
@@ -4587,8 +4623,10 @@ struct DdnsProfileView {
     webhook_headers: String,
     ipv4_source: String,
     ipv4_interface: String,
+    ipv4_match: String,
     ipv6_source: String,
     ipv6_interface: String,
+    ipv6_match: String,
     notify_success_group_id: String,
     notify_failure_group_id: String,
     created_ms: u64,
@@ -4616,8 +4654,10 @@ impl DdnsProfileView {
             webhook_headers: String::new(),
             ipv4_source: profile.ipv4_source.clone(),
             ipv4_interface: profile.ipv4_interface.clone(),
+            ipv4_match: profile.ipv4_match.clone(),
             ipv6_source: profile.ipv6_source.clone(),
             ipv6_interface: profile.ipv6_interface.clone(),
+            ipv6_match: profile.ipv6_match.clone(),
             notify_success_group_id: profile.notify_success_group_id.clone(),
             notify_failure_group_id: profile.notify_failure_group_id.clone(),
             created_ms: profile.created_ms,
@@ -4746,6 +4786,7 @@ fn metadata_to_input(entry: &AgentMetadata) -> AgentMetadataInput {
         display_index: entry.display_index,
         hide_for_guest: entry.hide_for_guest,
         note: entry.note.clone(),
+        public_note: entry.public_note.clone(),
         region: entry.region.clone(),
         enable_ddns: entry.enable_ddns,
         ddns_profiles: entry.ddns_profiles.clone(),
@@ -5282,6 +5323,7 @@ fn public_agent_view<'a>(
         tags: metadata.map(|entry| entry.tags.clone()).unwrap_or_default(),
         group_name: metadata.and_then(|entry| entry.group_name.clone()),
         display_index: metadata.map(|entry| entry.display_index).unwrap_or(0),
+        public_note: metadata.and_then(|entry| entry.public_note.clone()),
         uptime_seconds: metrics.map(|metrics| metrics.uptime_seconds),
         cpu_percent: metrics.map(|metrics| metrics.cpu.usage_percent),
         memory_total_bytes: metrics.map(|metrics| metrics.memory.total_bytes),
@@ -7865,6 +7907,7 @@ mod tests {
                     display_index: 3,
                     hide_for_guest: false,
                     note: Some("example note".to_owned()),
+                    public_note: Some("example public note".to_owned()),
                     region: None,
                     enable_ddns: false,
                     ddns_profiles: Vec::new(),
@@ -7897,6 +7940,10 @@ mod tests {
             agent.get("note").and_then(Value::as_str),
             Some("example note")
         );
+        assert_eq!(
+            agent.get("public_note").and_then(Value::as_str),
+            Some("example public note")
+        );
         assert!(agent.get("first_seen_ms").is_none());
     }
 
@@ -7905,6 +7952,17 @@ mod tests {
         let harness = harness(Some(ADMIN_PASSWORD));
         save_example_report(&harness.store, "example-visible");
         save_example_report(&harness.store, "example-hidden");
+        harness
+            .store
+            .upsert_agent_metadata(
+                "example-visible",
+                &lanx_db::AgentMetadataInput {
+                    note: Some("example private note".to_owned()),
+                    public_note: Some("example public note".to_owned()),
+                    ..lanx_db::AgentMetadataInput::default()
+                },
+            )
+            .expect("store the example public note");
         harness
             .store
             .upsert_agent_metadata(
@@ -7934,6 +7992,16 @@ mod tests {
             .filter_map(|agent| agent.get("agent_id").and_then(Value::as_str))
             .collect();
         assert_eq!(ids, vec!["example-visible"]);
+        let visible = json
+            .get("agents")
+            .and_then(Value::as_array)
+            .and_then(|agents| agents.first())
+            .expect("visible agent");
+        assert_eq!(
+            visible.get("public_note").and_then(Value::as_str),
+            Some("example public note")
+        );
+        assert!(!String::from_utf8_lossy(&list.body).contains("example private note"));
 
         for path in [
             "/api/v1/public/agents/example-hidden",
@@ -8656,7 +8724,7 @@ mod tests {
         let response = harness.app.handle(&admin_json_request(
             "/api/v1/admin/agents/example-agent-01/metadata",
             &cookie,
-            "{\"display_name\":\"Example Host\",\"tags\":[\"example\"],\"group_name\":\"example-group\",\"display_index\":4,\"hide_for_guest\":true,\"note\":\"example note\"}",
+            "{\"display_name\":\"Example Host\",\"tags\":[\"example\"],\"group_name\":\"example-group\",\"display_index\":4,\"hide_for_guest\":true,\"note\":\"example note\",\"public_note\":\"example public note\"}",
         ));
         assert_eq!(response.status, 200);
         let metadata = body_json(&response)
@@ -8860,7 +8928,7 @@ mod tests {
         let cleared = harness.app.handle(&admin_json_request(
             "/api/v1/admin/agents/example-agent-01/metadata",
             &cookie,
-            "{\"display_name\":null,\"group_name\":\"\",\"note\":null}",
+            "{\"display_name\":null,\"group_name\":\"\",\"note\":null,\"public_note\":null}",
         ));
         assert_eq!(cleared.status, 200);
         let metadata = body_json(&cleared)
@@ -8870,6 +8938,7 @@ mod tests {
         assert_eq!(metadata.get("display_name"), Some(&Value::Null));
         assert_eq!(metadata.get("group_name"), Some(&Value::Null));
         assert_eq!(metadata.get("note"), Some(&Value::Null));
+        assert_eq!(metadata.get("public_note"), Some(&Value::Null));
         assert_eq!(metadata.get("tags"), Some(&serde_json::json!(["example"])));
         assert_eq!(
             metadata.get("display_index").and_then(Value::as_i64),
@@ -9758,7 +9827,6 @@ mod tests {
         assert_eq!(
             body_json(&providers).get("providers"),
             Some(&Value::from(vec![
-                "dummy",
                 "webhook",
                 "cloudflare",
                 "tencentcloud",
@@ -9834,12 +9902,12 @@ mod tests {
 
         for body in [
             r#"{"name":"Example","provider":"bogus"}"#,
-            r#"{"name":"Example","provider":"dummy","max_retries":0}"#,
-            r#"{"name":"Example","provider":"dummy","max_retries":11}"#,
-            r#"{"name":"Example","provider":"dummy","domains":["bad domain"]}"#,
+            r#"{"name":"Example","provider":"cloudflare","access_secret":"example-token","max_retries":0}"#,
+            r#"{"name":"Example","provider":"cloudflare","access_secret":"example-token","max_retries":11}"#,
+            r#"{"name":"Example","provider":"cloudflare","access_secret":"example-token","domains":["bad domain"]}"#,
             r#"{"name":"Example","provider":"webhook"}"#,
             r#"{"name":"Example","provider":"webhook","webhook_url":"ftp://example.com/update"}"#,
-            r#"{"name":"","provider":"dummy"}"#,
+            r#"{"name":"","provider":"cloudflare","access_secret":"example-token"}"#,
         ] {
             let response =
                 harness
@@ -9939,8 +10007,9 @@ mod tests {
 
         let mut ids = Vec::new();
         for name in ["Example First", "Example Second"] {
-            let body =
-                format!(r#"{{"name":"{name}","provider":"dummy","domains":["home.example.com"]}}"#);
+            let body = format!(
+                r#"{{"name":"{name}","provider":"cloudflare","access_secret":"example-token","domains":["home.example.com"]}}"#
+            );
             let response =
                 harness
                     .app

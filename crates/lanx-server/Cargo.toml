@@ -28,4 +28,5 @@ rust-embed = { workspace = true, features = ["interpolate-folder-path", "debug-e
 rustls = { workspace = true, optional = true }
 sha2 = { workspace = true }
 url = { workspace = true }
+regex = "1"
 webpki-roots = { workspace = true, optional = true }
