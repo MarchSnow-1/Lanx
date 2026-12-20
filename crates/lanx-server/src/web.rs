@@ -5605,6 +5605,7 @@ enum SettingKind {
     ReportUrl,
     SocketAddr,
     FilePath,
+    CustomCode,
     Text(usize),
     Color,
     FontFamily,
@@ -5641,6 +5642,7 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         "report_http_url" | "report_ws_url" | "report_tcp_url" => Some(SettingKind::ReportUrl),
         "web_listen" | "http_listen" | "ws_listen" | "tcp_listen" => Some(SettingKind::SocketAddr),
         "web_tls_cert" | "web_tls_key" => Some(SettingKind::FilePath),
+        "custom_css" | "custom_html" => Some(SettingKind::CustomCode),
         _ => None,
     }
 }
@@ -5716,6 +5718,10 @@ fn encode_setting(key: &str, value: &serde_json::Value) -> Option<String> {
             .map(str::trim)
             .filter(|raw| raw.is_empty() || is_safe_admin_text(raw, 1024, false))
             .map(str::to_owned),
+        SettingKind::CustomCode => value
+            .as_str()
+            .filter(|raw| raw.len() <= 16_384 && is_safe_custom_code(raw))
+            .map(str::to_owned),
         SettingKind::Text(max_len) => value
             .as_str()
             .filter(|text| is_safe_admin_text(text, max_len, true))
@@ -5779,6 +5785,7 @@ fn decode_settings(
             | SettingKind::ReportUrl
             | SettingKind::SocketAddr
             | SettingKind::FilePath
+            | SettingKind::CustomCode
             | SettingKind::SizeUnit
             | SettingKind::SpeedUnit => Some(serde_json::Value::String(stored.clone())),
             SettingKind::Links => serde_json::from_str::<serde_json::Value>(stored)
@@ -5809,6 +5816,14 @@ fn show_version_setting(raw: &BTreeMap<String, String>) -> bool {
     raw.get("show_version")
         .map(|value| value == "true")
         .unwrap_or(true)
+}
+
+// 自定义 CSS/HTML 允许换行与制表符，但拒绝 NUL 与其他控制字符，且长度不超过 16 KiB
+// Custom CSS/HTML allows newlines and tabs while rejecting NUL and other control characters, capped at 16 KiB
+fn is_safe_custom_code(value: &str) -> bool {
+    value
+        .chars()
+        .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
 }
 
 fn is_hex_color(value: &str) -> bool {
