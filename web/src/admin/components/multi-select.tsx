@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -42,6 +43,7 @@ export function MultiSelect({
 	disabled?: boolean;
 }) {
 	const { t } = useAdminTranslation();
+	const idPrefix = useId();
 	const [open, setOpen] = useState(false);
 	const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(
 		null,
@@ -53,12 +55,10 @@ export function MultiSelect({
 	const selectedLabels = selected.map((value) => {
 		return options.find((option) => option.value === value)?.label ?? value;
 	});
+	const visibleLabels = selectedLabels.slice(0, 2);
+	const hiddenCount = selectedLabels.length - visibleLabels.length;
 	const summary =
-		selectedLabels.length === 0
-			? placeholder
-			: selectedLabels.length > 3
-				? `${selectedLabels.slice(0, 3).join(", ")} +${selectedLabels.length - 3}`
-				: selectedLabels.join(", ");
+		selectedLabels.length === 0 ? placeholder : visibleLabels.join(", ");
 	const allSelected =
 		options.length > 0 &&
 		options.every((option) => selected.includes(option.value));
@@ -150,8 +150,9 @@ export function MultiSelect({
 				</p>
 			) : (
 				<>
-					<div className="flex items-center gap-2 rounded-sm px-1 py-1 text-sm hover:bg-accent">
+					<div className="flex items-center gap-2 rounded-sm px-1.5 py-1.5 text-sm hover:bg-accent">
 						<Checkbox
+							id={`${idPrefix}-all`}
 							checked={allSelected}
 							data-testid={testId ? `${testId}-all` : undefined}
 							onCheckedChange={(checked) =>
@@ -160,42 +161,59 @@ export function MultiSelect({
 								)
 							}
 						/>
-						<span>{t("Admin.SelectAll")}</span>
-					</div>
-					{options.map((option) => (
-						<div
-							key={option.value}
-							className="flex items-center gap-2 rounded-sm px-1 py-1 text-sm hover:bg-accent"
+						<label
+							htmlFor={`${idPrefix}-all`}
+							className="min-w-0 flex-1 cursor-pointer select-none"
 						>
-							<Checkbox
-								checked={selected.includes(option.value)}
-								data-testid={
-									testId ? `${testId}-option-${option.value}` : undefined
-								}
-								onCheckedChange={(checked) =>
-									toggle(option.value, checked === true)
-								}
-							/>
-							<span className="min-w-0 break-words">{option.label}</span>
-						</div>
-					))}
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={selected.length === 0}
-						data-testid={testId ? `${testId}-clear` : undefined}
-						onClick={() => onValueChange([])}
-					>
-						{t("Admin.ClearSelection")}
-					</Button>
+							{t("Admin.SelectAll")}
+						</label>
+					</div>
+					{options.map((option) => {
+						const optionId = `${idPrefix}-${option.value}`;
+						return (
+							<div
+								key={option.value}
+								className="flex items-center gap-2 rounded-sm px-1.5 py-1.5 text-sm hover:bg-accent"
+							>
+								<Checkbox
+									id={optionId}
+									checked={selected.includes(option.value)}
+									data-testid={
+										testId ? `${testId}-option-${option.value}` : undefined
+									}
+									onCheckedChange={(checked) =>
+										toggle(option.value, checked === true)
+									}
+								/>
+								<label
+									htmlFor={optionId}
+									className="min-w-0 flex-1 cursor-pointer select-none break-words"
+								>
+									{option.label}
+								</label>
+							</div>
+						);
+					})}
+					<div className="mt-1 border-t pt-1">
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="h-8 w-full justify-center text-muted-foreground"
+							disabled={selected.length === 0}
+							data-testid={testId ? `${testId}-clear` : undefined}
+							onClick={() => onValueChange([])}
+						>
+							{t("Admin.ClearSelection")}
+						</Button>
+					</div>
 				</>
 			)}
 		</div>
 	);
 
 	return (
-		<div ref={containerRef} className="relative">
+		<div ref={containerRef} className="relative w-full min-w-0">
 			<Button
 				ref={triggerRef}
 				type="button"
@@ -203,17 +221,25 @@ export function MultiSelect({
 				disabled={disabled}
 				data-testid={testId}
 				aria-expanded={open}
+				title={
+					selectedLabels.length > 0 ? selectedLabels.join(", ") : undefined
+				}
 				onClick={() => setOpen((value) => !value)}
-				className="h-10 w-full justify-between rounded-md border-input bg-background px-3 py-2 text-left font-normal"
+				className="h-10 w-full min-w-0 max-w-full justify-between gap-2 overflow-hidden rounded-md border-input bg-background px-3 py-2 text-left font-normal"
 			>
 				<span
 					className={cn(
-						"line-clamp-1 min-w-0 flex-1 text-left",
+						"min-w-0 flex-1 truncate text-left",
 						selected.length === 0 && "text-muted-foreground",
 					)}
 				>
 					{summary}
 				</span>
+				{hiddenCount > 0 ? (
+					<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+						+{hiddenCount}
+					</span>
+				) : null}
 				<ChevronDown
 					className={cn(
 						"h-4 w-4 shrink-0 opacity-50 transition-transform",

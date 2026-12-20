@@ -46,10 +46,21 @@ export function GroupDialog({
 	const [generalError, setGeneralError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 
-	const agentOptions: MultiSelectOption[] = agents.map((agent) => ({
-		value: agent.agent_id,
-		label: `${agent.display_name || agent.hostname || agent.agent_id} (${agent.agent_id})`,
-	}));
+	const labelCounts = new Map<string, number>();
+	for (const agent of agents) {
+		const base = agent.display_name || agent.hostname || agent.agent_id;
+		labelCounts.set(base, (labelCounts.get(base) ?? 0) + 1);
+	}
+	const agentOptions: MultiSelectOption[] = agents.map((agent) => {
+		const base = agent.display_name || agent.hostname || agent.agent_id;
+		return {
+			value: agent.agent_id,
+			// 仅在名称重复时附加 agent_id 区分，避免长 ID 撑宽多选框与列表
+			// Append agent_id only when display labels collide so long IDs do not bloat the selector
+			label:
+				(labelCounts.get(base) ?? 0) > 1 ? `${base} (${agent.agent_id})` : base,
+		};
+	});
 
 	const resetFromGroup = () => {
 		setName(group?.name ?? "");
@@ -122,8 +133,8 @@ export function GroupDialog({
 				)}
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-xl">
-				<ScrollArea className="max-h-[calc(100dvh-5rem)] p-3">
-					<div className="items-center mx-1">
+				<ScrollArea className="min-w-0 max-h-[calc(100dvh-5rem)] p-3">
+					<div className="min-w-0 items-center mx-1">
 						<DialogHeader>
 							<DialogTitle>
 								{group ? t("EditServerGroup") : t("CreateServerGroup")}
