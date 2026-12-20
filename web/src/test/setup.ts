@@ -8,6 +8,17 @@ import { afterEach, vi } from "vitest";
 import { clearLoginRequired, setAuthStatus } from "@/lib/auth";
 import { resetQueryCache } from "@/lib/queryClient";
 
+// jsdom 不提供真实布局尺寸，过滤 Recharts 的已知 0 尺寸提示，避免淹没测试输出
+// jsdom has no real layout dimensions; filter Recharts' known zero-size warning so test output stays readable
+const originalConsoleWarn = console.warn.bind(console);
+console.warn = (...args: unknown[]) => {
+	const first = typeof args[0] === "string" ? args[0] : "";
+	if (first.includes("of chart should be greater than 0")) {
+		return;
+	}
+	originalConsoleWarn(...args);
+};
+
 vi.mock("react-i18next", () => ({
 	initReactI18next: {
 		type: "3rdParty",

@@ -1,5 +1,5 @@
-// 统一检查与测试运行器：并行执行 web 与 rust 检查（先启动 web），最后按需执行冒烟测试并打印汇总与失败详情
-// Unified check and test runner: runs web and rust groups in parallel (starting web first), then runs smoke tests when requested and prints a summary with failure details
+// 统一检查与测试运行器：并行执行 web 与 rust 检查（先启动 web），最后按需执行冒烟测试并打印汇总、警告与失败详情
+// Unified check and test runner: runs web and rust groups in parallel (starting web first), then runs smoke tests when requested and prints a summary with warnings and failure details
 
 import { spawn } from 'node:child_process';
 
@@ -23,22 +23,48 @@ const STAGES = {
 
 const MAX_TAIL_LINES = 35;
 
-function runStage(stage, buffered) {
+function spawnCommand(command, args) {
+  if (process.platform === 'win32' && command === 'pnpm') {
+    return spawn('cmd.exe', ['/d', '/s', '/c', command, ...args], {
+      stdio: ['inherit', 'pipe', 'pipe'],
+      shell: false,
+    });
+  }
+  return spawn(command, args, {
+    stdio: ['inherit', 'pipe', 'pipe'],
+    shell: false,
+  });
+}
+
+function extractWarnings(output) {
+  const warnings = [];
+  const lines = output.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^Found \d+ warnings?\.$/.test(trimmed)) {
+      continue;
+    }
+    if (
+      /^warning(\[[^\]]+\])?:/.test(trimmed) ||
+      /^\S+:\d+:\d+\s+lint\//.test(trimmed) ||
+      /^\[DEP\d+\]/.test(trimmed)
+    ) {
+      warnings.push(trimmed);
+    }
+  }
+  return warnings;
+}
+
+function runStage(stage, verbose) {
   return new Promise((resolve) => {
     const label = `${stage.command} ${stage.args.join(' ')}`;
-    if (!buffered) {
-      console.log(`\n==> [${stage.name}] ${label}`);
-    }
     const started = Date.now();
     let captured = '';
 
-    const child = spawn(stage.command, stage.args, {
-      stdio: ['inherit', 'pipe', 'pipe'],
-      shell: process.platform === 'win32' && stage.command === 'pnpm',
-    });
+    const child = spawnCommand(stage.command, stage.args);
 
     const onChunk = (stream, chunk) => {
-      if (!buffered) {
+      if (verbose) {
         stream.write(chunk);
       }
       captured += chunk.toString('utf8');
@@ -52,16 +78,15 @@ function runStage(stage, buffered) {
 
     child.on('error', (error) => {
       const durationMs = Date.now() - started;
-      if (buffered) {
-        console.log(`\n==> [${stage.name}] ${label} [FAIL ${formatDuration(durationMs)}]`);
-        console.error(error.message);
-      }
+      console.log(`[FAIL] ${stage.name} (${formatDuration(durationMs)})`);
+      console.error(error.message);
       resolve({
         name: stage.name,
         command: label,
         ok: false,
         code: 1,
         durationMs,
+        warnings: [],
         tail: error.message,
       });
     });
@@ -71,10 +96,15 @@ function runStage(stage, buffered) {
       const ok = code === 0;
       const lines = captured.trimEnd().split(/\r?\n/);
       const tail = lines.slice(-MAX_TAIL_LINES).join('\n');
-      if (buffered) {
-        const tag = ok ? 'PASS' : `FAIL exit=${code ?? 1}`;
-        console.log(`\n==> [${stage.name}] ${label} [${tag} ${formatDuration(durationMs)}]`);
-        if (captured) {
+      const warnings = extractWarnings(captured);
+      if (!verbose) {
+        const tag = ok
+          ? warnings.length > 0
+            ? `PASS ${warnings.length}w`
+            : 'PASS'
+          : `FAIL exit=${code ?? 1}`;
+        console.log(`[${tag}] ${stage.name} (${formatDuration(durationMs)})`);
+        if (!ok && captured) {
           process.stdout.write(captured.endsWith('\n') ? captured : `${captured}\n`);
         }
       }
@@ -84,16 +114,17 @@ function runStage(stage, buffered) {
         ok,
         code: code ?? 1,
         durationMs,
+        warnings,
         tail,
       });
     });
   });
 }
 
-async function runGroup(group, buffered) {
+async function runGroup(group, verbose) {
   const results = [];
   for (const stage of STAGES[group]) {
-    results.push(await runStage(stage, buffered));
+    results.push(await runStage(stage, verbose));
   }
   return results;
 }
@@ -103,7 +134,9 @@ function formatDuration(ms) {
 }
 
 async function main() {
-  const requested = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const verbose = args.includes('--verbose');
+  const requested = args.filter((arg) => arg !== '--verbose');
   const groups = requested.length > 0 ? requested : ['web', 'rust'];
   for (const group of groups) {
     if (!STAGES[group]) {
@@ -120,34 +153,49 @@ async function main() {
   if (hasWeb && hasRust) {
     console.log('[check] running web and rust checks in parallel (starting web first)...');
     const [webResults, rustResults] = await Promise.all([
-      runGroup('web', true),
-      runGroup('rust', true),
+      runGroup('web', false),
+      runGroup('rust', false),
     ]);
     results.push(...webResults, ...rustResults);
   } else {
     for (const group of groups) {
       if (group === 'smoke') continue;
-      results.push(...(await runGroup(group, false)));
+      results.push(...(await runGroup(group, verbose)));
     }
   }
 
   if (groups.includes('smoke')) {
-    results.push(...(await runGroup('smoke', false)));
+    results.push(...(await runGroup('smoke', verbose)));
   }
 
   const totalMs = Date.now() - totalStart;
   const passed = results.filter((item) => item.ok).length;
   const failed = results.filter((item) => !item.ok);
+  const warned = results.filter((item) => item.warnings.length > 0);
+  const totalWarnings = warned.reduce((sum, item) => sum + item.warnings.length, 0);
 
   console.log('\n==================== Check Summary ====================');
   for (const item of results) {
-    const status = item.ok ? '[PASS]' : `[FAIL exit=${item.code}]`;
+    const status = item.ok
+      ? item.warnings.length > 0
+        ? `[PASS ${item.warnings.length}w]`
+        : '[PASS]'
+      : `[FAIL exit=${item.code}]`;
     console.log(`${status.padEnd(16)} ${item.name.padEnd(16)} ${formatDuration(item.durationMs)}`);
   }
   console.log('-------------------------------------------------------');
   console.log(
-    `Total: ${results.length} | Passed: ${passed} | Failed: ${failed.length} | Duration: ${formatDuration(totalMs)}`,
+    `Total: ${results.length} | Passed: ${passed} | Failed: ${failed.length} | Warnings: ${totalWarnings} | Duration: ${formatDuration(totalMs)}`,
   );
+
+  if (warned.length > 0) {
+    console.log('\n=================== Warning Summary ===================');
+    for (const item of warned) {
+      for (const warning of item.warnings) {
+        console.log(`- [${item.name}] ${warning}`);
+      }
+    }
+  }
 
   if (failed.length > 0) {
     console.log('\n=================== Failure Details ===================');
