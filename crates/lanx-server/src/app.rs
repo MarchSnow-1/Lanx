@@ -9,8 +9,11 @@ use std::fmt;
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use lanx_connect::{AuthFn, ConnectError, HttpAppFn, ReportFn, ServerOptions};
 use lanx_db::Store;
@@ -32,6 +35,13 @@ use crate::web::WebApp;
 /// Read limit for each TLS certificate and private key file (1 MiB)
 #[cfg(feature = "tls")]
 const MAX_TLS_FILE_BYTES: usize = 1024 * 1024;
+
+/// 等待退出信号时监听线程结果通道的轮询间隔
+/// Poll interval for the listener result channel while waiting for a shutdown signal
+const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// 收到退出信号后等待后台任务收尾的最长时间
+/// Maximum time to wait for background tasks to wind down after a shutdown signal
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 /// 启动失败原因，文案不包含敏感配置
 /// Startup failure reason whose text contains no sensitive configuration
@@ -157,6 +167,15 @@ impl std::error::Error for StartupError {}
 pub fn run() -> Result<(), StartupError> {
     let config = config::load().map_err(StartupError::Config)?;
     println!("lanx-server: version {}", lanx_proto::version());
+    // 容器中作为 PID 1 运行时内核会忽略未安装处理函数的 SIGTERM，这里显式注册退出标记
+    // The kernel ignores SIGTERM without an installed handler when running as PID 1 in a container, so register an explicit shutdown flag
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let signal_flag = Arc::clone(&shutdown);
+    if let Err(error) = ctrlc::set_handler(move || {
+        signal_flag.store(true, Ordering::SeqCst);
+    }) {
+        eprintln!("lanx-server: failed to install the shutdown signal handler: {error}");
+    }
 
     let store = lanx_db::open(&config.database)
         .map_err(|error| StartupError::Database(db_error_category(&error)))?;
@@ -481,22 +500,61 @@ pub fn run() -> Result<(), StartupError> {
             .map_err(|_| StartupError::ThreadSpawn)?;
     }
 
-    let _alert_evaluator = crate::notifications::spawn_alert_evaluator(
+    let alert_shutdown = Arc::new(AtomicBool::new(false));
+    let ddns_shutdown = Arc::new(AtomicBool::new(false));
+    let alert_evaluator = crate::notifications::spawn_alert_evaluator(
         Arc::clone(&store),
         offline_after_handle,
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        Arc::clone(&alert_shutdown),
     );
-    let _ddns_worker = crate::ddns::spawn_worker(
-        Arc::clone(&store),
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    );
+    let ddns_worker = crate::ddns::spawn_worker(Arc::clone(&store), Arc::clone(&ddns_shutdown));
 
     drop(sender);
-    match receiver.recv() {
-        Ok((name, Ok(()))) => Err(StartupError::ListenerStopped { name }),
-        Ok((name, Err(error))) => Err(StartupError::Listener { name, error }),
-        Err(_) => Err(StartupError::ListenerStopped { name: "all" }),
-    }
+    let listener_failure = loop {
+        if shutdown.load(Ordering::Relaxed) {
+            break None;
+        }
+        match receiver.recv_timeout(SHUTDOWN_POLL_INTERVAL) {
+            Ok((name, Ok(()))) => {
+                if shutdown.load(Ordering::Relaxed) {
+                    break None;
+                }
+                break Some(StartupError::ListenerStopped { name });
+            }
+            Ok((name, Err(error))) => break Some(StartupError::Listener { name, error }),
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                break Some(StartupError::ListenerStopped { name: "all" });
+            }
+        }
+    };
+    let Some(listener_failure) = listener_failure else {
+        // 收到退出信号后通知后台任务停止，最多等待有限时间让当前工作收尾后成功退出
+        // On a shutdown signal, notify background tasks and wait at most a bounded time for current work before exiting successfully
+        println!("lanx-server: shutting down");
+        alert_shutdown.store(true, Ordering::Relaxed);
+        ddns_shutdown.store(true, Ordering::Relaxed);
+        let (finished_tx, finished_rx) = mpsc::channel();
+        for handle in [alert_evaluator, ddns_worker] {
+            let finished_tx = finished_tx.clone();
+            thread::spawn(move || {
+                let _ = handle.join();
+                let _ = finished_tx.send(());
+            });
+        }
+        drop(finished_tx);
+        let deadline = Instant::now() + SHUTDOWN_GRACE;
+        for _ in 0..2 {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            if finished_rx.recv_timeout(remaining).is_err() {
+                break;
+            }
+        }
+        return Ok(());
+    };
+    Err(listener_failure)
 }
 
 fn bind(address: SocketAddr) -> Result<TcpListener, StartupError> {

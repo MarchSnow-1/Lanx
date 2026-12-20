@@ -9,6 +9,8 @@ mod region;
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -199,13 +201,28 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
     let mut failover = FailoverState::new(server_urls);
     let mut client: Option<Client> = None;
     let mut backoff_seconds = INITIAL_BACKOFF_SECONDS;
+    // 容器中作为 PID 1 运行时内核会忽略未安装处理函数的 SIGTERM，这里显式注册退出标记
+    // The kernel ignores SIGTERM without an installed handler when running as PID 1 in a container, so register an explicit shutdown flag
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let signal_flag = Arc::clone(&shutdown);
+    if let Err(error) = ctrlc::set_handler(move || {
+        signal_flag.store(true, Ordering::SeqCst);
+    }) {
+        eprintln!("lanx-agent: failed to install the shutdown signal handler: {error}");
+    }
 
     loop {
+        if shutdown.load(Ordering::Relaxed) {
+            break;
+        }
         apply_region_updates(&region_updates, &mut region_cache);
         if client.is_none() {
             let previous_index = failover.active_index;
             let mut last_error = None;
             for (idx, url) in failover.ordered_candidates() {
+                if shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
                 match Client::connect(url, &options) {
                     Ok(connected) => {
                         if idx != previous_index {
@@ -236,13 +253,18 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                         "lanx-agent: all servers failed (last: {error}); retrying in {backoff_seconds}s"
                     );
                 }
-                thread::sleep(Duration::from_secs(backoff_seconds));
+                if !sleep_interruptible(Duration::from_secs(backoff_seconds), &shutdown) {
+                    break;
+                }
                 backoff_seconds = next_backoff(backoff_seconds);
                 continue;
             }
         } else if failover.should_probe_failback() {
             failover.reset_failback_counter();
             for (idx, url) in failover.higher_priority_candidates() {
+                if shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
                 if let Ok(connected) = Client::connect(url, &options) {
                     eprintln!(
                         "lanx-agent: failing back to higher-priority server {url} (priority {})",
@@ -255,7 +277,9 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
             }
         }
 
-        thread::sleep(interval);
+        if !sleep_interruptible(interval, &shutdown) {
+            break;
+        }
         apply_region_updates(&region_updates, &mut region_cache);
         probe_engine.drain_into(&mut result_buffer);
 
@@ -312,11 +336,31 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                 // After a failed report, discard existing probe results and force fresh probes so retries only carry newly collected data
                 let generation = result_buffer.force_refresh();
                 probe_engine.force_refresh(generation);
-                thread::sleep(Duration::from_secs(backoff_seconds));
+                if !sleep_interruptible(Duration::from_secs(backoff_seconds), &shutdown) {
+                    break;
+                }
                 backoff_seconds = next_backoff(backoff_seconds);
             }
         }
     }
+    eprintln!("lanx-agent: shutting down");
+    ExitCode::SUCCESS
+}
+
+// 分片休眠并在每片之间检查退出标志，收到退出信号时返回 false
+// Sleep in slices and check the shutdown flag between slices, returning false after a shutdown signal
+fn sleep_interruptible(duration: Duration, shutdown: &AtomicBool) -> bool {
+    const SLICE: Duration = Duration::from_millis(100);
+    let mut remaining = duration;
+    while !remaining.is_zero() {
+        if shutdown.load(Ordering::Relaxed) {
+            return false;
+        }
+        let slice = remaining.min(SLICE);
+        thread::sleep(slice);
+        remaining = remaining.saturating_sub(slice);
+    }
+    !shutdown.load(Ordering::Relaxed)
 }
 
 /// 计算下一次退避等待秒数，逐次倍增并封顶在 MAX_BACKOFF_SECONDS
@@ -529,5 +573,13 @@ mod tests {
 
         state.mark_failed();
         assert_eq!(state.active_index, 2);
+    }
+
+    #[test]
+    fn sleep_interruptible_stops_when_shutdown_is_already_set() {
+        let shutdown = AtomicBool::new(true);
+        let started = std::time::Instant::now();
+        assert!(!sleep_interruptible(Duration::from_secs(5), &shutdown));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
