@@ -1,7 +1,7 @@
 // 通知管理页：集成通知渠道（Bark / 自定义 Webhook）、通知组与告警规则的完整增删改查及测试发送
 // Notification management page: integrates CRUD and test delivery for channels (Bark / Custom Webhook), notification groups, and alert rules
 
-import { Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { fetchAdminAgents } from "@/admin/api/agents";
@@ -395,6 +395,36 @@ export default function NotificationPage({
 		setGroupOpen(true);
 	};
 
+	const copyName = (name: string) => `${name} (copy)`;
+
+	const handleCopyChannel = async (channel: NotificationChannel) => {
+		try {
+			await saveNotificationChannel({
+				name: copyName(channel.name),
+				kind: channel.kind,
+				enabled: channel.enabled,
+				config: channel.config,
+			});
+			toast.success(t("Admin.Saved"));
+			await reloadAll();
+		} catch {
+			toast.error(t("Admin.SaveFailed"));
+		}
+	};
+
+	const handleCopyGroup = async (group: NotificationGroup) => {
+		try {
+			await saveNotificationGroup({
+				name: copyName(group.name),
+				channel_ids: group.channel_ids,
+			});
+			toast.success(t("Admin.Saved"));
+			await reloadAll();
+		} catch {
+			toast.error(t("Admin.SaveFailed"));
+		}
+	};
+
 	const openEditGroup = (group: NotificationGroup) => {
 		setEditingGroupId(group.id);
 		setGroupName(group.name);
@@ -631,6 +661,17 @@ export default function NotificationPage({
 														type="button"
 														variant="ghost"
 														size="icon"
+														aria-label={t("Admin.Copy")}
+														title={t("Admin.Copy")}
+														data-testid={`copy-channel-${ch.id}`}
+														onClick={() => void handleCopyChannel(ch)}
+													>
+														<Copy className="h-4 w-4" />
+													</Button>
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
 														onClick={() => openEditChannel(ch)}
 													>
 														<Pencil className="h-4 w-4" />
@@ -681,6 +722,17 @@ export default function NotificationPage({
 											<TableCell>{gr.channel_ids.length}</TableCell>
 											<TableCell className="text-right">
 												<div className="flex justify-end gap-1">
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon"
+														aria-label={t("Admin.Copy")}
+														title={t("Admin.Copy")}
+														data-testid={`copy-notif-group-${gr.id}`}
+														onClick={() => void handleCopyGroup(gr)}
+													>
+														<Copy className="h-4 w-4" />
+													</Button>
 													<Button
 														type="button"
 														variant="ghost"

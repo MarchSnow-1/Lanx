@@ -161,4 +161,89 @@ describe("admin notification page", () => {
 			},
 		});
 	});
+
+	it("copies notification channels and groups with a (copy) suffix", async () => {
+		const savedChannels: unknown[] = [];
+		const savedGroups: unknown[] = [];
+		const base = adminRoutes({});
+		installAdminFetchMock((req) => {
+			if (
+				req.url === "/api/v1/admin/notifications/channels" &&
+				req.method === "GET"
+			) {
+				return ok({
+					ok: true,
+					channels: [
+						{
+							id: "ch-1",
+							name: "Example Bark",
+							kind: "bark",
+							enabled: true,
+							config: {
+								url: "https://example.com",
+								device_key: "example-key",
+							},
+						},
+					],
+				});
+			}
+			if (
+				req.url === "/api/v1/admin/notifications/groups" &&
+				req.method === "GET"
+			) {
+				return ok({
+					ok: true,
+					groups: [
+						{
+							id: "grp-1",
+							name: "Alert Group",
+							channel_ids: ["ch-1"],
+						},
+					],
+				});
+			}
+			if (
+				req.url === "/api/v1/admin/notifications/rules" &&
+				req.method === "GET"
+			) {
+				return ok({ ok: true, rules: [] });
+			}
+			if (
+				req.url === "/api/v1/admin/notifications/channels" &&
+				req.method === "POST"
+			) {
+				savedChannels.push(JSON.parse(req.body ?? "{}"));
+				return ok({ ok: true });
+			}
+			if (
+				req.url === "/api/v1/admin/notifications/groups" &&
+				req.method === "POST"
+			) {
+				savedGroups.push(JSON.parse(req.body ?? "{}"));
+				return ok({ ok: true });
+			}
+			return base(req);
+		});
+
+		renderAdmin("/admin/notification");
+		fireEvent.click(await screen.findByTestId("copy-channel-ch-1"));
+		await waitFor(() => expect(savedChannels).toHaveLength(1));
+		expect(savedChannels[0]).toEqual({
+			name: "Example Bark (copy)",
+			kind: "bark",
+			enabled: true,
+			config: {
+				url: "https://example.com",
+				device_key: "example-key",
+			},
+		});
+
+		fireEvent.mouseDown(screen.getByTestId("notif-tab-groups"));
+		fireEvent.click(await screen.findByTestId("copy-notif-group-grp-1"));
+		await waitFor(() => expect(savedGroups).toHaveLength(1));
+		expect(savedGroups[0]).toEqual({
+			name: "Alert Group (copy)",
+			channel_ids: ["ch-1"],
+		});
+	});
 });
