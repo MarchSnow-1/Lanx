@@ -10,6 +10,7 @@ import {
 	Trash2,
 	UserRound,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -413,6 +414,23 @@ export default function ProfilePage() {
 								className="flex flex-col gap-4"
 								data-testid="totp-setup-form"
 							>
+								<div className="flex flex-col gap-1.5">
+									<Label>{t("Admin.Security.TotpQrLabel")}</Label>
+									<div
+										className="w-fit rounded-lg bg-white p-3"
+										data-testid="totp-qr-code"
+									>
+										<QRCodeSVG
+											value={totpSetup.otpauth_uri}
+											size={160}
+											level="M"
+											fgColor="#000000"
+											bgColor="#ffffff"
+											role="img"
+											aria-label={t("Admin.Security.TotpQrLabel")}
+										/>
+									</div>
+								</div>
 								<div className="flex flex-col gap-1.5">
 									<Label>{t("Admin.Security.TotpSecretLabel")}</Label>
 									<div className="flex items-center gap-2">

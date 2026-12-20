@@ -125,6 +125,10 @@ describe("admin security & MFA", () => {
 		expect(screen.getByTestId("totp-uri-input")).toHaveValue(
 			"otpauth://totp/Lanx:example-admin?secret=EXAMPLEBASE32SECRET",
 		);
+		expect(screen.getByTestId("totp-qr-code")).toBeInTheDocument();
+		expect(
+			screen.getByTestId("totp-qr-code").querySelector("svg"),
+		).not.toBeNull();
 
 		await user.type(screen.getByTestId("totp-code-input"), "123456");
 		await user.click(screen.getByTestId("totp-confirm-enable"));

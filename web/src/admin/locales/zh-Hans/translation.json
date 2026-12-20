@@ -1093,6 +1093,7 @@
 			"TotpEnabledBadge": "已启用",
 			"TotpSecretLabel": "Base32 密钥",
 			"TotpUriLabel": "otpauth:// 链接",
+			"TotpQrLabel": "扫描二维码",
 			"Copy": "复制",
 			"Copied": "已复制",
 			"TotpCodeLabel": "6 位验证码",

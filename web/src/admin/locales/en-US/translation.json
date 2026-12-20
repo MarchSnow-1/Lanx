@@ -1093,6 +1093,7 @@
 			"TotpEnabledBadge": "Enabled",
 			"TotpSecretLabel": "Base32 Secret",
 			"TotpUriLabel": "otpauth:// URI",
+			"TotpQrLabel": "Scan QR code",
 			"Copy": "Copy",
 			"Copied": "Copied",
 			"TotpCodeLabel": "6-digit Verification Code",
