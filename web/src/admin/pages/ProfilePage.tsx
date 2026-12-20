@@ -290,7 +290,7 @@ export default function ProfilePage() {
 
 	return (
 		<div
-			className={`flex p-8 gap-8 ${isDesktop ? "ml-6 items-start" : "flex-col"}`}
+			className={`flex px-3 py-8 gap-8 ${isDesktop ? "items-start" : "flex-col"}`}
 			data-testid="admin-profile-page"
 		>
 			<div
