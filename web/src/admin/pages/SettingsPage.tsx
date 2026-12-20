@@ -26,6 +26,10 @@ interface SettingsErrors {
 	report_http_url?: string;
 	report_ws_url?: string;
 	report_tcp_url?: string;
+	web_listen?: string;
+	http_listen?: string;
+	ws_listen?: string;
+	tcp_listen?: string;
 	offline_after_seconds?: string;
 }
 
@@ -36,6 +40,24 @@ function isUrlWithProtocols(value: string, protocols: string[]): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function isSocketAddr(value: string): boolean {
+	const trimmed = value.trim();
+	if (trimmed === "") return true;
+	const match = /^(?:\[([^\]]+)\]|(\d{1,3}(?:\.\d{1,3}){3})):(\d{1,5})$/.exec(
+		trimmed,
+	);
+	if (!match) return false;
+	const port = Number(match[3]);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+	if (match[2]) {
+		return match[2].split(".").every((octet) => {
+			const n = Number(octet);
+			return Number.isInteger(n) && n >= 0 && n <= 255;
+		});
+	}
+	return Boolean(match[1]?.includes(":"));
 }
 
 export default function SettingsPage() {
@@ -70,6 +92,10 @@ export default function SettingsPage() {
 			const reportHttpUrl = candidate.report_http_url.trim();
 			const reportWsUrl = candidate.report_ws_url.trim();
 			const reportTcpUrl = candidate.report_tcp_url.trim();
+			const webListen = candidate.web_listen.trim();
+			const httpListen = candidate.http_listen.trim();
+			const wsListen = candidate.ws_listen.trim();
+			const tcpListen = candidate.tcp_listen.trim();
 
 			if (title.length > 128) {
 				nextErrors.site_title = t("Admin.ValidationMaxLength", { max: 128 });
@@ -100,6 +126,18 @@ export default function SettingsPage() {
 			) {
 				nextErrors.report_tcp_url = t("Admin.ValidationReportTcpUrl");
 			}
+			if (webListen.length > 0 && !isSocketAddr(webListen)) {
+				nextErrors.web_listen = t("Admin.ValidationSocketAddr");
+			}
+			if (httpListen.length > 0 && !isSocketAddr(httpListen)) {
+				nextErrors.http_listen = t("Admin.ValidationSocketAddr");
+			}
+			if (wsListen.length > 0 && !isSocketAddr(wsListen)) {
+				nextErrors.ws_listen = t("Admin.ValidationSocketAddr");
+			}
+			if (tcpListen.length > 0 && !isSocketAddr(tcpListen)) {
+				nextErrors.tcp_listen = t("Admin.ValidationSocketAddr");
+			}
 			const offlineAfter = Math.round(Number(candidate.offline_after_seconds));
 			if (
 				!Number.isFinite(offlineAfter) ||
@@ -120,6 +158,10 @@ export default function SettingsPage() {
 					report_http_url: reportHttpUrl,
 					report_ws_url: reportWsUrl,
 					report_tcp_url: reportTcpUrl,
+					web_listen: webListen,
+					http_listen: httpListen,
+					ws_listen: wsListen,
+					tcp_listen: tcpListen,
 					offline_after_seconds: offlineAfter,
 				},
 			};
@@ -250,11 +292,79 @@ export default function SettingsPage() {
 				</Field>
 				<div
 					className="border-t pt-4 space-y-3"
+					data-testid="admin-setting-listen-addresses"
+				>
+					<div className="space-y-1">
+						<h3 className="text-sm font-medium text-foreground">
+							{t("Admin.ListenAddresses")}
+						</h3>
+						<p className="text-xs leading-relaxed text-muted-foreground">
+							{t("Admin.ListenAddressesHint")}
+						</p>
+					</div>
+					<Field
+						label={t("Admin.WebListenAddress")}
+						description={t("Admin.WebListenAddressHint")}
+						error={errors.web_listen}
+					>
+						<Input
+							data-testid="admin-setting-web-listen"
+							placeholder="127.0.0.1:9528"
+							value={form.web_listen}
+							onChange={(event) => update("web_listen", event.target.value)}
+						/>
+					</Field>
+					<div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+						<Field
+							label={t("Admin.HttpListenAddress")}
+							description={t("Admin.ReportListenAddressHint")}
+							error={errors.http_listen}
+						>
+							<Input
+								data-testid="admin-setting-http-listen"
+								placeholder="127.0.0.1:9529"
+								value={form.http_listen}
+								onChange={(event) => update("http_listen", event.target.value)}
+							/>
+						</Field>
+						<Field
+							label={t("Admin.WsListenAddress")}
+							description={t("Admin.ReportListenAddressHint")}
+							error={errors.ws_listen}
+						>
+							<Input
+								data-testid="admin-setting-ws-listen"
+								placeholder="127.0.0.1:9530"
+								value={form.ws_listen}
+								onChange={(event) => update("ws_listen", event.target.value)}
+							/>
+						</Field>
+						<Field
+							label={t("Admin.TcpListenAddress")}
+							description={t("Admin.ReportListenAddressHint")}
+							error={errors.tcp_listen}
+						>
+							<Input
+								data-testid="admin-setting-tcp-listen"
+								placeholder="127.0.0.1:9531"
+								value={form.tcp_listen}
+								onChange={(event) => update("tcp_listen", event.target.value)}
+							/>
+						</Field>
+					</div>
+				</div>
+				<div
+					className="border-t pt-4 space-y-3"
 					data-testid="admin-setting-report-channels"
 				>
-					<h3 className="text-sm font-medium text-foreground">
-						{t("Admin.ReportChannels")}
-					</h3>
+					<div className="space-y-1">
+						<h3 className="text-sm font-medium text-foreground">
+							{t("Admin.ReportChannels")}
+						</h3>
+						<p className="text-xs leading-relaxed text-muted-foreground">
+							{t("Admin.ReportChannelsHint")}
+						</p>
+					</div>
 					<div className="grid grid-cols-1 gap-4 md:grid-cols-3">
 						<Field
 							label={t("Admin.ReportHttpUrl")}

@@ -152,6 +152,13 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.report_tcp_url,
 			DEFAULT_ADMIN_SETTINGS.report_tcp_url,
 		),
+		web_listen: asString(record.web_listen, DEFAULT_ADMIN_SETTINGS.web_listen),
+		http_listen: asString(
+			record.http_listen,
+			DEFAULT_ADMIN_SETTINGS.http_listen,
+		),
+		ws_listen: asString(record.ws_listen, DEFAULT_ADMIN_SETTINGS.ws_listen),
+		tcp_listen: asString(record.tcp_listen, DEFAULT_ADMIN_SETTINGS.tcp_listen),
 	};
 }
 

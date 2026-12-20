@@ -20,6 +20,8 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
 	cannot_delete_last_required_passkey: "Admin.Security.PasskeyRequiredKeepOne",
 	token_unavailable: "Admin.Error.tokenUnavailable",
 	duplicate_display_name: "Admin.Error.duplicateDisplayName",
+	insecure_listen_not_allowed: "Admin.Error.insecureListenNotAllowed",
+	listen_bind_failed: "Admin.Error.listenBindFailed",
 };
 
 // 返回用于展示的翻译键；原始 message 与 code 只保留在 AdminApiError 中供调试

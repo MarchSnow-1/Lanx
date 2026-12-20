@@ -294,6 +294,10 @@ export interface AdminSettings {
 	report_http_url: string;
 	report_ws_url: string;
 	report_tcp_url: string;
+	web_listen: string;
+	http_listen: string;
+	ws_listen: string;
+	tcp_listen: string;
 }
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
@@ -324,6 +328,10 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	report_http_url: "",
 	report_ws_url: "",
 	report_tcp_url: "",
+	web_listen: "",
+	http_listen: "",
+	ws_listen: "",
+	tcp_listen: "",
 };
 
 export const SUPPORTED_LOCALES = ["zh-Hans", "zh-Hant", "en-US"] as const;
