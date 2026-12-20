@@ -16,6 +16,8 @@ const ERROR_KEYS: Readonly<Record<string, string>> = {
 	internal_error: "Admin.Error.internal",
 	auth_not_configured: "Admin.Error.notConfigured",
 	invalid_credentials: "Admin.Error.invalidCredentials",
+	at_least_one_factor_required: "Admin.Security.PolicyAtLeastOne",
+	cannot_delete_last_required_passkey: "Admin.Security.PolicyAtLeastOne",
 	token_unavailable: "Admin.Error.tokenUnavailable",
 	duplicate_display_name: "Admin.Error.duplicateDisplayName",
 };

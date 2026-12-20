@@ -270,6 +270,10 @@ export default function ProfilePage() {
 	};
 
 	const handleDeletePasskey = async (id: string) => {
+		if (passkeyLocked && passkeys.length === 1) {
+			toast.error(t("Admin.Security.PolicyAtLeastOne"));
+			return;
+		}
 		setPasskeyBusy(true);
 		try {
 			await deletePasskey(id);
@@ -387,29 +391,35 @@ export default function ProfilePage() {
 						<CardTitle className="flex gap-2 text-xl items-center">
 							<Smartphone aria-hidden="true" />
 							{t("Admin.Security.TotpTitle")}
-							{totpEnabled && (
+							{totpEnabled ? (
 								<span
 									className="ml-2 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400"
 									data-testid="totp-enabled-badge"
 								>
 									{t("Admin.Security.TotpEnabledBadge")}
 								</span>
+							) : (
+								<span
+									className="ml-2 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+									data-testid="totp-disabled-badge"
+								>
+									{t("Admin.Security.TotpDisabledBadge")}
+								</span>
 							)}
 						</CardTitle>
-						{!totpEnabled && !totpSetup && (
-							<CardDescription>
-								{t("Admin.Security.TotpDisabledHint")}
-							</CardDescription>
-						)}
 					</CardHeader>
 					<CardContent className="flex flex-col gap-4">
 						{!totpEnabled && !totpSetup && (
-							<div>
+							<div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+								<p className="text-sm leading-relaxed text-muted-foreground">
+									{t("Admin.Security.TotpDisabledHint")}
+								</p>
 								<Button
 									type="button"
 									onClick={handleSetupTotp}
 									disabled={totpBusy}
 									data-testid="totp-enable-button"
+									className="shrink-0"
 								>
 									{t("Admin.Security.EnableTotp")}
 								</Button>
@@ -594,6 +604,12 @@ export default function ProfilePage() {
 											type="button"
 											variant="destructive"
 											data-testid="totp-disable-button"
+											onClick={(event) => {
+												if (totpLocked) {
+													event.preventDefault();
+													toast.error(t("Admin.Security.PolicyAtLeastOne"));
+												}
+											}}
 										>
 											{t("Admin.Security.DisableTotp")}
 										</Button>

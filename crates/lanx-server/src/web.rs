@@ -1217,21 +1217,21 @@ impl WebApp {
             return self.api_error(503, "auth_not_configured");
         };
         if !admin.verify(username, &body.password) {
-            return self.api_error(401, "unauthorized");
+            return self.api_error(400, "invalid_credentials");
         }
         drop(admin);
         let now = (self.clock)();
+        let mut policy = load_auth_policy(self.store.as_ref());
+        if policy.require_totp && !policy.require_password && !policy.require_passkey {
+            return self.api_error(400, "at_least_one_factor_required");
+        }
         let mut settings = BTreeMap::new();
         settings.insert(TOTP_ENABLED_SETTING_KEY.to_owned(), "false".to_owned());
         settings.insert(TOTP_SECRET_SETTING_KEY.to_owned(), String::new());
         if self.store.set_settings(&settings, now).is_err() {
             return self.api_error(500, "internal_error");
         }
-        let mut policy = load_auth_policy(self.store.as_ref());
         policy.require_totp = false;
-        if !policy.require_passkey {
-            policy.require_password = true;
-        }
         if save_auth_policy(self.store.as_ref(), policy, now).is_err() {
             return self.api_error(500, "internal_error");
         }
@@ -1374,11 +1374,19 @@ impl WebApp {
             return self.api_error(404, "not_found");
         };
         let policy = load_auth_policy(self.store.as_ref());
-        if policy.require_passkey && passkeys.len() <= 1 {
-            return self.api_error(400, "cannot_delete_last_required_passkey");
+        let last_required_passkey = policy.require_passkey && passkeys.len() <= 1;
+        if last_required_passkey && !policy.require_password && !policy.require_totp {
+            return self.api_error(400, "at_least_one_factor_required");
+        }
+        let now = (self.clock)();
+        if last_required_passkey {
+            let mut updated = policy;
+            updated.require_passkey = false;
+            if save_auth_policy(self.store.as_ref(), updated, now).is_err() {
+                return self.api_error(500, "internal_error");
+            }
         }
         passkeys.remove(pos);
-        let now = (self.clock)();
         if save_passkeys(self.store.as_ref(), &passkeys, now).is_err() {
             return self.api_error(500, "internal_error");
         }

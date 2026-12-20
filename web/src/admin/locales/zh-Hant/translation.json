@@ -1100,6 +1100,7 @@
 			"TotpDisabledHint": "預設關閉。啟用後可使用驗證器應用程式產生動態口令。",
 			"EnableTotp": "啟用 TOTP",
 			"TotpEnabledBadge": "已啟用",
+			"TotpDisabledBadge": "未啟用",
 			"TotpSecretLabel": "Base32 金鑰",
 			"TotpUriLabel": "otpauth:// 連結",
 			"TotpQrLabel": "掃描 QR Code",

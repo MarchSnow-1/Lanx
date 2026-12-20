@@ -1100,6 +1100,7 @@
 			"TotpDisabledHint": "Disabled by default. Enable TOTP to add an authenticator app.",
 			"EnableTotp": "Enable TOTP",
 			"TotpEnabledBadge": "Enabled",
+			"TotpDisabledBadge": "Disabled",
 			"TotpSecretLabel": "Base32 Secret",
 			"TotpUriLabel": "otpauth:// URI",
 			"TotpQrLabel": "Scan QR code",
