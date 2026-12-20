@@ -129,6 +129,15 @@ describe("admin security & MFA", () => {
 		expect(
 			screen.getByTestId("totp-qr-code").querySelector("svg"),
 		).not.toBeNull();
+		const secretInput = screen.getByTestId("totp-secret-input");
+		const uriInput = screen.getByTestId("totp-uri-input");
+		expect(secretInput.className).toContain("blur-[5px]");
+		expect(uriInput.className).toContain("blur-[5px]");
+		await user.click(screen.getByTestId("totp-secret-toggle"));
+		expect(secretInput.className).not.toContain("blur-[5px]");
+		expect(uriInput.className).toContain("blur-[5px]");
+		await user.click(screen.getByTestId("totp-uri-toggle"));
+		expect(uriInput.className).not.toContain("blur-[5px]");
 
 		await user.type(screen.getByTestId("totp-code-input"), "123456");
 		await user.click(screen.getByTestId("totp-confirm-enable"));

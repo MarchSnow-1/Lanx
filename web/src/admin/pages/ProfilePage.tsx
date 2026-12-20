@@ -4,6 +4,8 @@
 import {
 	Check,
 	Copy,
+	Eye,
+	EyeOff,
 	KeyRound,
 	ShieldCheck,
 	Smartphone,
@@ -56,7 +58,7 @@ import { useAuth } from "@/admin/hooks/useAuth";
 import { useMediaQuery } from "@/admin/hooks/useMediaQuery";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
-import { copyToClipboard } from "@/admin/lib/utils";
+import { cn, copyToClipboard } from "@/admin/lib/utils";
 
 const DEFAULT_POLICY: SecurityPolicy = {
 	require_password: true,
@@ -82,6 +84,8 @@ export default function ProfilePage() {
 	const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
 	const [totpCode, setTotpCode] = useState("");
 	const [totpBusy, setTotpBusy] = useState(false);
+	const [totpSecretVisible, setTotpSecretVisible] = useState(false);
+	const [totpUriVisible, setTotpUriVisible] = useState(false);
 	const [copiedField, setCopiedField] = useState<"secret" | "uri" | null>(null);
 
 	const [disableOpen, setDisableOpen] = useState(false);
@@ -142,6 +146,8 @@ export default function ProfilePage() {
 			const setup = await setupTotp();
 			setTotpSetup(setup);
 			setTotpCode("");
+			setTotpSecretVisible(false);
+			setTotpUriVisible(false);
 		} catch (error) {
 			toast.error(adminErrorMessage(error));
 		} finally {
@@ -161,6 +167,8 @@ export default function ProfilePage() {
 			await enableTotp(code);
 			setTotpSetup(null);
 			setTotpCode("");
+			setTotpSecretVisible(false);
+			setTotpUriVisible(false);
 			toast.success(t("Admin.Security.TotpEnabledSuccess"));
 			await reloadSecurity();
 		} catch (error) {
@@ -434,11 +442,43 @@ export default function ProfilePage() {
 								<div className="flex flex-col gap-1.5">
 									<Label>{t("Admin.Security.TotpSecretLabel")}</Label>
 									<div className="flex items-center gap-2">
-										<Input
-											readOnly
-											value={totpSetup.secret}
-											data-testid="totp-secret-input"
-										/>
+										<div className="relative min-w-0 flex-1">
+											<Input
+												readOnly
+												value={totpSetup.secret}
+												data-testid="totp-secret-input"
+												className={cn(
+													"pr-10",
+													!totpSecretVisible && "select-none blur-[5px]",
+												)}
+											/>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												className="absolute top-1/2 right-1 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
+												aria-label={t(
+													totpSecretVisible
+														? "Admin.Security.HideSecret"
+														: "Admin.Security.ShowSecret",
+												)}
+												title={t(
+													totpSecretVisible
+														? "Admin.Security.HideSecret"
+														: "Admin.Security.ShowSecret",
+												)}
+												data-testid="totp-secret-toggle"
+												onClick={() =>
+													setTotpSecretVisible((visible) => !visible)
+												}
+											>
+												{totpSecretVisible ? (
+													<EyeOff aria-hidden="true" />
+												) : (
+													<Eye aria-hidden="true" />
+												)}
+											</Button>
+										</div>
 										<Button
 											type="button"
 											variant="outline"
@@ -457,11 +497,41 @@ export default function ProfilePage() {
 								<div className="flex flex-col gap-1.5">
 									<Label>{t("Admin.Security.TotpUriLabel")}</Label>
 									<div className="flex items-center gap-2">
-										<Input
-											readOnly
-											value={totpSetup.otpauth_uri}
-											data-testid="totp-uri-input"
-										/>
+										<div className="relative min-w-0 flex-1">
+											<Input
+												readOnly
+												value={totpSetup.otpauth_uri}
+												data-testid="totp-uri-input"
+												className={cn(
+													"pr-10",
+													!totpUriVisible && "select-none blur-[5px]",
+												)}
+											/>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												className="absolute top-1/2 right-1 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:bg-transparent hover:text-foreground"
+												aria-label={t(
+													totpUriVisible
+														? "Admin.Security.HideSecret"
+														: "Admin.Security.ShowSecret",
+												)}
+												title={t(
+													totpUriVisible
+														? "Admin.Security.HideSecret"
+														: "Admin.Security.ShowSecret",
+												)}
+												data-testid="totp-uri-toggle"
+												onClick={() => setTotpUriVisible((visible) => !visible)}
+											>
+												{totpUriVisible ? (
+													<EyeOff aria-hidden="true" />
+												) : (
+													<Eye aria-hidden="true" />
+												)}
+											</Button>
+										</div>
 										<Button
 											type="button"
 											variant="outline"

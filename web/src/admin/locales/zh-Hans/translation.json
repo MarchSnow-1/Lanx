@@ -1104,6 +1104,8 @@
 			"TotpSecretLabel": "Base32 密钥",
 			"TotpUriLabel": "otpauth:// 链接",
 			"TotpQrLabel": "扫描二维码",
+			"ShowSecret": "显示内容",
+			"HideSecret": "隐藏内容",
 			"Copy": "复制",
 			"Copied": "已复制",
 			"TotpCodeLabel": "6 位验证码",
