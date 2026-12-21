@@ -836,101 +836,147 @@ export default function SettingsPage() {
 							</Field>
 						))}
 					</div>
-					<div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
-						<Field
-							label={t("Admin.HttpTlsCert")}
-							description={t("Admin.ReportTlsFallbackHint")}
-							error={errors.http_tls_cert}
-						>
-							<Input
-								data-testid="admin-setting-http-tls-cert"
-								placeholder="/etc/ssl/example.com/fullchain.pem"
-								value={form.http_tls_cert}
-								disabled={savingReportListeners}
-								onChange={(event) => {
-									const nextVal = event.target.value;
-									setForm((prev) => ({ ...prev, http_tls_cert: nextVal }));
-									setErrors((prev) => ({ ...prev, http_tls_cert: undefined }));
-								}}
-							/>
-						</Field>
-						<Field
-							label={t("Admin.HttpTlsKey")}
-							description={t("Admin.ReportTlsFallbackHint")}
-							error={errors.http_tls_key}
-						>
-							<Input
-								data-testid="admin-setting-http-tls-key"
-								placeholder="/etc/ssl/example.com/privkey.pem"
-								value={form.http_tls_key}
-								disabled={savingReportListeners}
-								onChange={(event) => {
-									const nextVal = event.target.value;
-									setForm((prev) => ({ ...prev, http_tls_key: nextVal }));
-									setErrors((prev) => ({ ...prev, http_tls_key: undefined }));
-								}}
-							/>
-						</Field>
-						<Field
-							label={t("Admin.WsTlsCert")}
-							description={t("Admin.ReportTlsFallbackHint")}
-							error={errors.ws_tls_cert}
-						>
-							<Input
-								data-testid="admin-setting-ws-tls-cert"
-								placeholder="/etc/ssl/example.com/fullchain.pem"
-								value={form.ws_tls_cert}
-								disabled={savingReportListeners}
-								onChange={(event) => {
-									const nextVal = event.target.value;
-									setForm((prev) => ({ ...prev, ws_tls_cert: nextVal }));
-									setErrors((prev) => ({ ...prev, ws_tls_cert: undefined }));
-								}}
-							/>
-						</Field>
-						<Field
-							label={t("Admin.WsTlsKey")}
-							description={t("Admin.ReportTlsFallbackHint")}
-							error={errors.ws_tls_key}
-						>
-							<Input
-								data-testid="admin-setting-ws-tls-key"
-								placeholder="/etc/ssl/example.com/privkey.pem"
-								value={form.ws_tls_key}
-								disabled={savingReportListeners}
-								onChange={(event) => {
-									const nextVal = event.target.value;
-									setForm((prev) => ({ ...prev, ws_tls_key: nextVal }));
-									setErrors((prev) => ({ ...prev, ws_tls_key: undefined }));
-								}}
-							/>
-						</Field>
-						<Field
-							label={t("Admin.TlsReloadIntervalSeconds")}
-							description={t("Admin.TlsReloadIntervalHint")}
-							error={errors.tls_reload_interval_seconds}
-						>
-							<Input
-								data-testid="admin-setting-tls-reload-interval"
-								type="number"
-								min={10}
-								max={86400}
-								value={form.tls_reload_interval_seconds}
-								disabled={savingReportListeners}
-								onChange={(event) => {
-									const nextVal = Number(event.target.value);
-									setForm((prev) => ({
-										...prev,
-										tls_reload_interval_seconds: nextVal,
-									}));
-									setErrors((prev) => ({
-										...prev,
-										tls_reload_interval_seconds: undefined,
-									}));
-								}}
-							/>
-						</Field>
-					</div>
+					{(() => {
+						const showHttpTls = form.http_listen.trim().length > 0;
+						const showWsTls = form.ws_listen.trim().length > 0;
+						const showReloadInterval =
+							showHttpTls ||
+							showWsTls ||
+							form.web_tls_cert.trim().length > 0 ||
+							form.web_tls_key.trim().length > 0;
+						if (!showHttpTls && !showWsTls && !showReloadInterval) return null;
+						return (
+							<div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
+								{showHttpTls ? (
+									<>
+										<Field
+											label={t("Admin.HttpTlsCert")}
+											description={t("Admin.ReportTlsFallbackHint")}
+											error={errors.http_tls_cert}
+										>
+											<Input
+												data-testid="admin-setting-http-tls-cert"
+												placeholder="/etc/ssl/example.com/fullchain.pem"
+												value={form.http_tls_cert}
+												disabled={savingReportListeners}
+												onChange={(event) => {
+													const nextVal = event.target.value;
+													setForm((prev) => ({
+														...prev,
+														http_tls_cert: nextVal,
+													}));
+													setErrors((prev) => ({
+														...prev,
+														http_tls_cert: undefined,
+													}));
+												}}
+											/>
+										</Field>
+										<Field
+											label={t("Admin.HttpTlsKey")}
+											description={t("Admin.ReportTlsFallbackHint")}
+											error={errors.http_tls_key}
+										>
+											<Input
+												data-testid="admin-setting-http-tls-key"
+												placeholder="/etc/ssl/example.com/privkey.pem"
+												value={form.http_tls_key}
+												disabled={savingReportListeners}
+												onChange={(event) => {
+													const nextVal = event.target.value;
+													setForm((prev) => ({
+														...prev,
+														http_tls_key: nextVal,
+													}));
+													setErrors((prev) => ({
+														...prev,
+														http_tls_key: undefined,
+													}));
+												}}
+											/>
+										</Field>
+									</>
+								) : null}
+								{showWsTls ? (
+									<>
+										<Field
+											label={t("Admin.WsTlsCert")}
+											description={t("Admin.ReportTlsFallbackHint")}
+											error={errors.ws_tls_cert}
+										>
+											<Input
+												data-testid="admin-setting-ws-tls-cert"
+												placeholder="/etc/ssl/example.com/fullchain.pem"
+												value={form.ws_tls_cert}
+												disabled={savingReportListeners}
+												onChange={(event) => {
+													const nextVal = event.target.value;
+													setForm((prev) => ({
+														...prev,
+														ws_tls_cert: nextVal,
+													}));
+													setErrors((prev) => ({
+														...prev,
+														ws_tls_cert: undefined,
+													}));
+												}}
+											/>
+										</Field>
+										<Field
+											label={t("Admin.WsTlsKey")}
+											description={t("Admin.ReportTlsFallbackHint")}
+											error={errors.ws_tls_key}
+										>
+											<Input
+												data-testid="admin-setting-ws-tls-key"
+												placeholder="/etc/ssl/example.com/privkey.pem"
+												value={form.ws_tls_key}
+												disabled={savingReportListeners}
+												onChange={(event) => {
+													const nextVal = event.target.value;
+													setForm((prev) => ({
+														...prev,
+														ws_tls_key: nextVal,
+													}));
+													setErrors((prev) => ({
+														...prev,
+														ws_tls_key: undefined,
+													}));
+												}}
+											/>
+										</Field>
+									</>
+								) : null}
+								{showReloadInterval ? (
+									<Field
+										label={t("Admin.TlsReloadIntervalSeconds")}
+										description={t("Admin.TlsReloadIntervalHint")}
+										error={errors.tls_reload_interval_seconds}
+									>
+										<Input
+											data-testid="admin-setting-tls-reload-interval"
+											type="number"
+											min={10}
+											max={86400}
+											value={form.tls_reload_interval_seconds}
+											disabled={savingReportListeners}
+											onChange={(event) => {
+												const nextVal = Number(event.target.value);
+												setForm((prev) => ({
+													...prev,
+													tls_reload_interval_seconds: nextVal,
+												}));
+												setErrors((prev) => ({
+													...prev,
+													tls_reload_interval_seconds: undefined,
+												}));
+											}}
+										/>
+									</Field>
+								) : null}
+							</div>
+						);
+					})()}
 				</div>
 
 				<div
