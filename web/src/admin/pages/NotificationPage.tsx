@@ -1,7 +1,7 @@
 // 通知管理页：集成通知渠道（Bark / 自定义 Webhook）、通知组与告警规则的完整增删改查及测试发送
 // Notification management page: integrates CRUD and test delivery for channels (Bark / Custom Webhook), notification groups, and alert rules
 
-import { Copy, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { Copy, Pencil, Send, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { fetchAdminAgents } from "@/admin/api/agents";
@@ -19,11 +19,7 @@ import {
 	testNotificationChannel,
 } from "@/admin/api/notifications";
 import { fetchAdminServices } from "@/admin/api/services";
-import { Field } from "@/admin/components/field";
-import {
-	MultiSelect,
-	type MultiSelectOption,
-} from "@/admin/components/multi-select";
+import type { MultiSelectOption } from "@/admin/components/multi-select";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -36,21 +32,6 @@ import {
 } from "@/admin/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/admin/components/ui/button";
 import { Checkbox } from "@/admin/components/ui/checkbox";
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/admin/components/ui/dialog";
-import { Input } from "@/admin/components/ui/input";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/admin/components/ui/select";
 import { Switch } from "@/admin/components/ui/switch";
 import {
 	Table,
@@ -66,131 +47,28 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "@/admin/components/ui/tabs";
-import { Textarea } from "@/admin/components/ui/textarea";
 import { IconButton } from "@/admin/components/xui/icon-button";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import type {
 	AlertRule,
-	AlertRuleType,
 	BarkChannelConfig,
 	NotificationChannel,
 	NotificationChannelKind,
 	NotificationGroup,
 	WebhookChannelConfig,
 } from "@/admin/types/admin";
+import { ChannelDialog } from "./notifications/ChannelDialog";
+import { GroupDialog } from "./notifications/GroupDialog";
+import { RuleDialog } from "./notifications/RuleDialog";
+import {
+	type AlertRuleCondition,
+	type AlertRuleConditionType,
+	formatRuleSummary,
+	type RuleLogic,
+} from "./notifications/rule-helpers";
 
 export type NotificationTab = "channels" | "groups" | "rules";
-
-type AlertRuleConditionType = Exclude<AlertRuleType, "composite">;
-type RuleLogic = "and" | "or";
-
-interface AlertRuleCondition {
-	rule_type: AlertRuleConditionType;
-	params: Record<string, unknown>;
-}
-
-const RULE_TYPES: readonly AlertRuleConditionType[] = [
-	"agent_offline",
-	"cpu_usage",
-	"memory_usage",
-	"disk_usage",
-	"load_average",
-	"agent_sla",
-	"service_down",
-	"service_sla",
-	"service_packet_loss",
-	"egress_ip_change",
-];
-
-const CONDITION_LABEL_KEYS: Record<AlertRuleConditionType, string> = {
-	agent_offline: "Admin.RuleTypeAgentOffline",
-	cpu_usage: "Admin.RuleTypeCpuUsage",
-	memory_usage: "Admin.RuleTypeMemoryUsage",
-	disk_usage: "Admin.RuleTypeDiskUsage",
-	load_average: "Admin.RuleTypeLoadAverage",
-	agent_sla: "Admin.RuleTypeAgentSla",
-	service_down: "Admin.RuleTypeServiceDown",
-	service_sla: "Admin.RuleTypeServiceSla",
-	service_packet_loss: "Admin.RuleTypeServicePacketLoss",
-	egress_ip_change: "Admin.RuleTypeEgressIpChange",
-};
-
-function defaultParamsForRule(
-	ruleType: AlertRuleConditionType,
-): Record<string, unknown> {
-	switch (ruleType) {
-		case "cpu_usage":
-		case "memory_usage":
-		case "disk_usage":
-			return { threshold: 90 };
-		case "load_average":
-			return { threshold: 5, period: "1m" };
-		case "agent_sla":
-			return { window_days: 1, threshold: 99 };
-		case "service_down":
-			return { consecutive_failures: 1 };
-		case "service_sla":
-			return { window_hours: 24, threshold: 99 };
-		case "service_packet_loss":
-			return { window_minutes: 10, threshold: 20 };
-		case "egress_ip_change":
-			return { ip_family: "any" };
-		default:
-			return {};
-	}
-}
-
-function formatConditionSummary(
-	cond: AlertRuleCondition,
-	t: (key: string) => string,
-): string {
-	const label = t(CONDITION_LABEL_KEYS[cond.rule_type] ?? cond.rule_type);
-	const p = cond.params ?? {};
-	switch (cond.rule_type) {
-		case "cpu_usage":
-		case "memory_usage":
-		case "disk_usage":
-			return `${label}: ${Number(p.threshold ?? 90)}%`;
-		case "load_average":
-			return `${label}: ${Number(p.threshold ?? 5)} (${String(p.period ?? "1m")})`;
-		case "agent_sla":
-			return `${label}: ${Number(p.threshold ?? 99)}% (${Number(p.window_days ?? 1)}d)`;
-		case "service_down":
-			return `${label} (${Number(p.consecutive_failures ?? 1)}x)`;
-		case "service_sla":
-			return `${label}: ${Number(p.threshold ?? 99)}% (${Number(p.window_hours ?? 24)}h)`;
-		case "service_packet_loss":
-			return `${label}: ${Number(p.threshold ?? 20)}% (${Number(p.window_minutes ?? 10)}m)`;
-		case "egress_ip_change":
-			return `${label} (${String(p.ip_family ?? "any")})`;
-		default:
-			return label;
-	}
-}
-
-function formatRuleSummary(
-	rule: AlertRule,
-	t: (key: string) => string,
-): string {
-	if (
-		rule.rule_type === "composite" &&
-		Array.isArray(rule.params?.conditions) &&
-		rule.params.conditions.length > 0
-	) {
-		const joiner = rule.params.logic === "or" ? " OR " : " AND ";
-		return (rule.params.conditions as AlertRuleCondition[])
-			.map((c) => formatConditionSummary(c, t))
-			.join(joiner);
-	}
-	return formatConditionSummary(
-		{
-			rule_type: rule.rule_type as AlertRuleConditionType,
-			params: rule.params ?? {},
-		},
-		t,
-	);
-}
 
 export default function NotificationPage({
 	defaultTab = "channels",
@@ -1060,714 +938,77 @@ export default function NotificationPage({
 				</AlertDialogContent>
 			</AlertDialog>
 
-			{/* 渠道弹窗 */}
-			{/* Channel Dialog */}
-			<Dialog open={channelOpen} onOpenChange={setChannelOpen}>
-				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-					<DialogHeader>
-						<DialogTitle>
-							{editingChannelId
-								? t("Admin.EditChannel")
-								: t("Admin.AddChannel")}
-						</DialogTitle>
-					</DialogHeader>
-					<div className="space-y-3">
-						<Field label={t("Name")}>
-							<Input
-								value={channelName}
-								onChange={(e) => setChannelName(e.target.value)}
-								data-testid="channel-name-input"
-							/>
-						</Field>
-						<Field label={t("Type")}>
-							<Select
-								value={channelKind}
-								onValueChange={(v) =>
-									setChannelKind(v as NotificationChannelKind)
-								}
-							>
-								<SelectTrigger data-testid="channel-kind-select">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="bark">Bark</SelectItem>
-									<SelectItem value="webhook">Custom Webhook</SelectItem>
-								</SelectContent>
-							</Select>
-						</Field>
-						{channelKind === "bark" ? (
-							<>
-								<Field label={t("Admin.BarkUrl")}>
-									<Input
-										value={barkUrl}
-										onChange={(e) => setBarkUrl(e.target.value)}
-									/>
-								</Field>
-								<Field label={t("Admin.BarkDeviceKey")}>
-									<Input
-										value={barkDeviceKey}
-										onChange={(e) => setBarkDeviceKey(e.target.value)}
-									/>
-								</Field>
-								<div className="grid grid-cols-2 gap-2">
-									<Field label={t("Admin.BarkSound")}>
-										<Input
-											value={barkSound}
-											onChange={(e) => setBarkSound(e.target.value)}
-										/>
-									</Field>
-									<Field label={t("Admin.BarkGroup")}>
-										<Input
-											value={barkGroup}
-											onChange={(e) => setBarkGroup(e.target.value)}
-										/>
-									</Field>
-									<Field label={t("Admin.BarkIcon")}>
-										<Input
-											value={barkIcon}
-											onChange={(e) => setBarkIcon(e.target.value)}
-										/>
-									</Field>
-									<Field label={t("Admin.BarkLevel")}>
-										<Input
-											value={barkLevel}
-											onChange={(e) => setBarkLevel(e.target.value)}
-										/>
-									</Field>
-								</div>
-							</>
-						) : (
-							<>
-								<Field label={t("Admin.WebhookUrl")}>
-									<Input
-										value={webhookUrl}
-										onChange={(e) => setWebhookUrl(e.target.value)}
-									/>
-								</Field>
-								<Field label={t("Admin.WebhookMethod")}>
-									<Select
-										value={webhookMethod}
-										onValueChange={(v) =>
-											setWebhookMethod(v as "POST" | "GET" | "PUT")
-										}
-									>
-										<SelectTrigger>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="POST">POST</SelectItem>
-											<SelectItem value="GET">GET</SelectItem>
-											<SelectItem value="PUT">PUT</SelectItem>
-										</SelectContent>
-									</Select>
-								</Field>
-								<Field label={t("Admin.WebhookHeaders")}>
-									<Textarea
-										value={webhookHeaders}
-										onChange={(e) => setWebhookHeaders(e.target.value)}
-									/>
-								</Field>
-								<Field label={t("Admin.WebhookBody")}>
-									<Textarea
-										value={webhookBody}
-										onChange={(e) => setWebhookBody(e.target.value)}
-									/>
-								</Field>
-							</>
-						)}
-					</div>
-					<DialogFooter>
-						<Button
-							onClick={() => void handleSaveChannel()}
-							data-testid="save-channel-btn"
-						>
-							{t("Confirm")}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			<ChannelDialog
+				open={channelOpen}
+				onOpenChange={setChannelOpen}
+				editingChannelId={editingChannelId}
+				channelName={channelName}
+				setChannelName={setChannelName}
+				channelKind={channelKind}
+				setChannelKind={setChannelKind}
+				barkUrl={barkUrl}
+				setBarkUrl={setBarkUrl}
+				barkDeviceKey={barkDeviceKey}
+				setBarkDeviceKey={setBarkDeviceKey}
+				barkSound={barkSound}
+				setBarkSound={setBarkSound}
+				barkGroup={barkGroup}
+				setBarkGroup={setBarkGroup}
+				barkIcon={barkIcon}
+				setBarkIcon={setBarkIcon}
+				barkLevel={barkLevel}
+				setBarkLevel={setBarkLevel}
+				webhookUrl={webhookUrl}
+				setWebhookUrl={setWebhookUrl}
+				webhookMethod={webhookMethod}
+				setWebhookMethod={setWebhookMethod}
+				webhookHeaders={webhookHeaders}
+				setWebhookHeaders={setWebhookHeaders}
+				webhookBody={webhookBody}
+				setWebhookBody={setWebhookBody}
+				onSave={handleSaveChannel}
+			/>
 
-			{/* 通知组弹窗 */}
-			{/* Group Dialog */}
-			<Dialog open={groupOpen} onOpenChange={setGroupOpen}>
-				<DialogContent className="sm:max-w-md">
-					<DialogHeader>
-						<DialogTitle>
-							{editingGroupId
-								? t("Admin.EditNotificationGroup")
-								: t("Admin.AddNotificationGroup")}
-						</DialogTitle>
-					</DialogHeader>
-					<div className="space-y-3">
-						<Field label={t("Name")}>
-							<Input
-								value={groupName}
-								onChange={(e) => setGroupName(e.target.value)}
-								data-testid="notif-group-name-input"
-							/>
-						</Field>
-						<Field label={t("Admin.NotificationChannels")}>
-							<MultiSelect
-								options={channelOptions}
-								selected={groupChannelIds}
-								onValueChange={setGroupChannelIds}
-								placeholder={t("Admin.SelectChannels")}
-							/>
-						</Field>
-					</div>
-					<DialogFooter>
-						<Button
-							onClick={() => void handleSaveGroup()}
-							data-testid="save-notif-group-btn"
-						>
-							{t("Confirm")}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			<GroupDialog
+				open={groupOpen}
+				onOpenChange={setGroupOpen}
+				editingGroupId={editingGroupId}
+				groupName={groupName}
+				setGroupName={setGroupName}
+				groupChannelIds={groupChannelIds}
+				setGroupChannelIds={setGroupChannelIds}
+				channelOptions={channelOptions}
+				onSave={handleSaveGroup}
+			/>
 
-			{/* 告警规则弹窗 */}
-			{/* Alert Rule Dialog */}
-			<Dialog open={ruleOpen} onOpenChange={setRuleOpen}>
-				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-					<DialogHeader>
-						<DialogTitle>
-							{editingRuleId
-								? t("Admin.EditAlertRule")
-								: t("Admin.AddAlertRule")}
-						</DialogTitle>
-					</DialogHeader>
-					<div className="space-y-4">
-						<Field label={t("Name")}>
-							<Input
-								value={ruleName}
-								onChange={(e) => setRuleName(e.target.value)}
-								data-testid="rule-name-input"
-							/>
-						</Field>
-						<section className="space-y-2">
-							<p className="text-sm font-medium">
-								{t("Admin.RuleTriggerHeading")}
-							</p>
-							<div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-								<div className="divide-y">
-									{ruleConditions.map((cond, idx) => (
-										<div
-											key={idx}
-											className="flex flex-wrap items-center gap-2 p-3"
-											data-testid={`rule-condition-row-${idx}`}
-										>
-											<Select
-												value={cond.rule_type}
-												onValueChange={(v) => {
-													const nextType = v as AlertRuleConditionType;
-													setRuleConditions((prev) =>
-														prev.map((item, i) =>
-															i === idx
-																? {
-																		rule_type: nextType,
-																		params: defaultParamsForRule(nextType),
-																	}
-																: item,
-														),
-													);
-												}}
-											>
-												<SelectTrigger
-													className="w-full sm:w-[200px]"
-													data-testid={`rule-condition-type-${idx}`}
-												>
-													<SelectValue />
-												</SelectTrigger>
-												<SelectContent>
-													{RULE_TYPES.map((rt) => (
-														<SelectItem key={rt} value={rt}>
-															{t(CONDITION_LABEL_KEYS[rt])}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-											{(cond.rule_type === "cpu_usage" ||
-												cond.rule_type === "memory_usage" ||
-												cond.rule_type === "disk_usage") && (
-												<div className="flex items-center gap-1.5">
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamThreshold")}
-														value={Number(cond.params.threshold ?? 90)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					threshold: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-													<span className="text-xs text-muted-foreground">
-														%
-													</span>
-												</div>
-											)}
-											{cond.rule_type === "load_average" && (
-												<>
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamThreshold")}
-														value={Number(cond.params.threshold ?? 5)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					threshold: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-													<div className="flex items-center gap-1.5">
-														<span className="text-xs text-muted-foreground">
-															{t("Admin.ParamPeriod")}
-														</span>
-														<Select
-															value={String(cond.params.period ?? "1m")}
-															onValueChange={(v) => {
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: { ...item.params, period: v },
-																				}
-																			: item,
-																	),
-																);
-															}}
-														>
-															<SelectTrigger className="w-20">
-																<SelectValue />
-															</SelectTrigger>
-															<SelectContent>
-																<SelectItem value="1m">1m</SelectItem>
-																<SelectItem value="5m">5m</SelectItem>
-																<SelectItem value="15m">15m</SelectItem>
-															</SelectContent>
-														</Select>
-													</div>
-												</>
-											)}
-											{cond.rule_type === "agent_sla" && (
-												<>
-													<div className="flex items-center gap-1.5">
-														<Input
-															type="number"
-															className="w-24"
-															placeholder={t("Admin.ParamThreshold")}
-															value={Number(cond.params.threshold ?? 99)}
-															onChange={(e) => {
-																const val = Number(e.target.value);
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: {
-																						...item.params,
-																						threshold: val,
-																					},
-																				}
-																			: item,
-																	),
-																);
-															}}
-														/>
-														<span className="text-xs text-muted-foreground">
-															%
-														</span>
-													</div>
-													<div className="flex items-center gap-1.5">
-														<span className="text-xs text-muted-foreground">
-															{t("Admin.ParamWindowLabel")}
-														</span>
-														<Select
-															value={String(cond.params.window_days ?? 1)}
-															onValueChange={(v) => {
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: {
-																						...item.params,
-																						window_days: Number(v),
-																					},
-																				}
-																			: item,
-																	),
-																);
-															}}
-														>
-															<SelectTrigger className="w-24">
-																<SelectValue />
-															</SelectTrigger>
-															<SelectContent>
-																<SelectItem value="1">
-																	1{t("Admin.UnitDay")}
-																</SelectItem>
-																<SelectItem value="7">
-																	7{t("Admin.UnitDay")}
-																</SelectItem>
-																<SelectItem value="30">
-																	30{t("Admin.UnitDay")}
-																</SelectItem>
-															</SelectContent>
-														</Select>
-													</div>
-												</>
-											)}
-											{cond.rule_type === "service_down" && (
-												<div className="flex items-center gap-1.5">
-													<span className="text-xs text-muted-foreground">
-														{t("Admin.ParamConsecutiveFailures")}
-													</span>
-													<Input
-														type="number"
-														className="w-24"
-														placeholder={t("Admin.ParamConsecutiveFailures")}
-														value={Number(
-															cond.params.consecutive_failures ?? 1,
-														)}
-														onChange={(e) => {
-															const val = Number(e.target.value);
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					consecutive_failures: val,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													/>
-													<span className="text-xs text-muted-foreground">
-														{t("Admin.UnitTimes")}
-													</span>
-												</div>
-											)}
-											{cond.rule_type === "service_sla" && (
-												<>
-													<div className="flex items-center gap-1.5">
-														<Input
-															type="number"
-															className="w-24"
-															placeholder={t("Admin.ParamThreshold")}
-															value={Number(cond.params.threshold ?? 99)}
-															onChange={(e) => {
-																const val = Number(e.target.value);
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: {
-																						...item.params,
-																						threshold: val,
-																					},
-																				}
-																			: item,
-																	),
-																);
-															}}
-														/>
-														<span className="text-xs text-muted-foreground">
-															%
-														</span>
-													</div>
-													<div className="flex items-center gap-1.5">
-														<span className="text-xs text-muted-foreground">
-															{t("Admin.ParamWindowLabel")}
-														</span>
-														<Input
-															type="number"
-															className="w-24"
-															placeholder={t("Admin.ParamWindowHours")}
-															value={Number(cond.params.window_hours ?? 24)}
-															onChange={(e) => {
-																const val = Number(e.target.value);
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: {
-																						...item.params,
-																						window_hours: val,
-																					},
-																				}
-																			: item,
-																	),
-																);
-															}}
-														/>
-														<span className="text-xs text-muted-foreground">
-															{t("Admin.UnitHour")}
-														</span>
-													</div>
-												</>
-											)}
-											{cond.rule_type === "service_packet_loss" && (
-												<>
-													<div className="flex items-center gap-1.5">
-														<Input
-															type="number"
-															className="w-24"
-															placeholder={t("Admin.ParamThreshold")}
-															value={Number(cond.params.threshold ?? 20)}
-															onChange={(e) => {
-																const val = Number(e.target.value);
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: {
-																						...item.params,
-																						threshold: val,
-																					},
-																				}
-																			: item,
-																	),
-																);
-															}}
-														/>
-														<span className="text-xs text-muted-foreground">
-															%
-														</span>
-													</div>
-													<div className="flex items-center gap-1.5">
-														<span className="text-xs text-muted-foreground">
-															{t("Admin.ParamWindowLabel")}
-														</span>
-														<Input
-															type="number"
-															className="w-24"
-															placeholder={t("Admin.ParamWindowMinutes")}
-															value={Number(cond.params.window_minutes ?? 10)}
-															onChange={(e) => {
-																const val = Number(e.target.value);
-																setRuleConditions((prev) =>
-																	prev.map((item, i) =>
-																		i === idx
-																			? {
-																					...item,
-																					params: {
-																						...item.params,
-																						window_minutes: val,
-																					},
-																				}
-																			: item,
-																	),
-																);
-															}}
-														/>
-														<span className="text-xs text-muted-foreground">
-															{t("Admin.UnitMinute")}
-														</span>
-													</div>
-												</>
-											)}
-											{cond.rule_type === "egress_ip_change" && (
-												<div className="flex items-center gap-1.5">
-													<span className="text-xs text-muted-foreground">
-														{t("Admin.ParamIpFamily")}
-													</span>
-													<Select
-														value={String(cond.params.ip_family ?? "any")}
-														onValueChange={(v) => {
-															setRuleConditions((prev) =>
-																prev.map((item, i) =>
-																	i === idx
-																		? {
-																				...item,
-																				params: {
-																					...item.params,
-																					ip_family: v,
-																				},
-																			}
-																		: item,
-																),
-															);
-														}}
-													>
-														<SelectTrigger className="w-24">
-															<SelectValue />
-														</SelectTrigger>
-														<SelectContent>
-															<SelectItem value="any">
-																{t("Admin.ParamIpFamilyAny")}
-															</SelectItem>
-															<SelectItem value="ipv4">IPv4</SelectItem>
-															<SelectItem value="ipv6">IPv6</SelectItem>
-														</SelectContent>
-													</Select>
-												</div>
-											)}
-											<Button
-												type="button"
-												variant="ghost"
-												size="icon"
-												className="ml-auto"
-												disabled={ruleConditions.length <= 1}
-												data-testid={`remove-condition-${idx}`}
-												onClick={() =>
-													setRuleConditions((prev) =>
-														prev.filter((_, i) => i !== idx),
-													)
-												}
-											>
-												<Trash2 className="h-4 w-4" />
-											</Button>
-										</div>
-									))}
-								</div>
-								<Button
-									type="button"
-									variant="ghost"
-									size="sm"
-									data-testid="add-condition-btn"
-									className="w-full rounded-none border-t text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-									onClick={() =>
-										setRuleConditions((prev) => [
-											...prev,
-											{ rule_type: "agent_offline", params: {} },
-										])
-									}
-								>
-									<Plus className="mr-1 h-3.5 w-3.5" />
-									{t("Admin.RuleAddTrigger")}
-								</Button>
-							</div>
-						</section>
-						{ruleConditions.length > 1 && (
-							<div className="flex items-center gap-2">
-								<span className="text-sm text-muted-foreground">
-									{t("Admin.RuleLogicPrefix")}
-								</span>
-								<Select
-									value={ruleLogic}
-									onValueChange={(v) => setRuleLogic(v as RuleLogic)}
-								>
-									<SelectTrigger
-										className="h-8 w-auto min-w-[170px] rounded-full border-emerald-500/40 px-3 text-xs text-emerald-700 dark:text-emerald-300"
-										data-testid="rule-logic-select"
-									>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="and">
-											{t("Admin.RuleLogicAnd")}
-										</SelectItem>
-										<SelectItem value="or">{t("Admin.RuleLogicOr")}</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
-						)}
-						<section className="space-y-2">
-							<p className="text-sm font-medium">
-								{t("Admin.RuleActionHeading")}
-							</p>
-							<div className="space-y-3 rounded-xl border bg-card p-3 shadow-sm">
-								<Field label={t("Admin.NotificationGroup")}>
-									<Select
-										value={ruleNotifGroupId}
-										onValueChange={setRuleNotifGroupId}
-									>
-										<SelectTrigger data-testid="rule-notif-group-select">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{groups.map((g) => (
-												<SelectItem key={g.id} value={g.id}>
-													{g.name}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</Field>
-								<Field label={t("Admin.ScopeGroups")}>
-									<MultiSelect
-										options={groupOptions}
-										selected={ruleScopeGroups}
-										onValueChange={setRuleScopeGroups}
-										placeholder={t("All")}
-									/>
-								</Field>
-								<Field label={t("Admin.ScopeAgents")}>
-									<MultiSelect
-										options={agentOptions}
-										selected={ruleScopeAgents}
-										onValueChange={setRuleScopeAgents}
-										placeholder={t("All")}
-									/>
-								</Field>
-								<Field label={t("Admin.ScopeServices")}>
-									<MultiSelect
-										options={serviceOptions}
-										selected={ruleScopeServices}
-										onValueChange={setRuleScopeServices}
-										placeholder={t("All")}
-									/>
-								</Field>
-								<Field label={t("Admin.CooldownSeconds")}>
-									<Input
-										type="number"
-										value={ruleCooldown}
-										onChange={(e) => setRuleCooldown(e.target.value)}
-									/>
-								</Field>
-								<div className="flex items-center justify-between">
-									<span className="text-sm">{t("Admin.NotifyRecovery")}</span>
-									<Switch
-										checked={ruleNotifyRecovery}
-										onCheckedChange={setRuleNotifyRecovery}
-									/>
-								</div>
-							</div>
-						</section>
-					</div>
-					<DialogFooter>
-						<Button
-							className="rounded-full bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:text-white dark:hover:bg-emerald-500"
-							onClick={() => void handleSaveRule()}
-							data-testid="save-rule-btn"
-						>
-							{editingRuleId ? t("Confirm") : t("Admin.RuleCreate")}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			<RuleDialog
+				open={ruleOpen}
+				onOpenChange={setRuleOpen}
+				editingRuleId={editingRuleId}
+				ruleName={ruleName}
+				setRuleName={setRuleName}
+				ruleConditions={ruleConditions}
+				setRuleConditions={setRuleConditions}
+				ruleLogic={ruleLogic}
+				setRuleLogic={setRuleLogic}
+				ruleNotifGroupId={ruleNotifGroupId}
+				setRuleNotifGroupId={setRuleNotifGroupId}
+				groups={groups}
+				groupOptions={groupOptions}
+				agentOptions={agentOptions}
+				serviceOptions={serviceOptions}
+				ruleScopeGroups={ruleScopeGroups}
+				setRuleScopeGroups={setRuleScopeGroups}
+				ruleScopeAgents={ruleScopeAgents}
+				setRuleScopeAgents={setRuleScopeAgents}
+				ruleScopeServices={ruleScopeServices}
+				setRuleScopeServices={setRuleScopeServices}
+				ruleCooldown={ruleCooldown}
+				setRuleCooldown={setRuleCooldown}
+				ruleNotifyRecovery={ruleNotifyRecovery}
+				setRuleNotifyRecovery={setRuleNotifyRecovery}
+				onSave={handleSaveRule}
+			/>
 		</div>
 	);
 }
