@@ -29,7 +29,7 @@ use crate::files::{check_private_permissions, read_limited};
 use crate::ingest::{Ingest, IngestOptions, db_error_category, server_now_ms};
 use crate::services::current_actions_for_agent;
 use crate::static_files::StaticServer;
-use crate::web::{ReportListenAddrs, WebApp};
+use crate::web::{DEFAULT_TLS_RELOAD_INTERVAL_SECONDS, ReportListenAddrs, ReportTlsConfig, WebApp};
 
 /// TLS 证书与私钥文件的读取上限（各 1 MiB）
 /// Read limit for each TLS certificate and private key file (1 MiB)
@@ -194,15 +194,64 @@ pub fn run() -> Result<(), StartupError> {
         resolve_startup_web_tls_path(&saved_settings, "web_tls_cert", config.web_tls_cert.clone());
     let effective_web_tls_key =
         resolve_startup_web_tls_path(&saved_settings, "web_tls_key", config.web_tls_key.clone());
+    let effective_http_tls_cert =
+        resolve_startup_web_tls_path(&saved_settings, "http_tls_cert", None);
+    let effective_http_tls_key =
+        resolve_startup_web_tls_path(&saved_settings, "http_tls_key", None);
+    let effective_ws_tls_cert = resolve_startup_web_tls_path(&saved_settings, "ws_tls_cert", None);
+    let effective_ws_tls_key = resolve_startup_web_tls_path(&saved_settings, "ws_tls_key", None);
+    let effective_reload_interval_seconds = saved_settings
+        .get("tls_reload_interval_seconds")
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .filter(|secs| (10..=86_400).contains(secs))
+        .unwrap_or(DEFAULT_TLS_RELOAD_INTERVAL_SECONDS);
+    let initial_reload_interval = Duration::from_secs(effective_reload_interval_seconds);
     let has_web_tls = effective_web_tls_cert.is_some() && effective_web_tls_key.is_some();
     let has_agent_tls = config.agent_tls_cert.is_some() && config.agent_tls_key.is_some();
+    let web_tls_paths = match (
+        effective_web_tls_cert.clone(),
+        effective_web_tls_key.clone(),
+    ) {
+        (Some(cert), Some(key)) => Some((cert, key)),
+        _ => None,
+    };
+    let agent_tls_paths = match (config.agent_tls_cert.clone(), config.agent_tls_key.clone()) {
+        (Some(cert), Some(key)) => Some((cert, key)),
+        _ => None,
+    };
+    let initial_report_tls = ReportTlsConfig {
+        http_cert: effective_http_tls_cert
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .map(str::to_owned),
+        http_key: effective_http_tls_key
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .map(str::to_owned),
+        ws_cert: effective_ws_tls_cert
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .map(str::to_owned),
+        ws_key: effective_ws_tls_key
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .map(str::to_owned),
+        reload_interval_seconds: effective_reload_interval_seconds,
+    };
 
     #[cfg(feature = "tls")]
-    let web_tls_material = if has_web_tls {
-        Some(read_tls_material(
-            effective_web_tls_cert.as_deref(),
-            effective_web_tls_key.as_deref(),
-        )?)
+    let web_tls_resolver = if let Some((cert_path, key_path)) = web_tls_paths.clone() {
+        let (cert_pem, key_pem) = read_tls_material(Some(&cert_path), Some(&key_path))?;
+        Some(Arc::new(
+            lanx_connect::ReloadableCertResolver::new(
+                cert_path,
+                key_path,
+                &cert_pem,
+                &key_pem,
+                initial_reload_interval,
+            )
+            .map_err(|_| StartupError::TlsMaterialMissing)?,
+        ))
     } else {
         None
     };
@@ -214,6 +263,20 @@ pub fn run() -> Result<(), StartupError> {
         )?)
     } else {
         None
+    };
+    #[cfg(feature = "tls")]
+    let agent_tls_resolver = match (agent_tls_paths.clone(), agent_tls_material.as_ref()) {
+        (Some((cert_path, key_path)), Some((cert_pem, key_pem))) => Some(Arc::new(
+            lanx_connect::ReloadableCertResolver::new(
+                cert_path,
+                key_path,
+                cert_pem,
+                key_pem,
+                initial_reload_interval,
+            )
+            .map_err(|_| StartupError::TlsMaterialMissing)?,
+        )),
+        _ => None,
     };
     #[cfg(not(feature = "tls"))]
     if has_web_tls || has_agent_tls || config.legacy_tls_listen.is_some() {
@@ -365,9 +428,9 @@ pub fn run() -> Result<(), StartupError> {
         let thread_report = Arc::clone(&on_report);
         let thread_app = Arc::clone(&app);
         #[cfg(feature = "tls")]
-        let thread_tls = web_tls_material.clone().or_else(|| {
+        let thread_tls = web_tls_resolver.clone().or_else(|| {
             if shared_web_agent {
-                agent_tls_material.clone()
+                agent_tls_resolver.clone()
             } else {
                 None
             }
@@ -376,12 +439,11 @@ pub fn run() -> Result<(), StartupError> {
             .name("lanx-server-web".to_owned())
             .spawn(move || {
                 #[cfg(feature = "tls")]
-                let result = if let Some((cert_pem, key_pem)) = thread_tls {
-                    lanx_connect::serve_tls_with_app(
+                let result = if let Some(resolver) = thread_tls {
+                    lanx_connect::serve_tls_with_app_resolver(
                         listener,
                         thread_options,
-                        cert_pem,
-                        key_pem,
+                        resolver,
                         thread_auth,
                         thread_report,
                         thread_app,
@@ -441,9 +503,9 @@ pub fn run() -> Result<(), StartupError> {
 
     #[cfg(feature = "tls")]
     if let Some((_, listener)) = legacy_tls_listener {
-        let Some((cert_pem, key_pem)) = agent_tls_material
+        let Some(resolver) = agent_tls_resolver
             .clone()
-            .or_else(|| web_tls_material.clone())
+            .or_else(|| web_tls_resolver.clone())
         else {
             return Err(StartupError::TlsMaterialMissing);
         };
@@ -455,11 +517,10 @@ pub fn run() -> Result<(), StartupError> {
         thread::Builder::new()
             .name("lanx-server-tls".to_owned())
             .spawn(move || {
-                let result = lanx_connect::serve_tls_with_app(
+                let result = lanx_connect::serve_tls_with_app_resolver(
                     listener,
                     thread_options,
-                    cert_pem,
-                    key_pem,
+                    resolver,
                     thread_auth,
                     thread_report,
                     thread_app,
@@ -473,13 +534,14 @@ pub fn run() -> Result<(), StartupError> {
         options.clone(),
         Arc::clone(&auth),
         Arc::clone(&on_report),
-        #[cfg(feature = "tls")]
-        agent_tls_material.clone(),
+        web_tls_paths,
+        agent_tls_paths,
+        initial_reload_interval,
         config.agent_allow_insecure,
         static_addrs,
     )));
     if let Ok(mut manager) = report_manager.lock()
-        && let Err(code) = manager.reconcile(effective_report_listen)
+        && let Err(code) = manager.reconcile(effective_report_listen, initial_report_tls)
     {
         eprintln!("lanx-server: failed to start initial report listeners ({code})");
     }
@@ -505,15 +567,21 @@ pub fn run() -> Result<(), StartupError> {
             });
     }));
     let reloader_manager = Arc::clone(&report_manager);
+    #[cfg(feature = "tls")]
+    let web_reloader_resolver = web_tls_resolver.clone();
     web_app.set_report_listener_reloader(
         ReportListenAddrs {
             http: config.http_listen,
             ws: config.ws_listen,
             tcp: config.tcp_listen,
         },
-        Arc::new(move |target| {
+        Arc::new(move |target, tls_config| {
+            #[cfg(feature = "tls")]
+            if let Some(resolver) = web_reloader_resolver.as_ref() {
+                resolver.set_interval(Duration::from_secs(tls_config.reload_interval_seconds));
+            }
             let mut manager = reloader_manager.lock().map_err(|_| "internal_error")?;
-            manager.reconcile(target)
+            manager.reconcile(target, tls_config)
         }),
     );
 
@@ -635,6 +703,9 @@ fn resolve_startup_report_listen(
 
 struct ActiveReportListener {
     addr: SocketAddr,
+    cert_pair: Option<(PathBuf, PathBuf)>,
+    #[cfg(feature = "tls")]
+    resolver: Option<Arc<lanx_connect::ReloadableCertResolver>>,
     shutdown: Arc<AtomicBool>,
     handle: thread::JoinHandle<()>,
 }
@@ -645,19 +716,23 @@ struct ReportListenerManager {
     options: ServerOptions,
     auth: AuthFn,
     on_report: ReportFn,
-    #[cfg(feature = "tls")]
-    agent_tls: Option<(Vec<u8>, Vec<u8>)>,
+    web_tls_paths: Option<(PathBuf, PathBuf)>,
+    agent_tls_paths: Option<(PathBuf, PathBuf)>,
+    reload_interval: Duration,
     agent_allow_insecure: bool,
     static_addrs: HashSet<SocketAddr>,
     active: HashMap<&'static str, ActiveReportListener>,
 }
 
 impl ReportListenerManager {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         options: ServerOptions,
         auth: AuthFn,
         on_report: ReportFn,
-        #[cfg(feature = "tls")] agent_tls: Option<(Vec<u8>, Vec<u8>)>,
+        web_tls_paths: Option<(PathBuf, PathBuf)>,
+        agent_tls_paths: Option<(PathBuf, PathBuf)>,
+        reload_interval: Duration,
         agent_allow_insecure: bool,
         static_addrs: HashSet<SocketAddr>,
     ) -> Self {
@@ -665,55 +740,108 @@ impl ReportListenerManager {
             options,
             auth,
             on_report,
-            #[cfg(feature = "tls")]
-            agent_tls,
+            web_tls_paths,
+            agent_tls_paths,
+            reload_interval,
             agent_allow_insecure,
             static_addrs,
             active: HashMap::new(),
         }
     }
 
-    fn has_tls(&self) -> bool {
-        #[cfg(feature = "tls")]
-        {
-            self.agent_tls.is_some()
+    fn resolve_tls_pair(
+        &self,
+        name: &'static str,
+        tls_config: &ReportTlsConfig,
+    ) -> Option<(PathBuf, PathBuf)> {
+        let explicit = match name {
+            "http" => match (&tls_config.http_cert, &tls_config.http_key) {
+                (Some(cert), Some(key)) => Some((PathBuf::from(cert), PathBuf::from(key))),
+                _ => None,
+            },
+            "ws" => match (&tls_config.ws_cert, &tls_config.ws_key) {
+                (Some(cert), Some(key)) => Some((PathBuf::from(cert), PathBuf::from(key))),
+                _ => None,
+            },
+            _ => None,
+        };
+        if explicit.is_some() {
+            return explicit;
         }
-        #[cfg(not(feature = "tls"))]
-        {
-            false
+        // 留空时优先复用 WebUI TLS（若已配置），否则回落到旧版 agent TLS
+        // Reuse WebUI TLS when empty, otherwise fall back to legacy agent TLS
+        if name == "tcp" {
+            self.agent_tls_paths
+                .clone()
+                .or_else(|| self.web_tls_paths.clone())
+        } else {
+            self.web_tls_paths
+                .clone()
+                .or_else(|| self.agent_tls_paths.clone())
         }
     }
 
-    fn reconcile(&mut self, target: ReportListenAddrs) -> Result<(), &'static str> {
+    fn reconcile(
+        &mut self,
+        target: ReportListenAddrs,
+        tls_config: ReportTlsConfig,
+    ) -> Result<(), &'static str> {
+        self.reload_interval = Duration::from_secs(tls_config.reload_interval_seconds);
+        #[cfg(feature = "tls")]
+        for active in self.active.values() {
+            if let Some(resolver) = active.resolver.as_ref() {
+                resolver.set_interval(self.reload_interval);
+            }
+        }
         let entries = [
             ("http", target.http),
             ("ws", target.ws),
             ("tcp", target.tcp),
         ];
-        for (_, addr_opt) in entries {
+        for (name, addr_opt) in entries {
+            let cert_pair = self.resolve_tls_pair(name, &tls_config);
             if let Some(addr) = addr_opt
                 && !addr.ip().is_loopback()
-                && !self.has_tls()
+                && cert_pair.is_none()
                 && !self.agent_allow_insecure
             {
                 return Err("insecure_listen_not_allowed");
+            }
+            #[cfg(not(feature = "tls"))]
+            if addr_opt.is_some() && cert_pair.is_some() {
+                return Err("tls_not_enabled");
             }
         }
 
         // 先绑定所有需要变更的新端口，失败时保持原有监听不受影响
         // Bind all new or changed listeners before stopping existing ones so failures leave active listeners running
-        let mut pending_binds: Vec<(&'static str, SocketAddr, TcpListener)> = Vec::new();
+        struct PendingBind {
+            name: &'static str,
+            addr: SocketAddr,
+            listener: TcpListener,
+            cert_pair: Option<(PathBuf, PathBuf)>,
+            #[cfg(feature = "tls")]
+            resolver: Option<Arc<lanx_connect::ReloadableCertResolver>>,
+        }
+        let mut pending_binds: Vec<PendingBind> = Vec::new();
         let mut pending_addrs = HashSet::new();
         for (name, addr_opt) in entries {
+            let cert_pair = self.resolve_tls_pair(name, &tls_config);
             if let Some(current) = self.active.get(name)
                 && Some(current.addr) == addr_opt
+                && current.cert_pair == cert_pair
             {
                 pending_addrs.insert(current.addr);
             }
         }
         for (name, addr_opt) in entries {
+            let cert_pair = self.resolve_tls_pair(name, &tls_config);
             let current_addr = self.active.get(name).map(|item| item.addr);
-            if current_addr == addr_opt {
+            let current_cert = self
+                .active
+                .get(name)
+                .and_then(|item| item.cert_pair.clone());
+            if current_addr == addr_opt && current_cert == cert_pair {
                 continue;
             }
             let Some(addr) = addr_opt else {
@@ -727,13 +855,42 @@ impl ReportListenerManager {
             if !pending_addrs.insert(addr) {
                 continue;
             }
+            #[cfg(feature = "tls")]
+            let resolver = if let Some((ref cert_path, ref key_path)) = cert_pair {
+                let (cert_pem, key_pem) = read_tls_material(Some(cert_path), Some(key_path))
+                    .map_err(|_| "tls_cert_load_failed")?;
+                Some(Arc::new(
+                    lanx_connect::ReloadableCertResolver::new(
+                        cert_path.clone(),
+                        key_path.clone(),
+                        &cert_pem,
+                        &key_pem,
+                        self.reload_interval,
+                    )
+                    .map_err(|_| "tls_cert_invalid")?,
+                ))
+            } else {
+                None
+            };
             let listener = TcpListener::bind(addr).map_err(|_| "listen_bind_failed")?;
-            pending_binds.push((name, addr, listener));
+            pending_binds.push(PendingBind {
+                name,
+                addr,
+                listener,
+                cert_pair,
+                #[cfg(feature = "tls")]
+                resolver,
+            });
         }
 
         for (name, addr_opt) in entries {
+            let cert_pair = self.resolve_tls_pair(name, &tls_config);
             let current_addr = self.active.get(name).map(|item| item.addr);
-            if current_addr == addr_opt {
+            let current_cert = self
+                .active
+                .get(name)
+                .and_then(|item| item.cert_pair.clone());
+            if current_addr == addr_opt && current_cert == cert_pair {
                 continue;
             }
             if let Some(old) = self.active.remove(name) {
@@ -746,25 +903,31 @@ impl ReportListenerManager {
             }
         }
 
-        for (name, addr, listener) in pending_binds {
+        for pending in pending_binds {
+            let name = pending.name;
+            let addr = pending.addr;
+            let listener = pending.listener;
             let shutdown = Arc::new(AtomicBool::new(false));
             let thread_shutdown = Arc::clone(&shutdown);
             let thread_options = self.options.clone();
             let thread_auth = Arc::clone(&self.auth);
             let thread_report = Arc::clone(&self.on_report);
             #[cfg(feature = "tls")]
-            let thread_tls = self.agent_tls.clone();
-            let mode = if self.has_tls() { "tls" } else { "plain" };
+            let thread_resolver = pending.resolver.clone();
+            let mode = if pending.cert_pair.is_some() {
+                "tls"
+            } else {
+                "plain"
+            };
             let handle = thread::Builder::new()
                 .name(format!("lanx-server-{name}"))
                 .spawn(move || {
                     #[cfg(feature = "tls")]
-                    let result = if let Some((cert_pem, key_pem)) = thread_tls {
-                        lanx_connect::serve_tls_until(
+                    let result = if let Some(resolver) = thread_resolver {
+                        lanx_connect::serve_tls_with_resolver_until(
                             listener,
                             thread_options,
-                            cert_pem,
-                            key_pem,
+                            resolver,
                             thread_auth,
                             thread_report,
                             thread_shutdown,
@@ -796,6 +959,9 @@ impl ReportListenerManager {
                 name,
                 ActiveReportListener {
                     addr,
+                    cert_pair: pending.cert_pair,
+                    #[cfg(feature = "tls")]
+                    resolver: pending.resolver,
                     shutdown,
                     handle,
                 },

@@ -485,6 +485,40 @@ pub fn serve_tls_with_app(
     )
 }
 
+/// 在 TLS 端口上使用热加载证书解析器运行服务，并在 `shutdown` 变为 true 时退出
+/// Serve a TLS port backed by a reloadable certificate resolver and exit when `shutdown` becomes true
+#[cfg(feature = "tls")]
+pub fn serve_tls_with_resolver_until(
+    listener: TcpListener,
+    options: ServerOptions,
+    resolver: Arc<crate::tls::ReloadableCertResolver>,
+    auth: AuthFn,
+    on_report: ReportFn,
+    shutdown: Arc<AtomicBool>,
+) -> Result<(), ConnectError> {
+    let options = normalize_options(options)?;
+    let config = crate::tls::server_config_from_resolver(resolver)?;
+    let shared = Arc::new(ServerShared::new(options, auth, on_report, None));
+    serve_loop(listener, shared, Some(TlsServer(config)), Some(shutdown))
+}
+
+/// 在 TLS 端口上使用热加载证书解析器运行带 Web 应用的服务
+/// Serve a TLS port with the web app backed by a reloadable certificate resolver
+#[cfg(feature = "tls")]
+pub fn serve_tls_with_app_resolver(
+    listener: TcpListener,
+    options: ServerOptions,
+    resolver: Arc<crate::tls::ReloadableCertResolver>,
+    auth: AuthFn,
+    on_report: ReportFn,
+    app: HttpAppFn,
+) -> Result<(), ConnectError> {
+    let options = normalize_options(options)?;
+    let config = crate::tls::server_config_from_resolver(resolver)?;
+    let shared = Arc::new(ServerShared::new(options, auth, on_report, Some(app)));
+    serve_loop(listener, shared, Some(TlsServer(config)), None)
+}
+
 /// 加载 TLS 材料并启动 TLS 监听，app 为 None 时未匹配的路由返回 404
 /// Load TLS material and start the TLS listener; when app is None unmatched routes return 404
 #[cfg(feature = "tls")]

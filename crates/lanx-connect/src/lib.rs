@@ -30,10 +30,16 @@ pub use server::serve_tls;
 pub use server::serve_tls_until;
 #[cfg(feature = "tls")]
 pub use server::serve_tls_with_app;
+#[cfg(feature = "tls")]
+pub use server::serve_tls_with_app_resolver;
+#[cfg(feature = "tls")]
+pub use server::serve_tls_with_resolver_until;
 pub use server::{
     AuthFn, HttpAppFn, HttpRequest, HttpResponse, ReportFn, ServerOptions, serve_plain,
     serve_plain_until, serve_plain_with_app,
 };
+#[cfg(feature = "tls")]
+pub use tls::ReloadableCertResolver;
 
 /// 认证后单条消息的硬上限（4 MiB），超过该值的声明在读取正文前被拒绝
 /// Hard cap for one post-authentication message (4 MiB); larger declarations are rejected before reading the body

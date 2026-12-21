@@ -157,6 +157,7 @@ const MAX_AGENT_NOTE_LEN: usize = 256;
 /// Maximum number of entries in the links list
 const MAX_LINKS: usize = 32;
 const MAX_REPORT_CHANNELS: usize = 16;
+pub const DEFAULT_TLS_RELOAD_INTERVAL_SECONDS: u64 = 3600;
 
 /// 单个分组允许的成员数上限
 /// Maximum number of members in one group
@@ -210,10 +211,33 @@ pub struct ReportListenAddrs {
     pub tcp: Option<std::net::SocketAddr>,
 }
 
+/// 额外上报监听的可选独立 TLS 路径与热加载间隔（None 表示留空复用 WebUI TLS）
+/// Optional per-listener TLS paths and reload interval for extra report listeners (None reuses WebUI TLS)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportTlsConfig {
+    pub http_cert: Option<String>,
+    pub http_key: Option<String>,
+    pub ws_cert: Option<String>,
+    pub ws_key: Option<String>,
+    pub reload_interval_seconds: u64,
+}
+
+impl Default for ReportTlsConfig {
+    fn default() -> Self {
+        Self {
+            http_cert: None,
+            http_key: None,
+            ws_cert: None,
+            ws_key: None,
+            reload_interval_seconds: DEFAULT_TLS_RELOAD_INTERVAL_SECONDS,
+        }
+    }
+}
+
 /// 上报监听地址重载回调，返回 Err(error_code) 时设置不落库并直接返回错误给管理端
 /// Report listener reload callback; returning Err(error_code) rejects the update before persisting settings
 pub type ReloadReportListenersFn =
-    Arc<dyn Fn(ReportListenAddrs) -> Result<(), &'static str> + Send + Sync>;
+    Arc<dyn Fn(ReportListenAddrs, ReportTlsConfig) -> Result<(), &'static str> + Send + Sync>;
 
 /// 服务端重启回调，仅通知主循环触发优雅退出以便守护进程拉起
 /// Server restart callback that notifies the main loop to exit gracefully so a supervisor can restart it
@@ -4135,6 +4159,16 @@ impl WebApp {
                 settings
                     .entry("web_tls_key".to_owned())
                     .or_insert_with(|| serde_json::Value::String(default_web_tls_key));
+                for key in ["http_tls_cert", "http_tls_key", "ws_tls_cert", "ws_tls_key"] {
+                    settings
+                        .entry(key.to_owned())
+                        .or_insert_with(|| serde_json::Value::String(String::new()));
+                }
+                settings
+                    .entry("tls_reload_interval_seconds".to_owned())
+                    .or_insert_with(|| {
+                        serde_json::Value::from(DEFAULT_TLS_RELOAD_INTERVAL_SECONDS)
+                    });
                 self.json_response(200, &SettingsBody { ok: true, settings })
             }
             Err(error) => {
@@ -4163,24 +4197,46 @@ impl WebApp {
             encoded.insert(key.clone(), stored);
         }
         if !encoded.is_empty() {
-            if encoded.contains_key("web_tls_cert") || encoded.contains_key("web_tls_key") {
-                let current = self.store.all_settings().unwrap_or_default();
-                let resolve_tls = |key: &str| {
-                    encoded
-                        .get(key)
-                        .or_else(|| current.get(key))
-                        .map(|raw| raw.trim())
-                        .unwrap_or("")
-                };
-                let cert_empty = resolve_tls("web_tls_cert").is_empty();
-                let key_empty = resolve_tls("web_tls_key").is_empty();
-                if cert_empty != key_empty {
-                    return self.api_error(400, "web_tls_pair_required");
+            let current_for_tls = if encoded.contains_key("web_tls_cert")
+                || encoded.contains_key("web_tls_key")
+                || encoded.contains_key("http_tls_cert")
+                || encoded.contains_key("http_tls_key")
+                || encoded.contains_key("ws_tls_cert")
+                || encoded.contains_key("ws_tls_key")
+                || encoded.contains_key("tls_reload_interval_seconds")
+            {
+                self.store.all_settings().unwrap_or_default()
+            } else {
+                BTreeMap::new()
+            };
+            for (cert_key, key_key, err_code) in [
+                ("web_tls_cert", "web_tls_key", "web_tls_pair_required"),
+                ("http_tls_cert", "http_tls_key", "http_tls_pair_required"),
+                ("ws_tls_cert", "ws_tls_key", "ws_tls_pair_required"),
+            ] {
+                if encoded.contains_key(cert_key) || encoded.contains_key(key_key) {
+                    let resolve_tls = |key: &str| {
+                        encoded
+                            .get(key)
+                            .or_else(|| current_for_tls.get(key))
+                            .map(|raw| raw.trim())
+                            .unwrap_or("")
+                    };
+                    let cert_empty = resolve_tls(cert_key).is_empty();
+                    let key_empty = resolve_tls(key_key).is_empty();
+                    if cert_empty != key_empty {
+                        return self.api_error(400, err_code);
+                    }
                 }
             }
             let report_listen_changed = encoded.contains_key("http_listen")
                 || encoded.contains_key("ws_listen")
-                || encoded.contains_key("tcp_listen");
+                || encoded.contains_key("tcp_listen")
+                || encoded.contains_key("http_tls_cert")
+                || encoded.contains_key("http_tls_key")
+                || encoded.contains_key("ws_tls_cert")
+                || encoded.contains_key("ws_tls_key")
+                || encoded.contains_key("tls_reload_interval_seconds");
             if report_listen_changed {
                 let reloader = self
                     .reload_report_listeners
@@ -4204,12 +4260,37 @@ impl WebApp {
                             fallback
                         }
                     };
+                    let resolve_opt_path = |key: &str| {
+                        let raw = encoded
+                            .get(key)
+                            .or_else(|| current.get(key))
+                            .map(|v| v.trim())
+                            .unwrap_or("");
+                        if raw.is_empty() {
+                            None
+                        } else {
+                            Some(raw.to_owned())
+                        }
+                    };
+                    let reload_interval_seconds = encoded
+                        .get("tls_reload_interval_seconds")
+                        .or_else(|| current.get("tls_reload_interval_seconds"))
+                        .and_then(|raw| raw.parse::<u64>().ok())
+                        .filter(|secs| (10..=86_400).contains(secs))
+                        .unwrap_or(DEFAULT_TLS_RELOAD_INTERVAL_SECONDS);
                     let target = ReportListenAddrs {
                         http: resolve("http_listen", defaults.http),
                         ws: resolve("ws_listen", defaults.ws),
                         tcp: resolve("tcp_listen", defaults.tcp),
                     };
-                    if let Err(code) = reloader(target) {
+                    let tls_config = ReportTlsConfig {
+                        http_cert: resolve_opt_path("http_tls_cert"),
+                        http_key: resolve_opt_path("http_tls_key"),
+                        ws_cert: resolve_opt_path("ws_tls_cert"),
+                        ws_key: resolve_opt_path("ws_tls_key"),
+                        reload_interval_seconds,
+                    };
+                    if let Err(code) = reloader(target, tls_config) {
                         return self.api_error(400, code);
                     }
                 }
@@ -5594,6 +5675,7 @@ enum SettingKind {
     Bool,
     Interval,
     OfflineAfter,
+    TlsReloadInterval,
     Locale,
     Links,
     LogoUrl,
@@ -5631,6 +5713,7 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         | "show_version" => Some(SettingKind::Bool),
         "fetch_interval_ms" => Some(SettingKind::Interval),
         "offline_after_seconds" => Some(SettingKind::OfflineAfter),
+        "tls_reload_interval_seconds" => Some(SettingKind::TlsReloadInterval),
         "font_family" => Some(SettingKind::FontFamily),
         "theme_color" => Some(SettingKind::Color),
         "size_unit" => Some(SettingKind::SizeUnit),
@@ -5638,7 +5721,8 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         "report_http_url" | "report_ws_url" | "report_tcp_url" => Some(SettingKind::ReportUrl),
         "report_channels" => Some(SettingKind::ReportChannels),
         "web_listen" | "http_listen" | "ws_listen" | "tcp_listen" => Some(SettingKind::SocketAddr),
-        "web_tls_cert" | "web_tls_key" => Some(SettingKind::FilePath),
+        "web_tls_cert" | "web_tls_key" | "http_tls_cert" | "http_tls_key" | "ws_tls_cert"
+        | "ws_tls_key" => Some(SettingKind::FilePath),
         "custom_css" | "custom_html" => Some(SettingKind::CustomCode),
         _ => None,
     }
@@ -5670,6 +5754,10 @@ fn encode_setting(key: &str, value: &serde_json::Value) -> Option<String> {
         SettingKind::OfflineAfter => value
             .as_u64()
             .filter(|seconds| (5..=3600).contains(seconds))
+            .map(|seconds| seconds.to_string()),
+        SettingKind::TlsReloadInterval => value
+            .as_u64()
+            .filter(|seconds| (10..=86_400).contains(seconds))
             .map(|seconds| seconds.to_string()),
         SettingKind::Locale => value
             .as_str()
@@ -5773,6 +5861,7 @@ fn decode_settings(
                 SettingKind::ReportUrl
                     | SettingKind::ReportChannels
                     | SettingKind::OfflineAfter
+                    | SettingKind::TlsReloadInterval
                     | SettingKind::SocketAddr
                     | SettingKind::FilePath
             )
@@ -5790,6 +5879,11 @@ fn decode_settings(
                 .parse::<u64>()
                 .ok()
                 .filter(|seconds| (5..=3600).contains(seconds))
+                .map(serde_json::Value::from),
+            SettingKind::TlsReloadInterval => stored
+                .parse::<u64>()
+                .ok()
+                .filter(|seconds| (10..=86_400).contains(seconds))
                 .map(serde_json::Value::from),
             SettingKind::Locale
             | SettingKind::Text(_)
@@ -9045,7 +9139,12 @@ mod tests {
                 "ws_listen": "",
                 "tcp_listen": "",
                 "web_tls_cert": "",
-                "web_tls_key": ""
+                "web_tls_key": "",
+                "http_tls_cert": "",
+                "http_tls_key": "",
+                "ws_tls_cert": "",
+                "ws_tls_key": "",
+                "tls_reload_interval_seconds": super::DEFAULT_TLS_RELOAD_INTERVAL_SECONDS
             }))
         );
 
@@ -9858,7 +9957,12 @@ mod tests {
                 "ws_listen": "",
                 "tcp_listen": "",
                 "web_tls_cert": "",
-                "web_tls_key": ""
+                "web_tls_key": "",
+                "http_tls_cert": "",
+                "http_tls_key": "",
+                "ws_tls_cert": "",
+                "ws_tls_key": "",
+                "tls_reload_interval_seconds": super::DEFAULT_TLS_RELOAD_INTERVAL_SECONDS
             }))
         );
         assert_eq!(
