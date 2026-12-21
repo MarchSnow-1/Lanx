@@ -2,25 +2,22 @@
 // Theme & style page: manages logo, links, font, theme color, fetch interval, display switches, and custom CSS/frontend HTML with auto-save
 
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
-import {
-	saveAdminSettings,
-	saveAdminSettingsPatch,
-} from "@/admin/api/settings";
+import { saveAdminSettingsPatch } from "@/admin/api/settings";
 import { Field } from "@/admin/components/field";
 import { InfoTooltip } from "@/admin/components/info-tooltip";
-import {
-	SaveStatusIndicator,
-	useSaveStatus,
-} from "@/admin/components/save-status";
+import { SaveStatusIndicator } from "@/admin/components/save-status";
 import { SettingsTab } from "@/admin/components/settings-tab";
 import { Button } from "@/admin/components/ui/button";
 import { Checkbox } from "@/admin/components/ui/checkbox";
 import { Input } from "@/admin/components/ui/input";
 import { Label } from "@/admin/components/ui/label";
 import { Textarea } from "@/admin/components/ui/textarea";
-import { useAdminSettings } from "@/admin/hooks/useSettings";
+import {
+	type AutoSaveValidationResult,
+	useAutoSaveSettings,
+} from "@/admin/hooks/useAutoSaveSettings";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import {
@@ -60,42 +57,12 @@ function isSafeFontFamily(value: string): boolean {
 	);
 }
 
-const AUTO_SAVE_DEBOUNCE_MS = 800;
-
 export default function FrontendManagerPage() {
 	const { t } = useAdminTranslation();
-	const { settings, error, updateSettings } = useAdminSettings();
-	const [form, setForm] = useState<AdminSettings>(settings);
-	const [errors, setErrors] = useState<ThemeStyleErrors>({});
-	const [generalError, setGeneralError] = useState<string | null>(null);
 	const [savingCustom, setSavingCustom] = useState(false);
-	const saveStatus = useSaveStatus();
-	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const inputVersionRef = useRef(0);
-	const latestSavedVersionRef = useRef(0);
-	const lastAutoSavedRef = useRef<AdminSettings | null>(null);
-
-	useEffect(() => {
-		// 自动保存回传的配置不再覆盖正在输入的表单，避免 trim 或在途请求吞字与吞空格
-		// Do not overwrite the active form with auto-save responses so trimming or in-flight requests do not drop characters or spaces
-		if (settings === lastAutoSavedRef.current) return;
-		setForm(settings);
-	}, [settings]);
-
-	useEffect(() => {
-		if (error) {
-			setGeneralError(adminErrorMessage(error));
-		}
-	}, [error]);
-
-	useEffect(() => {
-		return () => {
-			if (debounceRef.current) clearTimeout(debounceRef.current);
-		};
-	}, []);
 
 	const validate = useCallback(
-		(candidate: AdminSettings): { valid: boolean; next: AdminSettings } => {
+		(candidate: AdminSettings): AutoSaveValidationResult<ThemeStyleErrors> => {
 			const nextErrors: ThemeStyleErrors = {};
 			const logoUrl = candidate.logo_url.trim();
 			const fontFamily = candidate.font_family.trim();
@@ -125,9 +92,8 @@ export default function FrontendManagerPage() {
 			if (!Number.isInteger(interval) || interval < 1000 || interval > 60000) {
 				nextErrors.fetch_interval_ms = t("Admin.ValidationFetchInterval");
 			}
-			setErrors(nextErrors);
 			return {
-				valid: Object.keys(nextErrors).length === 0,
+				errors: nextErrors,
 				next: {
 					...candidate,
 					logo_url: logoUrl,
@@ -141,54 +107,19 @@ export default function FrontendManagerPage() {
 		[t],
 	);
 
-	const persist = useCallback(
-		async (candidate: AdminSettings, version: number) => {
-			setGeneralError(null);
-			const { valid, next } = validate(candidate);
-			if (!valid) {
-				saveStatus.markIdle();
-				return;
-			}
-			saveStatus.markSaving();
-			try {
-				const saved = await saveAdminSettings(next);
-				if (version < latestSavedVersionRef.current) return;
-				latestSavedVersionRef.current = version;
-				lastAutoSavedRef.current = saved;
-				updateSettings(saved);
-				saveStatus.markSaved();
-			} catch (err) {
-				saveStatus.markIdle();
-				const message = adminErrorMessage(err);
-				setGeneralError(message);
-				toast.error(message);
-			}
-		},
-		[saveStatus, updateSettings, validate],
-	);
-
-	const scheduleSave = (candidate: AdminSettings, immediate = false) => {
-		inputVersionRef.current += 1;
-		const version = inputVersionRef.current;
-		if (debounceRef.current) clearTimeout(debounceRef.current);
-		if (immediate) {
-			void persist(candidate, version);
-			return;
-		}
-		debounceRef.current = setTimeout(() => {
-			void persist(candidate, version);
-		}, AUTO_SAVE_DEBOUNCE_MS);
-	};
-
-	const update = <K extends keyof AdminSettings>(
-		key: K,
-		value: AdminSettings[K],
-		immediate = false,
-	) => {
-		const next = { ...form, [key]: value };
-		setForm(next);
-		scheduleSave(next, immediate);
-	};
+	const {
+		settings,
+		updateSettings,
+		form,
+		setForm,
+		errors,
+		setErrors,
+		generalError,
+		setGeneralError,
+		saveStatus,
+		scheduleSave,
+		update,
+	} = useAutoSaveSettings<ThemeStyleErrors>({ validate });
 
 	const customDirty =
 		form.custom_css !== settings.custom_css ||
