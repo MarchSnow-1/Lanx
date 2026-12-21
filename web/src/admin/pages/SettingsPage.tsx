@@ -1,7 +1,16 @@
 // 系统设置页：管理站点标题、描述、单位制与 Agent 上报渠道地址，修改后自动保存
 // Settings page: manages site title, description, display units, and agent report channel addresses with auto-save
 
-import { AlertTriangle, Loader2, RotateCw, X } from "lucide-react";
+import {
+	AlertTriangle,
+	ArrowDown,
+	ArrowUp,
+	Loader2,
+	Plus,
+	RotateCw,
+	Trash2,
+	X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -36,6 +45,12 @@ import {
 import { Textarea } from "@/admin/components/ui/textarea";
 import { useAdminSettings } from "@/admin/hooks/useSettings";
 import { adminErrorMessage } from "@/admin/lib/errors";
+import {
+	detectChannelBadge,
+	isValidReportChannelUrl,
+	MAX_REPORT_CHANNELS,
+	resolveReportChannels,
+} from "@/admin/lib/report-channels";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import type { AdminSettings } from "@/admin/types/admin";
 
@@ -45,6 +60,7 @@ interface SettingsErrors {
 	report_http_url?: string;
 	report_ws_url?: string;
 	report_tcp_url?: string;
+	report_channels?: string;
 	web_listen?: string;
 	web_tls_cert?: string;
 	web_tls_key?: string;
@@ -93,6 +109,9 @@ export default function SettingsPage() {
 	const [savingReportListeners, setSavingReportListeners] = useState(false);
 	const [restartOpen, setRestartOpen] = useState(false);
 	const [restarting, setRestarting] = useState(false);
+	const [channelList, setChannelList] = useState<string[]>(() =>
+		resolveReportChannels(settings),
+	);
 	const saveStatus = useSaveStatus();
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const inputVersionRef = useRef(0);
@@ -104,6 +123,7 @@ export default function SettingsPage() {
 		// Do not overwrite the active form with auto-save responses so trimming or in-flight requests do not drop characters or spaces
 		if (settings === lastAutoSavedRef.current) return;
 		setForm(settings);
+		setChannelList(resolveReportChannels(settings));
 	}, [settings]);
 
 	useEffect(() => {
@@ -126,6 +146,9 @@ export default function SettingsPage() {
 			const reportHttpUrl = candidate.report_http_url.trim();
 			const reportWsUrl = candidate.report_ws_url.trim();
 			const reportTcpUrl = candidate.report_tcp_url.trim();
+			const normalizedChannels = candidate.report_channels
+				.map((item) => item.trim())
+				.filter((item) => item.length > 0);
 			const webListen = candidate.web_listen.trim();
 			const httpListen = candidate.http_listen.trim();
 			const wsListen = candidate.ws_listen.trim();
@@ -160,6 +183,12 @@ export default function SettingsPage() {
 			) {
 				nextErrors.report_tcp_url = t("Admin.ValidationReportTcpUrl");
 			}
+			if (
+				normalizedChannels.length > MAX_REPORT_CHANNELS ||
+				normalizedChannels.some((url) => !isValidReportChannelUrl(url))
+			) {
+				nextErrors.report_channels = t("Admin.ValidationReportChannelUrl");
+			}
 			if (webListen.length > 0 && !isSocketAddr(webListen)) {
 				nextErrors.web_listen = t("Admin.ValidationSocketAddr");
 			}
@@ -192,6 +221,7 @@ export default function SettingsPage() {
 					report_http_url: reportHttpUrl,
 					report_ws_url: reportWsUrl,
 					report_tcp_url: reportTcpUrl,
+					report_channels: normalizedChannels,
 					web_listen: webListen,
 					http_listen: httpListen,
 					ws_listen: wsListen,
@@ -389,29 +419,41 @@ export default function SettingsPage() {
 		},
 	];
 
-	const reportChannelRows = [
-		{
-			key: "report_http_url" as const,
-			badge: "HTTP",
-			label: t("Admin.ReportHttpUrl"),
-			placeholder: "https://example.com:9528",
-			testId: "admin-setting-report-http-url",
-		},
-		{
-			key: "report_ws_url" as const,
-			badge: "WS",
-			label: t("Admin.ReportWsUrl"),
-			placeholder: "wss://example.com:9528",
-			testId: "admin-setting-report-ws-url",
-		},
-		{
-			key: "report_tcp_url" as const,
-			badge: "TCP",
-			label: t("Admin.ReportTcpUrl"),
-			placeholder: "tcp://example.com:9531",
-			testId: "admin-setting-report-tcp-url",
-		},
-	];
+	const commitChannelList = (nextList: string[], immediate = false) => {
+		setChannelList(nextList);
+		const normalized = nextList
+			.map((item) => item.trim())
+			.filter((item) => item.length > 0);
+		const nextForm = { ...form, report_channels: normalized };
+		setForm(nextForm);
+		scheduleSave(nextForm, immediate);
+	};
+
+	const addChannel = () => {
+		if (channelList.length >= MAX_REPORT_CHANNELS) return;
+		setChannelList((current) => [...current, ""]);
+	};
+
+	const updateChannel = (index: number, value: string) => {
+		const nextList = channelList.map((item, idx) =>
+			idx === index ? value : item,
+		);
+		commitChannelList(nextList, false);
+	};
+
+	const moveChannel = (index: number, delta: -1 | 1) => {
+		const target = index + delta;
+		if (target < 0 || target >= channelList.length) return;
+		const nextList = [...channelList];
+		const [moved] = nextList.splice(index, 1);
+		nextList.splice(target, 0, moved);
+		commitChannelList(nextList, true);
+	};
+
+	const removeChannel = (index: number) => {
+		const nextList = channelList.filter((_, idx) => idx !== index);
+		commitChannelList(nextList, true);
+	};
 
 	return (
 		<div className="px-3">
@@ -755,27 +797,100 @@ export default function SettingsPage() {
 					className="border-t pt-4 space-y-4"
 					data-testid="admin-setting-report-channels"
 				>
-					<div className="flex items-center gap-2">
-						<h3 className="text-sm font-medium text-foreground">
-							{t("Admin.ReportChannels")}
-						</h3>
-						<span className="text-xs text-muted-foreground">
-							{t("Admin.InstallCommandOnly")}
-						</span>
-						<InfoTooltip content={t("Admin.ReportChannelsHint")} />
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<div className="flex items-center gap-2">
+							<h3 className="text-sm font-medium text-foreground">
+								{t("Admin.ReportChannels")}
+							</h3>
+							<span className="text-xs text-muted-foreground">
+								{t("Admin.InstallCommandOnly")}
+							</span>
+							<InfoTooltip content={t("Admin.ReportChannelsHint")} />
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							data-testid="admin-setting-report-channel-add"
+							disabled={channelList.length >= MAX_REPORT_CHANNELS}
+							onClick={addChannel}
+							className="h-8 gap-1.5"
+						>
+							<Plus className="h-3.5 w-3.5" aria-hidden="true" />
+							<span>{t("Admin.AddReportChannel")}</span>
+						</Button>
 					</div>
-					<div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-						{reportChannelRows.map((row) => (
-							<Field key={row.key} label={row.label} error={errors[row.key]}>
-								<Input
-									data-testid={row.testId}
-									placeholder={row.placeholder}
-									value={form[row.key]}
-									onChange={(event) => update(row.key, event.target.value)}
-								/>
-							</Field>
-						))}
-					</div>
+					{channelList.length === 0 ? (
+						<p className="text-xs text-muted-foreground">
+							{t("Admin.ReportChannelsEmpty")}
+						</p>
+					) : (
+						<div className="space-y-2">
+							{channelList.map((url, index) => (
+								<div
+									key={`report-channel-${index}`}
+									className="flex items-center gap-2"
+									data-testid={`admin-setting-report-channel-row-${index}`}
+								>
+									<span className="w-6 shrink-0 text-center font-mono text-xs text-muted-foreground">
+										{index + 1}
+									</span>
+									<span className="inline-flex h-9 w-14 shrink-0 items-center justify-center rounded-md border bg-muted/40 font-mono text-[11px] font-medium text-muted-foreground">
+										{detectChannelBadge(url)}
+									</span>
+									<Input
+										className="h-9 min-w-0 flex-1 font-mono text-xs"
+										data-testid={`admin-setting-report-channel-input-${index}`}
+										placeholder="https://example.com:9528"
+										value={url}
+										onChange={(event) =>
+											updateChannel(index, event.target.value)
+										}
+									/>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										className="h-8 w-8 shrink-0"
+										aria-label={t("Admin.MoveUp")}
+										data-testid={`admin-setting-report-channel-up-${index}`}
+										disabled={index === 0}
+										onClick={() => moveChannel(index, -1)}
+									>
+										<ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+									</Button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										className="h-8 w-8 shrink-0"
+										aria-label={t("Admin.MoveDown")}
+										data-testid={`admin-setting-report-channel-down-${index}`}
+										disabled={index === channelList.length - 1}
+										onClick={() => moveChannel(index, 1)}
+									>
+										<ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+									</Button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+										aria-label={t("Delete")}
+										data-testid={`admin-setting-report-channel-remove-${index}`}
+										onClick={() => removeChannel(index)}
+									>
+										<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+									</Button>
+								</div>
+							))}
+						</div>
+					)}
+					{errors.report_channels ? (
+						<p role="alert" className="text-xs font-medium text-destructive">
+							{errors.report_channels}
+						</p>
+					) : null}
 				</div>
 
 				<Dialog open={restartOpen} onOpenChange={setRestartOpen}>

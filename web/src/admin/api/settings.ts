@@ -152,6 +152,12 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.report_tcp_url,
 			DEFAULT_ADMIN_SETTINGS.report_tcp_url,
 		),
+		report_channels: Array.isArray(record.report_channels)
+			? record.report_channels
+					.filter((item): item is string => typeof item === "string")
+					.map((item) => item.trim())
+					.filter((item) => item.length > 0)
+			: DEFAULT_ADMIN_SETTINGS.report_channels,
 		custom_css: asString(record.custom_css, DEFAULT_ADMIN_SETTINGS.custom_css),
 		custom_html: asString(
 			record.custom_html,

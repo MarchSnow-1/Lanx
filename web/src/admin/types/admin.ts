@@ -294,6 +294,7 @@ export interface AdminSettings {
 	report_http_url: string;
 	report_ws_url: string;
 	report_tcp_url: string;
+	report_channels: string[];
 	custom_css: string;
 	custom_html: string;
 	web_listen: string;
@@ -332,6 +333,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	report_http_url: "",
 	report_ws_url: "",
 	report_tcp_url: "",
+	report_channels: [],
 	custom_css: "",
 	custom_html: "",
 	web_listen: "",
