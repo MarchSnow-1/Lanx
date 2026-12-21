@@ -23,12 +23,6 @@ use crate::config::{Config, ConfigError};
 use crate::probe::{ProbeEngine, ResultBuffer};
 use crate::region::{RegionCache, TraceSnapshot};
 
-/// 首次失败后的重连等待秒数
-/// Wait in seconds before the first reconnect after a failure
-const INITIAL_BACKOFF_SECONDS: u64 = 1;
-/// 重连等待秒数的上限
-/// Upper bound in seconds for the reconnect wait
-const MAX_BACKOFF_SECONDS: u64 = 60;
 /// 单次地区探测的总超时秒数，给加密 DNS 解析与 trace 请求留出回退余量
 /// Total timeout in seconds for one region fetch, leaving fallback headroom for encrypted DNS resolution and the trace request
 const REGION_FETCH_TIMEOUT_SECONDS: u64 = 10;
@@ -174,7 +168,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
     };
     let server_urls = config.server_urls();
     eprintln!(
-        "lanx-agent: starting: version={} config={} server={} servers={} agent_id={} interval_seconds={} timeout_seconds={} allow_insecure={} region={} dns_resolvers={} ca_cert={} tls={}",
+        "lanx-agent: starting: version={} config={} server={} servers={} agent_id={} interval_seconds={} timeout_seconds={} backoff={}..{}x{} allow_insecure={} region={} dns_resolvers={} ca_cert={} tls={}",
         agent_version(),
         config_path.display(),
         config.server,
@@ -182,6 +176,9 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
         config.agent_id,
         config.interval_seconds,
         config.timeout_seconds,
+        config.backoff_initial_seconds,
+        config.backoff_max_seconds,
+        config.backoff_multiplier,
         config.allow_insecure,
         region_state,
         config.dns_resolvers.len(),
@@ -200,7 +197,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
     let host_details = collector.host_details();
     let mut failover = FailoverState::new(server_urls);
     let mut client: Option<Client> = None;
-    let mut backoff_seconds = INITIAL_BACKOFF_SECONDS;
+    let mut backoff_seconds = config.backoff_initial_seconds;
     // 容器中作为 PID 1 运行时内核会忽略未安装处理函数的 SIGTERM，这里显式注册退出标记
     // The kernel ignores SIGTERM without an installed handler when running as PID 1 in a container, so register an explicit shutdown flag
     let shutdown = Arc::new(AtomicBool::new(false));
@@ -256,7 +253,11 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                 if !sleep_interruptible(Duration::from_secs(backoff_seconds), &shutdown) {
                     break;
                 }
-                backoff_seconds = next_backoff(backoff_seconds);
+                backoff_seconds = next_backoff(
+                    backoff_seconds,
+                    config.backoff_multiplier,
+                    config.backoff_max_seconds,
+                );
                 continue;
             }
         } else if failover.should_probe_failback() {
@@ -326,7 +327,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                 }
                 probe_engine.update_actions(result_buffer.generation(), actions);
                 failover.record_success();
-                backoff_seconds = INITIAL_BACKOFF_SECONDS;
+                backoff_seconds = config.backoff_initial_seconds;
             }
             Err(error) => {
                 eprintln!("lanx-agent: report failed: {error}; reconnecting in {backoff_seconds}s");
@@ -339,7 +340,11 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                 if !sleep_interruptible(Duration::from_secs(backoff_seconds), &shutdown) {
                     break;
                 }
-                backoff_seconds = next_backoff(backoff_seconds);
+                backoff_seconds = next_backoff(
+                    backoff_seconds,
+                    config.backoff_multiplier,
+                    config.backoff_max_seconds,
+                );
             }
         }
     }
@@ -363,10 +368,18 @@ fn sleep_interruptible(duration: Duration, shutdown: &AtomicBool) -> bool {
     !shutdown.load(Ordering::Relaxed)
 }
 
-/// 计算下一次退避等待秒数，逐次倍增并封顶在 MAX_BACKOFF_SECONDS
-/// Compute the next backoff wait in seconds, doubling each time and capping at MAX_BACKOFF_SECONDS
-fn next_backoff(seconds: u64) -> u64 {
-    seconds.saturating_mul(2).min(MAX_BACKOFF_SECONDS)
+/// 按配置系数计算下一次退避等待秒数并封顶在 max_seconds
+/// Compute the next backoff wait in seconds using the configured multiplier and cap it at max_seconds
+fn next_backoff(seconds: u64, multiplier: f64, max_seconds: u64) -> u64 {
+    if !multiplier.is_finite() || multiplier <= 1.0 {
+        return seconds.min(max_seconds);
+    }
+    let scaled = (seconds as f64 * multiplier).ceil();
+    if !scaled.is_finite() || scaled >= max_seconds as f64 {
+        max_seconds
+    } else {
+        (scaled as u64).max(seconds).min(max_seconds)
+    }
 }
 
 /// 读取当前 Unix 毫秒时间戳，时钟早于纪元或超出范围时返回固定文案
@@ -458,11 +471,14 @@ mod tests {
 
     #[test]
     fn next_backoff_doubles_and_caps() {
-        assert_eq!(next_backoff(1), 2);
-        assert_eq!(next_backoff(2), 4);
-        assert_eq!(next_backoff(32), 60);
-        assert_eq!(next_backoff(60), 60);
-        assert_eq!(next_backoff(u64::MAX), 60);
+        assert_eq!(next_backoff(1, 1.5, 10), 2);
+        assert_eq!(next_backoff(2, 1.5, 10), 3);
+        assert_eq!(next_backoff(3, 1.5, 10), 5);
+        assert_eq!(next_backoff(5, 1.5, 10), 8);
+        assert_eq!(next_backoff(8, 1.5, 10), 10);
+        assert_eq!(next_backoff(10, 1.5, 10), 10);
+        assert_eq!(next_backoff(3, 1.0, 10), 3);
+        assert_eq!(next_backoff(u64::MAX, 1.5, 10), 10);
     }
 
     #[test]

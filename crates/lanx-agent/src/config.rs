@@ -30,6 +30,30 @@ pub const MIN_TIMEOUT_SECONDS: u64 = 1;
 /// timeout_seconds 允许的最大值
 /// Maximum allowed value of timeout_seconds
 pub const MAX_TIMEOUT_SECONDS: u64 = 60;
+/// backoff_initial_seconds 未配置时使用的默认值
+/// Default value used when backoff_initial_seconds is not configured
+pub const DEFAULT_BACKOFF_INITIAL_SECONDS: u64 = 1;
+/// backoff_max_seconds 未配置时使用的默认值
+/// Default value used when backoff_max_seconds is not configured
+pub const DEFAULT_BACKOFF_MAX_SECONDS: u64 = 10;
+/// backoff_multiplier 未配置时使用的默认值
+/// Default value used when backoff_multiplier is not configured
+pub const DEFAULT_BACKOFF_MULTIPLIER: f64 = 1.5;
+/// 退避秒数允许的最小值
+/// Minimum allowed value for backoff seconds
+pub const MIN_BACKOFF_SECONDS: u64 = 1;
+/// backoff_initial_seconds 允许的最大值
+/// Maximum allowed value of backoff_initial_seconds
+pub const MAX_BACKOFF_INITIAL_SECONDS: u64 = 60;
+/// backoff_max_seconds 允许的最大值
+/// Maximum allowed value of backoff_max_seconds
+pub const MAX_BACKOFF_MAX_SECONDS: u64 = 3600;
+/// backoff_multiplier 允许的最小值
+/// Minimum allowed value of backoff_multiplier
+pub const MIN_BACKOFF_MULTIPLIER: f64 = 1.0;
+/// backoff_multiplier 允许的最大值
+/// Maximum allowed value of backoff_multiplier
+pub const MAX_BACKOFF_MULTIPLIER: f64 = 10.0;
 /// 配置文件允许读取的最大字节数
 /// Maximum number of bytes read from the configuration file
 pub const MAX_CONFIG_FILE_BYTES: u64 = 1024 * 1024;
@@ -73,6 +97,15 @@ pub struct Config {
     /// 连接层单次操作的绝对总期限秒数
     /// Absolute total deadline in seconds for one connection-layer operation
     pub timeout_seconds: u64,
+    /// 首次重连失败后的退避等待秒数
+    /// Initial backoff wait in seconds after a reconnect failure
+    pub backoff_initial_seconds: u64,
+    /// 重连退避等待秒数的上限
+    /// Upper bound in seconds for reconnect backoff waits
+    pub backoff_max_seconds: u64,
+    /// 每次重连失败后的退避倍增系数
+    /// Backoff multiplier applied after each reconnect failure
+    pub backoff_multiplier: f64,
     /// 是否允许以明文 http、ws 或 tcp 连接非回环主机
     /// Whether plaintext http, ws or tcp connections to non-loopback hosts are allowed
     pub allow_insecure: bool,
@@ -108,6 +141,9 @@ impl fmt::Debug for Config {
             .field("token", &"<redacted>")
             .field("interval_seconds", &self.interval_seconds)
             .field("timeout_seconds", &self.timeout_seconds)
+            .field("backoff_initial_seconds", &self.backoff_initial_seconds)
+            .field("backoff_max_seconds", &self.backoff_max_seconds)
+            .field("backoff_multiplier", &self.backoff_multiplier)
             .field("allow_insecure", &self.allow_insecure)
             .field("region", &self.region)
             .field("dns_resolvers", &self.dns_resolvers)
@@ -277,6 +313,12 @@ struct RawConfig {
     interval_seconds: u64,
     #[serde(default = "default_timeout_seconds")]
     timeout_seconds: u64,
+    #[serde(default = "default_backoff_initial_seconds")]
+    backoff_initial_seconds: u64,
+    #[serde(default = "default_backoff_max_seconds")]
+    backoff_max_seconds: u64,
+    #[serde(default = "default_backoff_multiplier")]
+    backoff_multiplier: f64,
     #[serde(default)]
     allow_insecure: bool,
     #[serde(default)]
@@ -296,6 +338,9 @@ struct ParsedConfig {
     token: String,
     interval_seconds: u64,
     timeout_seconds: u64,
+    backoff_initial_seconds: u64,
+    backoff_max_seconds: u64,
+    backoff_multiplier: f64,
     allow_insecure: bool,
     region: Option<String>,
     dns_resolvers: Vec<String>,
@@ -323,6 +368,24 @@ fn default_interval_seconds() -> u64 {
 /// Serde default function for timeout_seconds
 fn default_timeout_seconds() -> u64 {
     DEFAULT_TIMEOUT_SECONDS
+}
+
+/// backoff_initial_seconds 的 serde 默认值函数
+/// Serde default function for backoff_initial_seconds
+fn default_backoff_initial_seconds() -> u64 {
+    DEFAULT_BACKOFF_INITIAL_SECONDS
+}
+
+/// backoff_max_seconds 的 serde 默认值函数
+/// Serde default function for backoff_max_seconds
+fn default_backoff_max_seconds() -> u64 {
+    DEFAULT_BACKOFF_MAX_SECONDS
+}
+
+/// backoff_multiplier 的 serde 默认值函数
+/// Serde default function for backoff_multiplier
+fn default_backoff_multiplier() -> f64 {
+    DEFAULT_BACKOFF_MULTIPLIER
 }
 
 /// 在 LANX_CONFIG 环境值与平台默认路径之间选择配置文件路径，非空环境值优先
@@ -528,6 +591,28 @@ fn validate_raw(raw: RawConfig) -> Result<ParsedConfig, ParseFailure> {
             rule: "must be between 1 and 60 seconds",
         });
     }
+    if !(MIN_BACKOFF_SECONDS..=MAX_BACKOFF_INITIAL_SECONDS).contains(&raw.backoff_initial_seconds) {
+        return Err(ParseFailure::Field {
+            field: "backoff_initial_seconds",
+            rule: "must be between 1 and 60 seconds",
+        });
+    }
+    if !(MIN_BACKOFF_SECONDS..=MAX_BACKOFF_MAX_SECONDS).contains(&raw.backoff_max_seconds)
+        || raw.backoff_max_seconds < raw.backoff_initial_seconds
+    {
+        return Err(ParseFailure::Field {
+            field: "backoff_max_seconds",
+            rule: "must be between backoff_initial_seconds and 3600 seconds",
+        });
+    }
+    if !raw.backoff_multiplier.is_finite()
+        || !(MIN_BACKOFF_MULTIPLIER..=MAX_BACKOFF_MULTIPLIER).contains(&raw.backoff_multiplier)
+    {
+        return Err(ParseFailure::Field {
+            field: "backoff_multiplier",
+            rule: "must be a finite number between 1.0 and 10.0",
+        });
+    }
     if raw.ca_cert.as_deref().is_some_and(str::is_empty) {
         return Err(ParseFailure::Field {
             field: "ca_cert",
@@ -561,6 +646,9 @@ fn validate_raw(raw: RawConfig) -> Result<ParsedConfig, ParseFailure> {
         token: raw.token,
         interval_seconds: raw.interval_seconds,
         timeout_seconds: raw.timeout_seconds,
+        backoff_initial_seconds: raw.backoff_initial_seconds,
+        backoff_max_seconds: raw.backoff_max_seconds,
+        backoff_multiplier: raw.backoff_multiplier,
         allow_insecure: raw.allow_insecure,
         region: raw.region,
         dns_resolvers: raw.dns_resolvers,
@@ -618,6 +706,9 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         token: parsed.token,
         interval_seconds: parsed.interval_seconds,
         timeout_seconds: parsed.timeout_seconds,
+        backoff_initial_seconds: parsed.backoff_initial_seconds,
+        backoff_max_seconds: parsed.backoff_max_seconds,
+        backoff_multiplier: parsed.backoff_multiplier,
         allow_insecure: parsed.allow_insecure,
         region: parsed.region,
         dns_resolvers: parsed.dns_resolvers,
@@ -734,6 +825,12 @@ mod tests {
         assert_eq!(parsed.token, EXAMPLE_TOKEN);
         assert_eq!(parsed.interval_seconds, DEFAULT_INTERVAL_SECONDS);
         assert_eq!(parsed.timeout_seconds, DEFAULT_TIMEOUT_SECONDS);
+        assert_eq!(
+            parsed.backoff_initial_seconds,
+            DEFAULT_BACKOFF_INITIAL_SECONDS
+        );
+        assert_eq!(parsed.backoff_max_seconds, DEFAULT_BACKOFF_MAX_SECONDS);
+        assert_eq!(parsed.backoff_multiplier, DEFAULT_BACKOFF_MULTIPLIER);
         assert!(!parsed.allow_insecure);
         assert!(parsed.region.is_none());
         assert!(parsed.dns_resolvers.is_empty());
@@ -916,6 +1013,17 @@ mod tests {
             ("interval_seconds = 3601\n", "interval_seconds"),
             ("timeout_seconds = 0\n", "timeout_seconds"),
             ("timeout_seconds = 61\n", "timeout_seconds"),
+            ("backoff_initial_seconds = 0\n", "backoff_initial_seconds"),
+            ("backoff_initial_seconds = 61\n", "backoff_initial_seconds"),
+            ("backoff_max_seconds = 0\n", "backoff_max_seconds"),
+            ("backoff_max_seconds = 3601\n", "backoff_max_seconds"),
+            (
+                "backoff_initial_seconds = 10\nbackoff_max_seconds = 5\n",
+                "backoff_max_seconds",
+            ),
+            ("backoff_multiplier = 0.9\n", "backoff_multiplier"),
+            ("backoff_multiplier = 10.1\n", "backoff_multiplier"),
+            ("backoff_multiplier = nan\n", "backoff_multiplier"),
         ];
         for (extra, expected_field) in examples {
             let failure = parse_failure(parse_config(&example_config_with(extra)));
@@ -1267,6 +1375,9 @@ mod tests {
             token: EXAMPLE_TOKEN.to_owned(),
             interval_seconds: 5,
             timeout_seconds: 5,
+            backoff_initial_seconds: DEFAULT_BACKOFF_INITIAL_SECONDS,
+            backoff_max_seconds: DEFAULT_BACKOFF_MAX_SECONDS,
+            backoff_multiplier: DEFAULT_BACKOFF_MULTIPLIER,
             allow_insecure: false,
             region: None,
             dns_resolvers: Vec::new(),

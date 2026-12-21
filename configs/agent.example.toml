@@ -33,6 +33,13 @@ token = "example-token-0123456789abcdef0123456789abcdef"
 # interval_seconds = 5
 # timeout_seconds = 5
 
+# 重连指数退避参数：初始秒数、上限秒数与倍增系数（1.0 为固定间隔；默认 1 -> 2 -> 3 -> 5 -> 8 -> 10s）
+#
+# Reconnect exponential backoff settings: initial seconds, max seconds, and multiplier (1.0 keeps a fixed wait; defaults to 1 -> 2 -> 3 -> 5 -> 8 -> 10s)
+# backoff_initial_seconds = 1
+# backoff_max_seconds = 10
+# backoff_multiplier = 1.5
+
 # 手动覆盖地区码（2..=8 位大写字母/数字）；留空时每日通过纯 IP 加密 DNS 自动探测
 #
 # Override region code (2..=8 uppercase ASCII); auto-detected daily via pure-IP encrypted DNS when unset
