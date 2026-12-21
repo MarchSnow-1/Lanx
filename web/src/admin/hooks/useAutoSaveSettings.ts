@@ -18,31 +18,31 @@ export interface AutoSaveValidationResult<TErrors> {
 
 interface UseAutoSaveSettingsOptions<TErrors extends object> {
 	validate: (candidate: AdminSettings) => AutoSaveValidationResult<TErrors>;
-	onExternalSettingsChange?: (settings: AdminSettings) => void;
 }
 
 export function useAutoSaveSettings<TErrors extends object>({
 	validate,
-	onExternalSettingsChange,
 }: UseAutoSaveSettingsOptions<TErrors>) {
 	const { settings, error, updateSettings } = useAdminSettings();
 	const [form, setForm] = useState<AdminSettings>(settings);
+	const [externalSettings, setExternalSettings] =
+		useState<AdminSettings>(settings);
 	const [errors, setErrors] = useState<TErrors>({} as TErrors);
 	const [generalError, setGeneralError] = useState<string | null>(null);
 	const saveStatus = useSaveStatus();
+	const formRef = useRef<AdminSettings>(settings);
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const inputVersionRef = useRef(0);
 	const latestSavedVersionRef = useRef(0);
 	const lastAutoSavedRef = useRef<AdminSettings | null>(null);
-	const onExternalChangeRef = useRef(onExternalSettingsChange);
-	onExternalChangeRef.current = onExternalSettingsChange;
+	formRef.current = form;
 
 	useEffect(() => {
 		// 自动保存回传的配置不再覆盖正在输入的表单，避免 trim 或在途请求吞字与吞空格
 		// Do not overwrite the active form with auto-save responses so trimming or in-flight requests do not drop characters or spaces
 		if (settings === lastAutoSavedRef.current) return;
 		setForm(settings);
-		onExternalChangeRef.current?.(settings);
+		setExternalSettings(settings);
 	}, [settings]);
 
 	useEffect(() => {
@@ -106,17 +106,17 @@ export function useAutoSaveSettings<TErrors extends object>({
 			value: AdminSettings[K],
 			immediate = false,
 		) => {
-			setForm((prev) => {
-				const next = { ...prev, [key]: value };
-				scheduleSave(next, immediate);
-				return next;
-			});
+			const next = { ...formRef.current, [key]: value };
+			formRef.current = next;
+			setForm(next);
+			scheduleSave(next, immediate);
 		},
 		[scheduleSave],
 	);
 
 	return {
 		settings,
+		externalSettings,
 		updateSettings,
 		form,
 		setForm,

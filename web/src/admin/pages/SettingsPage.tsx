@@ -1,7 +1,7 @@
 // 系统设置页：管理站点标题、描述、单位制、WebUI 服务、上报监听与上报渠道列表
 // Settings page: manages site title, description, display units, WebUI service, report listeners, and report channels
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Field } from "@/admin/components/field";
 import { SaveStatusIndicator } from "@/admin/components/save-status";
 import { SettingsTab } from "@/admin/components/settings-tab";
@@ -36,7 +36,6 @@ import { WebServiceSection } from "./settings/WebServiceSection";
 
 export default function SettingsPage() {
 	const { t } = useAdminTranslation();
-	const [channelList, setChannelList] = useState<string[]>([]);
 
 	const validate = useCallback(
 		(candidate: AdminSettings): AutoSaveValidationResult<SettingsErrors> => {
@@ -134,6 +133,7 @@ export default function SettingsPage() {
 
 	const {
 		settings,
+		externalSettings,
 		updateSettings,
 		form,
 		setForm,
@@ -146,9 +146,15 @@ export default function SettingsPage() {
 		update,
 	} = useAutoSaveSettings<SettingsErrors>({
 		validate,
-		onExternalSettingsChange: (next) =>
-			setChannelList(resolveReportChannels(next)),
 	});
+
+	const [channelList, setChannelList] = useState<string[]>(() =>
+		resolveReportChannels(externalSettings),
+	);
+
+	useEffect(() => {
+		setChannelList(resolveReportChannels(externalSettings));
+	}, [externalSettings]);
 
 	const commitChannelList = (nextList: string[], immediate = false) => {
 		setChannelList(nextList);
