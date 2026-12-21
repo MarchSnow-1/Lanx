@@ -300,6 +300,11 @@ export interface AdminSettings {
 	web_listen: string;
 	web_tls_cert: string;
 	web_tls_key: string;
+	http_tls_cert: string;
+	http_tls_key: string;
+	ws_tls_cert: string;
+	ws_tls_key: string;
+	tls_reload_interval_seconds: number;
 	http_listen: string;
 	ws_listen: string;
 	tcp_listen: string;
@@ -339,6 +344,11 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	web_listen: "",
 	web_tls_cert: "",
 	web_tls_key: "",
+	http_tls_cert: "",
+	http_tls_key: "",
+	ws_tls_cert: "",
+	ws_tls_key: "",
+	tls_reload_interval_seconds: 3600,
 	http_listen: "",
 	ws_listen: "",
 	tcp_listen: "",

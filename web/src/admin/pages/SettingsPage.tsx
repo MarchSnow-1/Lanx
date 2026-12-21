@@ -64,6 +64,11 @@ interface SettingsErrors {
 	web_listen?: string;
 	web_tls_cert?: string;
 	web_tls_key?: string;
+	http_tls_cert?: string;
+	http_tls_key?: string;
+	ws_tls_cert?: string;
+	ws_tls_key?: string;
+	tls_reload_interval_seconds?: string;
 	http_listen?: string;
 	ws_listen?: string;
 	tcp_listen?: string;
@@ -289,7 +294,13 @@ export default function SettingsPage() {
 	const reportListenersDirty =
 		form.http_listen.trim() !== settings.http_listen.trim() ||
 		form.ws_listen.trim() !== settings.ws_listen.trim() ||
-		form.tcp_listen.trim() !== settings.tcp_listen.trim();
+		form.tcp_listen.trim() !== settings.tcp_listen.trim() ||
+		form.http_tls_cert.trim() !== settings.http_tls_cert.trim() ||
+		form.http_tls_key.trim() !== settings.http_tls_key.trim() ||
+		form.ws_tls_cert.trim() !== settings.ws_tls_cert.trim() ||
+		form.ws_tls_key.trim() !== settings.ws_tls_key.trim() ||
+		Number(form.tls_reload_interval_seconds) !==
+			Number(settings.tls_reload_interval_seconds);
 
 	const handleSaveWebService = async () => {
 		const value = form.web_listen.trim();
@@ -352,6 +363,11 @@ export default function SettingsPage() {
 		const httpListen = form.http_listen.trim();
 		const wsListen = form.ws_listen.trim();
 		const tcpListen = form.tcp_listen.trim();
+		const httpTlsCert = form.http_tls_cert.trim();
+		const httpTlsKey = form.http_tls_key.trim();
+		const wsTlsCert = form.ws_tls_cert.trim();
+		const wsTlsKey = form.ws_tls_key.trim();
+		const reloadInterval = Math.round(Number(form.tls_reload_interval_seconds));
 		const nextErrors: SettingsErrors = {};
 		if (httpListen.length > 0 && !isSocketAddr(httpListen)) {
 			nextErrors.http_listen = t("Admin.ValidationSocketAddr");
@@ -362,11 +378,35 @@ export default function SettingsPage() {
 		if (tcpListen.length > 0 && !isSocketAddr(tcpListen)) {
 			nextErrors.tcp_listen = t("Admin.ValidationSocketAddr");
 		}
+		if (httpTlsCert.length > 0 !== httpTlsKey.length > 0) {
+			const pairError = t("Admin.Error.webTlsPairRequired");
+			nextErrors.http_tls_cert = pairError;
+			nextErrors.http_tls_key = pairError;
+		}
+		if (wsTlsCert.length > 0 !== wsTlsKey.length > 0) {
+			const pairError = t("Admin.Error.webTlsPairRequired");
+			nextErrors.ws_tls_cert = pairError;
+			nextErrors.ws_tls_key = pairError;
+		}
+		if (
+			!Number.isInteger(reloadInterval) ||
+			reloadInterval < 10 ||
+			reloadInterval > 86_400
+		) {
+			nextErrors.tls_reload_interval_seconds = t(
+				"Admin.ValidationTlsReloadInterval",
+			);
+		}
 		setErrors((prev) => ({
 			...prev,
 			http_listen: nextErrors.http_listen,
 			ws_listen: nextErrors.ws_listen,
 			tcp_listen: nextErrors.tcp_listen,
+			http_tls_cert: nextErrors.http_tls_cert,
+			http_tls_key: nextErrors.http_tls_key,
+			ws_tls_cert: nextErrors.ws_tls_cert,
+			ws_tls_key: nextErrors.ws_tls_key,
+			tls_reload_interval_seconds: nextErrors.tls_reload_interval_seconds,
 		}));
 		if (Object.keys(nextErrors).length > 0) return;
 		setSavingReportListeners(true);
@@ -377,6 +417,11 @@ export default function SettingsPage() {
 					http_listen: httpListen,
 					ws_listen: wsListen,
 					tcp_listen: tcpListen,
+					http_tls_cert: httpTlsCert,
+					http_tls_key: httpTlsKey,
+					ws_tls_cert: wsTlsCert,
+					ws_tls_key: wsTlsKey,
+					tls_reload_interval_seconds: reloadInterval,
 				},
 				settings,
 			);
@@ -790,6 +835,101 @@ export default function SettingsPage() {
 								</div>
 							</Field>
 						))}
+					</div>
+					<div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
+						<Field
+							label={t("Admin.HttpTlsCert")}
+							description={t("Admin.ReportTlsFallbackHint")}
+							error={errors.http_tls_cert}
+						>
+							<Input
+								data-testid="admin-setting-http-tls-cert"
+								placeholder="/etc/ssl/example.com/fullchain.pem"
+								value={form.http_tls_cert}
+								disabled={savingReportListeners}
+								onChange={(event) => {
+									const nextVal = event.target.value;
+									setForm((prev) => ({ ...prev, http_tls_cert: nextVal }));
+									setErrors((prev) => ({ ...prev, http_tls_cert: undefined }));
+								}}
+							/>
+						</Field>
+						<Field
+							label={t("Admin.HttpTlsKey")}
+							description={t("Admin.ReportTlsFallbackHint")}
+							error={errors.http_tls_key}
+						>
+							<Input
+								data-testid="admin-setting-http-tls-key"
+								placeholder="/etc/ssl/example.com/privkey.pem"
+								value={form.http_tls_key}
+								disabled={savingReportListeners}
+								onChange={(event) => {
+									const nextVal = event.target.value;
+									setForm((prev) => ({ ...prev, http_tls_key: nextVal }));
+									setErrors((prev) => ({ ...prev, http_tls_key: undefined }));
+								}}
+							/>
+						</Field>
+						<Field
+							label={t("Admin.WsTlsCert")}
+							description={t("Admin.ReportTlsFallbackHint")}
+							error={errors.ws_tls_cert}
+						>
+							<Input
+								data-testid="admin-setting-ws-tls-cert"
+								placeholder="/etc/ssl/example.com/fullchain.pem"
+								value={form.ws_tls_cert}
+								disabled={savingReportListeners}
+								onChange={(event) => {
+									const nextVal = event.target.value;
+									setForm((prev) => ({ ...prev, ws_tls_cert: nextVal }));
+									setErrors((prev) => ({ ...prev, ws_tls_cert: undefined }));
+								}}
+							/>
+						</Field>
+						<Field
+							label={t("Admin.WsTlsKey")}
+							description={t("Admin.ReportTlsFallbackHint")}
+							error={errors.ws_tls_key}
+						>
+							<Input
+								data-testid="admin-setting-ws-tls-key"
+								placeholder="/etc/ssl/example.com/privkey.pem"
+								value={form.ws_tls_key}
+								disabled={savingReportListeners}
+								onChange={(event) => {
+									const nextVal = event.target.value;
+									setForm((prev) => ({ ...prev, ws_tls_key: nextVal }));
+									setErrors((prev) => ({ ...prev, ws_tls_key: undefined }));
+								}}
+							/>
+						</Field>
+						<Field
+							label={t("Admin.TlsReloadIntervalSeconds")}
+							description={t("Admin.TlsReloadIntervalHint")}
+							error={errors.tls_reload_interval_seconds}
+						>
+							<Input
+								data-testid="admin-setting-tls-reload-interval"
+								type="number"
+								min={10}
+								max={86400}
+								value={form.tls_reload_interval_seconds}
+								disabled={savingReportListeners}
+								onChange={(event) => {
+									const nextVal = Number(event.target.value);
+									setForm((prev) => ({
+										...prev,
+										tls_reload_interval_seconds: nextVal,
+									}));
+									setErrors((prev) => ({
+										...prev,
+										tls_reload_interval_seconds: undefined,
+									}));
+								}}
+							/>
+						</Field>
 					</div>
 				</div>
 

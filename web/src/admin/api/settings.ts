@@ -172,6 +172,23 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.web_tls_key,
 			DEFAULT_ADMIN_SETTINGS.web_tls_key,
 		),
+		http_tls_cert: asString(
+			record.http_tls_cert,
+			DEFAULT_ADMIN_SETTINGS.http_tls_cert,
+		),
+		http_tls_key: asString(
+			record.http_tls_key,
+			DEFAULT_ADMIN_SETTINGS.http_tls_key,
+		),
+		ws_tls_cert: asString(
+			record.ws_tls_cert,
+			DEFAULT_ADMIN_SETTINGS.ws_tls_cert,
+		),
+		ws_tls_key: asString(record.ws_tls_key, DEFAULT_ADMIN_SETTINGS.ws_tls_key),
+		tls_reload_interval_seconds: asNumber(
+			record.tls_reload_interval_seconds,
+			DEFAULT_ADMIN_SETTINGS.tls_reload_interval_seconds,
+		),
 		http_listen: asString(
 			record.http_listen,
 			DEFAULT_ADMIN_SETTINGS.http_listen,
