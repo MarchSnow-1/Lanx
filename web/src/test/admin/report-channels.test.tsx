@@ -62,14 +62,16 @@ describe("report channels and agent install failover", () => {
 		expect(multiToml).toContain("allow_insecure = true");
 	});
 
-	it("allows toggling and reordering channels in AgentTokenDialog", async () => {
+	it("loads ordered channels from settings and supports temporary duplicate entries", async () => {
 		const user = userEvent.setup();
 		const base = adminRoutes({
 			settings: () => ({
 				...DEFAULT_ADMIN_SETTINGS,
-				report_http_url: "https://example.com:9528",
-				report_ws_url: "wss://example.com:9528",
-				report_tcp_url: "tcp://example.com:9531",
+				report_channels: [
+					"https://example.com:9528",
+					"wss://example.com:9528",
+					"tcp://example.com:9531",
+				],
 			}),
 		});
 		installAdminFetchMock(base);
@@ -92,7 +94,7 @@ describe("report channels and agent install failover", () => {
 			);
 		});
 
-		await user.click(screen.getByTestId("admin-channel-up-ws"));
+		await user.click(screen.getByTestId("admin-channel-up-1"));
 		expect(screen.getByTestId("admin-agent-toml").textContent).toContain(
 			'servers = ["wss://example.com:9528", "https://example.com:9528", "tcp://example.com:9531"]',
 		);
@@ -101,9 +103,17 @@ describe("report channels and agent install failover", () => {
 		).toContain(
 			"--servers 'wss://example.com:9528,https://example.com:9528,tcp://example.com:9531'",
 		);
+
+		await user.click(screen.getByTestId("admin-channel-add"));
+		fireEvent.change(screen.getByTestId("admin-channel-url-3"), {
+			target: { value: "https://backup.example.com:9528" },
+		});
+		expect(screen.getByTestId("admin-agent-toml").textContent).toContain(
+			'servers = ["wss://example.com:9528", "https://example.com:9528", "tcp://example.com:9531", "https://backup.example.com:9528"]',
+		);
 	});
 
-	it("validates and saves report channel URLs in SettingsPage", async () => {
+	it("validates and saves ordered report_channels in SettingsPage", async () => {
 		let savedBody: unknown = null;
 		const base = adminRoutes({
 			settings: () => DEFAULT_ADMIN_SETTINGS,
@@ -123,27 +133,41 @@ describe("report channels and agent install failover", () => {
 
 		await waitFor(() => {
 			expect(
-				screen.getByTestId("admin-setting-report-http-url"),
+				screen.getByTestId("admin-setting-report-channel-add"),
 			).toBeInTheDocument();
 		});
 
-		fireEvent.change(screen.getByTestId("admin-setting-report-http-url"), {
-			target: { value: "https://example.com:9528" },
-		});
-		fireEvent.change(screen.getByTestId("admin-setting-report-ws-url"), {
-			target: { value: "wss://example.com:9528" },
-		});
-		fireEvent.change(screen.getByTestId("admin-setting-report-tcp-url"), {
-			target: { value: "tcp://example.com:9531" },
-		});
+		fireEvent.click(screen.getByTestId("admin-setting-report-channel-add"));
+		fireEvent.change(
+			screen.getByTestId("admin-setting-report-channel-input-0"),
+			{
+				target: { value: "https://primary.example.com:9528" },
+			},
+		);
+		fireEvent.click(screen.getByTestId("admin-setting-report-channel-add"));
+		fireEvent.change(
+			screen.getByTestId("admin-setting-report-channel-input-1"),
+			{
+				target: { value: "https://backup.example.com:9528" },
+			},
+		);
+		fireEvent.click(screen.getByTestId("admin-setting-report-channel-add"));
+		fireEvent.change(
+			screen.getByTestId("admin-setting-report-channel-input-2"),
+			{
+				target: { value: "tcp://example.com:9531" },
+			},
+		);
 
 		await waitFor(() => {
 			expect(savedBody).not.toBeNull();
 		});
 		const payload = (savedBody as { settings: Record<string, unknown> })
 			.settings;
-		expect(payload.report_http_url).toBe("https://example.com:9528");
-		expect(payload.report_ws_url).toBe("wss://example.com:9528");
-		expect(payload.report_tcp_url).toBe("tcp://example.com:9531");
+		expect(payload.report_channels).toEqual([
+			"https://primary.example.com:9528",
+			"https://backup.example.com:9528",
+			"tcp://example.com:9531",
+		]);
 	});
 });

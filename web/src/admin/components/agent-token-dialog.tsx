@@ -1,7 +1,15 @@
 // Agent 凭据弹窗：展示 token、agent.toml 与一键安装脚本，创建、轮换和获取安装链接共用
 // Agent credential dialog: shows the token, agent.toml and one-line install scripts for create, rotate and install-link flows
 
-import { ArrowDown, ArrowUp, Check, Copy, Loader2 } from "lucide-react";
+import {
+	ArrowDown,
+	ArrowUp,
+	Check,
+	Copy,
+	Loader2,
+	Plus,
+	Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { updateAgentDisplayName } from "@/admin/api/agents";
@@ -12,6 +20,11 @@ import {
 } from "@/admin/lib/agent-install";
 import { buildAgentToml, needsAllowInsecure } from "@/admin/lib/agent-toml";
 import { adminErrorMessage } from "@/admin/lib/errors";
+import {
+	detectChannelBadge,
+	MAX_REPORT_CHANNELS,
+	resolveReportChannels,
+} from "@/admin/lib/report-channels";
 import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { copyToClipboard } from "@/admin/lib/utils";
 import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
@@ -37,25 +50,11 @@ export interface IssuedCredentialState {
 
 const INSTALL_OS: readonly AgentInstallOs[] = ["linux", "macos", "windows"];
 
-type ChannelKind = "http" | "ws" | "tcp";
-
 interface ReportChannelItem {
-	id: ChannelKind;
-	label: string;
+	id: string;
 	enabled: boolean;
 	url: string;
-	placeholder: string;
-}
-
-function deriveWsOrigin(origin: string): string {
-	if (!origin) return "";
-	if (origin.startsWith("https://")) {
-		return `wss://${origin.slice("https://".length)}`;
-	}
-	if (origin.startsWith("http://")) {
-		return `ws://${origin.slice("http://".length)}`;
-	}
-	return "";
+	temporary: boolean;
 }
 
 export function AgentTokenDialog({
@@ -78,6 +77,7 @@ export function AgentTokenDialog({
 	const [nickname, setNickname] = useState("");
 	const [nicknameSaving, setNicknameSaving] = useState(false);
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const nextTempId = useRef(0);
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
 
 	useEffect(
@@ -101,44 +101,31 @@ export function AgentTokenDialog({
 		setNicknameSaving(false);
 		setOs("linux");
 		setAutoUpdate(true);
-		const httpUrl = settings.report_http_url.trim() || origin;
-		const wsUrl = settings.report_ws_url.trim() || deriveWsOrigin(origin);
-		const tcpUrl = settings.report_tcp_url.trim();
-		const initialChannels: ReportChannelItem[] = [
-			{
-				id: "http",
-				label: "HTTP/HTTPS",
-				enabled: true,
-				url: httpUrl,
-				placeholder: "https://example.com:9528",
-			},
-			{
-				id: "ws",
-				label: "WS/WSS",
-				enabled: Boolean(settings.report_ws_url.trim()),
-				url: wsUrl,
-				placeholder: "wss://example.com:9528",
-			},
-			{
-				id: "tcp",
-				label: "TCP",
-				enabled: Boolean(tcpUrl),
-				url: tcpUrl,
-				placeholder: "tcp://example.com:9531",
-			},
-		];
+		// 每次打开直接读取设置项内容，不独立保存临时渠道缓存
+		// Always load directly from settings when opened without persisting temporary channel state
+		const configured = resolveReportChannels(settings);
+		const initialChannels: ReportChannelItem[] =
+			configured.length > 0
+				? configured.map((url, index) => ({
+						id: `setting-${index}`,
+						enabled: true,
+						url,
+						temporary: false,
+					}))
+				: [
+						{
+							id: "origin-0",
+							enabled: true,
+							url: origin,
+							temporary: false,
+						},
+					];
 		setChannels(initialChannels);
 		const initialTargets = initialChannels
 			.filter((item) => item.enabled && item.url.trim().length > 0)
 			.map((item) => item.url.trim());
 		setAllowInsecure(initialTargets.some((url) => needsAllowInsecure(url)));
-	}, [
-		issued,
-		origin,
-		settings.report_http_url,
-		settings.report_ws_url,
-		settings.report_tcp_url,
-	]);
+	}, [issued, origin, settings]);
 
 	const enabledCount = channels.filter((item) => item.enabled).length;
 	const activeServers = channels
@@ -146,7 +133,7 @@ export function AgentTokenDialog({
 		.map((item) => item.url.trim());
 	const effectiveServers = activeServers.length > 0 ? activeServers : [origin];
 
-	const toggleChannel = (id: ChannelKind, checked: boolean) => {
+	const toggleChannel = (id: string, checked: boolean) => {
 		if (!checked && enabledCount <= 1) return;
 		setChannels((current) =>
 			current.map((item) =>
@@ -155,10 +142,33 @@ export function AgentTokenDialog({
 		);
 	};
 
-	const updateChannelUrl = (id: ChannelKind, url: string) => {
+	const updateChannelUrl = (id: string, url: string) => {
 		setChannels((current) =>
 			current.map((item) => (item.id === id ? { ...item, url } : item)),
 		);
+	};
+
+	const addTemporaryChannel = () => {
+		if (channels.length >= MAX_REPORT_CHANNELS) return;
+		nextTempId.current += 1;
+		const id = `temp-${nextTempId.current}`;
+		setChannels((current) => [
+			...current,
+			{ id, enabled: true, url: "", temporary: true },
+		]);
+	};
+
+	const removeTemporaryChannel = (id: string) => {
+		setChannels((current) => {
+			if (current.length <= 1) return current;
+			const target = current.find((item) => item.id === id);
+			if (!target?.temporary) return current;
+			const remaining = current.filter((item) => item.id !== id);
+			if (remaining.some((item) => item.enabled)) return remaining;
+			return remaining.map((item, idx) =>
+				idx === 0 ? { ...item, enabled: true } : item,
+			);
+		});
 	};
 
 	const moveChannel = (index: number, delta: -1 | 1) => {
@@ -322,46 +332,61 @@ export function AgentTokenDialog({
 									</div>
 								</div>
 								<div className="space-y-2" data-testid="admin-install-channels">
-									<Label>{t("Admin.ConnectionChannels")}</Label>
+									<div className="flex items-center justify-between gap-2">
+										<Label>{t("Admin.ConnectionChannels")}</Label>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											className="h-7 gap-1 px-2 text-xs"
+											data-testid="admin-channel-add"
+											disabled={channels.length >= MAX_REPORT_CHANNELS}
+											onClick={addTemporaryChannel}
+										>
+											<Plus className="size-3.5" aria-hidden="true" />
+											<span>{t("Admin.AddReportChannel")}</span>
+										</Button>
+									</div>
 									<div className="space-y-2 rounded-md border p-2.5">
 										{channels.map((channel, index) => (
 											<div
 												key={channel.id}
-												className="flex flex-wrap items-center gap-2"
+												data-testid={`admin-channel-row-${index}`}
+												className="flex items-center gap-2"
 											>
-												<div className="flex w-28 shrink-0 items-center gap-2">
-													<Checkbox
-														id={`channel-${channel.id}`}
-														data-testid={`admin-channel-toggle-${channel.id}`}
-														checked={channel.enabled}
-														disabled={channel.enabled && enabledCount <= 1}
-														onCheckedChange={(value) =>
-															toggleChannel(channel.id, value === true)
-														}
-													/>
-													<Label
-														htmlFor={`channel-${channel.id}`}
-														className="text-xs font-medium"
-													>
-														{channel.label}
-													</Label>
-												</div>
+												<Checkbox
+													id={`channel-${channel.id}`}
+													data-testid={`admin-channel-toggle-${index}`}
+													checked={channel.enabled}
+													disabled={channel.enabled && enabledCount <= 1}
+													onCheckedChange={(value) =>
+														toggleChannel(channel.id, value === true)
+													}
+												/>
+												<span className="inline-flex h-8 w-12 shrink-0 items-center justify-center rounded border bg-muted/40 font-mono text-[10px] font-medium text-muted-foreground">
+													{detectChannelBadge(channel.url)}
+												</span>
 												<Input
-													className="h-8 min-w-44 flex-1 font-mono text-xs"
-													data-testid={`admin-channel-url-${channel.id}`}
-													placeholder={channel.placeholder}
+													className="h-8 min-w-0 flex-1 font-mono text-xs"
+													data-testid={`admin-channel-url-${index}`}
+													placeholder="https://example.com:9528"
 													value={channel.url}
 													onChange={(event) =>
 														updateChannelUrl(channel.id, event.target.value)
 													}
 												/>
+												{channel.temporary && (
+													<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+														{t("Admin.ReportChannelTemporary")}
+													</span>
+												)}
 												<div className="flex shrink-0 items-center gap-1">
 													<Button
 														type="button"
 														variant="outline"
 														size="icon"
 														className="size-8"
-														data-testid={`admin-channel-up-${channel.id}`}
+														data-testid={`admin-channel-up-${index}`}
 														aria-label={t("Admin.MoveUp")}
 														disabled={!channel.enabled || index === 0}
 														onClick={() => moveChannel(index, -1)}
@@ -373,7 +398,7 @@ export function AgentTokenDialog({
 														variant="outline"
 														size="icon"
 														className="size-8"
-														data-testid={`admin-channel-down-${channel.id}`}
+														data-testid={`admin-channel-down-${index}`}
 														aria-label={t("Admin.MoveDown")}
 														disabled={
 															!channel.enabled || index === channels.length - 1
@@ -385,6 +410,19 @@ export function AgentTokenDialog({
 															aria-hidden="true"
 														/>
 													</Button>
+													{channel.temporary && (
+														<Button
+															type="button"
+															variant="ghost"
+															size="icon"
+															className="size-8 text-muted-foreground hover:text-destructive"
+															data-testid={`admin-channel-remove-${index}`}
+															aria-label={t("Delete")}
+															onClick={() => removeTemporaryChannel(channel.id)}
+														>
+															<Trash2 className="size-3.5" aria-hidden="true" />
+														</Button>
+													)}
 												</div>
 											</div>
 										))}
