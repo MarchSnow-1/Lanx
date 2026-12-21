@@ -450,22 +450,27 @@ struct WorkerState {
     tasks: HashMap<(String, String), TaskState>,
 }
 
-/// 生成期望状态指纹，包含配置更新时间、开关、域名与地址
-/// Build the desired-state fingerprint from the profile update time, switches, domains and addresses
+/// 生成期望状态指纹，仅包含影响 DNS 记录的 provider、开关、域名与有效地址
+/// Build the desired-state fingerprint solely from DNS-affecting fields: provider, switches, domains and enabled addresses
 fn desired_fingerprint(profile: &DdnsProfile, addresses: &Addresses) -> String {
+    let ipv4 = if profile.enable_ipv4 {
+        addresses.ipv4.as_deref().unwrap_or("")
+    } else {
+        ""
+    };
+    let ipv6 = if profile.enable_ipv6 {
+        addresses.ipv6.as_deref().unwrap_or("")
+    } else {
+        ""
+    };
     format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-        profile.updated_ms,
+        "{}|{}|{}|{}|{}|{}",
         profile.provider,
         profile.enable_ipv4,
         profile.enable_ipv6,
-        profile.ipv4_source,
-        profile.ipv4_interface,
-        profile.ipv6_source,
-        profile.ipv6_interface,
         profile.domains.join(","),
-        addresses.ipv4.as_deref().unwrap_or(""),
-        addresses.ipv6.as_deref().unwrap_or(""),
+        ipv4,
+        ipv6,
     )
 }
 
@@ -993,6 +998,17 @@ mod tests {
         sync_once(store.as_ref(), &mut state, 2_000, &update);
         sync_once(store.as_ref(), &mut state, 3_000, &update);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // 仅变更 updated_ms 时 DNS 目标未变，不覆写也不重复通知
+        // Updating only updated_ms keeps the DNS target unchanged, so skip overwriting and notifying
+        let mut touched = example_profile();
+        touched.updated_ms = touched.updated_ms.saturating_add(10_000);
+        store
+            .upsert_ddns_profile(&touched)
+            .expect("touch the DDNS profile");
+        sync_once(store.as_ref(), &mut state, 3_500, &update);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
         assert_eq!(
             seen.lock().expect("lock seen").as_slice(),
             &[Addresses {
