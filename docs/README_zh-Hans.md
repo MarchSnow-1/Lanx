@@ -1,6 +1,6 @@
 # Lanx 文档
 
-[English](README_en-US.md) | [简体中文](README_zh-Hans.md)
+[English](README_en-US.md) | [简体中文](README_zh-Hans.md) | [繁體中文](README_zh-Hant.md)
 
 本目录收录 Lanx 的相关参考文档
 
@@ -8,6 +8,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [使用说明](guide_zh-Hans.md) | 快速部署、监听与反代、Agent 常用配置、升级备份与排障 |
 | [交叉构建](cross-build_zh-Hans.md) | 编译检查、各平台可用性、cargo 构建命令相关 |
 | [Agent 协议与服务监控](protocol-agent_zh-Hans.md) | agent 上报字段与兼容性、上报与动作 |
 | [HTTP API 与自定义前端](http-api_zh-Hans.md) | 登录与会话、公开与鉴权访问、其他 API |

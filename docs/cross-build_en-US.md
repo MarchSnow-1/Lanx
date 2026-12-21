@@ -1,6 +1,6 @@
 # Cross-building
 
-[English](cross-build_en-US.md) | [简体中文](cross-build_zh-Hans.md)
+[English](cross-build_en-US.md) | [简体中文](cross-build_zh-Hans.md) | [繁體中文](cross-build_zh-Hant.md)
 
 ## Build and dev commands
 

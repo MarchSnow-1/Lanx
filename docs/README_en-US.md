@@ -1,6 +1,6 @@
 # Lanx Documentation
 
-[English](README_en-US.md) | [简体中文](README_zh-Hans.md)
+[English](README_en-US.md) | [简体中文](README_zh-Hans.md) | [繁體中文](README_zh-Hant.md)
 
 This directory contains reference documentation for Lanx.
 
@@ -8,6 +8,7 @@ This directory contains reference documentation for Lanx.
 
 | Document | Contents |
 | --- | --- |
+| [Usage Guide](guide_en-US.md) | Quick deployment, listeners and reverse proxy, agent options, upgrades, backups, and troubleshooting |
 | [Cross-Building](cross-build_en-US.md) | Build checks, platform availability, and cargo build commands |
 | [Agent Protocol & Service Monitoring](protocol-agent_en-US.md) | Agent report fields and compatibility, reporting and actions |
 | [HTTP API & Custom Frontend](http-api_en-US.md) | Login and sessions, public and authenticated access, and other APIs |

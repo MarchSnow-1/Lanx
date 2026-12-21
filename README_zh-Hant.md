@@ -172,11 +172,12 @@ npm run build
 
 ## 文件
 
-- [文件中心（簡體中文）](docs/README_zh-Hans.md)
-- [Agent 協定與服務監控（簡體中文）](docs/protocol-agent_zh-Hans.md)
-- [交叉建置（簡體中文）](docs/cross-build_zh-Hans.md)
-- [HTTP API 與自訂前端（簡體中文）](docs/http-api_zh-Hans.md)
-- [Web 介面與後台（簡體中文）](docs/ui_zh-Hans.md)
+- [文件中心](docs/README_zh-Hant.md)
+- [使用說明](docs/guide_zh-Hant.md)
+- [Agent 協定與服務監控](docs/protocol-agent_zh-Hant.md)
+- [交叉建置](docs/cross-build_zh-Hant.md)
+- [HTTP API 與自訂前端](docs/http-api_zh-Hant.md)
+- [Web 介面與後台](docs/ui_zh-Hant.md)
 - [Web README（簡體中文）](web/README_zh-Hans.md)
 
 ## 回報與回饋

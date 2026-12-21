@@ -1,6 +1,6 @@
 # Lanx HTTP API 与自定义前端
 
-[English](http-api_en-US.md) | [简体中文](http-api_zh-Hans.md)
+[English](http-api_en-US.md) | [简体中文](http-api_zh-Hans.md) | [繁體中文](http-api_zh-Hant.md)
 
 本文档说明 `lanx-server` 的 HTTP API、访问控制模型以及自定义前端挂载方式
 

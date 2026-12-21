@@ -173,6 +173,7 @@ Test conditions (Release builds, strict TLS `wss://` with CA verification):
 ## Documentation
 
 - [Documentation Hub](docs/README_en-US.md)
+- [Usage Guide](docs/guide_en-US.md)
 - [Agent Protocol & Service Monitoring](docs/protocol-agent_en-US.md)
 - [Cross-Building](docs/cross-build_en-US.md)
 - [HTTP API & Custom Frontend](docs/http-api_en-US.md)

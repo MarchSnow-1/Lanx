@@ -1,6 +1,6 @@
 # Lanx HTTP API and Custom Frontends
 
-[English](http-api_en-US.md) | [简体中文](http-api_zh-Hans.md)
+[English](http-api_en-US.md) | [简体中文](http-api_zh-Hans.md) | [繁體中文](http-api_zh-Hant.md)
 
 This document describes the `lanx-server` HTTP API, access control model, and custom frontend mounting.
 

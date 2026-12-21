@@ -1,6 +1,6 @@
 # Web UI and Admin Console
 
-[English](ui_en-US.md) | [简体中文](ui_zh-Hans.md)
+[English](ui_en-US.md) | [简体中文](ui_zh-Hans.md) | [繁體中文](ui_zh-Hant.md)
 
 This document describes the routes, interactions, and privacy boundaries of the Lanx Web frontend and admin console.
 

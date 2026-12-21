@@ -1,6 +1,6 @@
 # 交叉构建
 
-[English](cross-build_en-US.md) | [简体中文](cross-build_zh-Hans.md)
+[English](cross-build_en-US.md) | [简体中文](cross-build_zh-Hans.md) | [繁體中文](cross-build_zh-Hant.md)
 
 ## 构建与开发命令
 

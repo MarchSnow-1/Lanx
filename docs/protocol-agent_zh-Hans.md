@@ -1,6 +1,6 @@
 # Agent 协议与服务监控
 
-[English](protocol-agent_en-US.md) | [简体中文](protocol-agent_zh-Hans.md)
+[English](protocol-agent_en-US.md) | [简体中文](protocol-agent_zh-Hans.md) | [繁體中文](protocol-agent_zh-Hant.md)
 
 本页说明 `lanx-agent` 与 `lanx-server` 之间的上报结构、确认与动作下发、本地服务探测以及加密 DNS region/IP 探测
 

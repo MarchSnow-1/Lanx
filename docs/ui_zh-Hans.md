@@ -1,6 +1,6 @@
 # Web 界面与管理后台
 
-[English](ui_en-US.md) | [简体中文](ui_zh-Hans.md)
+[English](ui_en-US.md) | [简体中文](ui_zh-Hans.md) | [繁體中文](ui_zh-Hant.md)
 
 本文档说明 Lanx Web 前端与管理后台的路由结构、交互行为与隐私边界
 

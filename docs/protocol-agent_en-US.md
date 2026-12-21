@@ -1,6 +1,6 @@
 # Agent Protocol and Service Monitoring
 
-[English](protocol-agent_en-US.md) | [简体中文](protocol-agent_zh-Hans.md)
+[English](protocol-agent_en-US.md) | [简体中文](protocol-agent_zh-Hans.md) | [繁體中文](protocol-agent_zh-Hant.md)
 
 This page documents the report schema, report acknowledgements and action delivery, local service probes, and encrypted-DNS region/IP detection between `lanx-agent` and `lanx-server`
 

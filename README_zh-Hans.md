@@ -173,6 +173,7 @@ npm run build
 ## 文档
 
 - [文档中心](docs/README_zh-Hans.md)
+- [使用说明](docs/guide_zh-Hans.md)
 - [Agent 协议与服务监控](docs/protocol-agent_zh-Hans.md)
 - [交叉构建](docs/cross-build_zh-Hans.md)
 - [HTTP API 与自定义前端](docs/http-api_zh-Hans.md)
