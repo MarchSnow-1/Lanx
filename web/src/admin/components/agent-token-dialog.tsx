@@ -21,7 +21,6 @@ import {
 import { buildAgentToml, needsAllowInsecure } from "@/admin/lib/agent-toml";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import {
-	detectChannelBadge,
 	MAX_REPORT_CHANNELS,
 	resolveReportChannels,
 } from "@/admin/lib/report-channels";
@@ -29,6 +28,7 @@ import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { copyToClipboard } from "@/admin/lib/utils";
 import { hasControlCharacter, utf8ByteLength } from "@/admin/lib/validation";
 import type { IssuedAgentCredential } from "@/admin/types/admin";
+import { ReportChannelSchemePicker } from "./report-channel-scheme-select";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -363,9 +363,14 @@ export function AgentTokenDialog({
 														toggleChannel(channel.id, value === true)
 													}
 												/>
-												<span className="inline-flex h-8 w-12 shrink-0 items-center justify-center rounded border bg-muted/40 font-mono text-[10px] font-medium text-muted-foreground">
-													{detectChannelBadge(channel.url)}
-												</span>
+												<ReportChannelSchemePicker
+													url={channel.url}
+													testId={`admin-channel-scheme-${index}`}
+													className="h-8 w-[4rem] text-[10px]"
+													onSelectUrl={(nextUrl) =>
+														updateChannelUrl(channel.id, nextUrl)
+													}
+												/>
 												<Input
 													className="h-8 min-w-0 flex-1 font-mono text-xs"
 													data-testid={`admin-channel-url-${index}`}

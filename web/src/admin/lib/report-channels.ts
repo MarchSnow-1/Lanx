@@ -5,6 +5,55 @@ import type { AdminSettings } from "@/admin/types/admin";
 
 export const MAX_REPORT_CHANNELS = 16;
 
+export type ReportChannelScheme = "https" | "http" | "wss" | "ws" | "tcp";
+
+export const REPORT_CHANNEL_PRESETS: ReadonlyArray<{
+	scheme: ReportChannelScheme;
+	label: string;
+	exampleUrl: string;
+}> = [
+	{
+		scheme: "https",
+		label: "HTTPS",
+		exampleUrl: "https://example.com:9528",
+	},
+	{
+		scheme: "http",
+		label: "HTTP",
+		exampleUrl: "http://example.com:9529",
+	},
+	{
+		scheme: "wss",
+		label: "WSS",
+		exampleUrl: "wss://example.com:9528",
+	},
+	{
+		scheme: "ws",
+		label: "WS",
+		exampleUrl: "ws://example.com:9530",
+	},
+	{
+		scheme: "tcp",
+		label: "TCP",
+		exampleUrl: "tcp://example.com:9531",
+	},
+];
+
+// 选择协议时：空地址填入默认示例，已有地址仅替换协议前缀以免冲掉主机与端口
+// When picking a scheme: fill the default example for empty input, or swap only the scheme prefix to keep existing host/port
+export function applyChannelScheme(
+	currentUrl: string,
+	scheme: ReportChannelScheme,
+): string {
+	const preset = REPORT_CHANNEL_PRESETS.find((item) => item.scheme === scheme);
+	const trimmed = currentUrl.trim();
+	if (!trimmed) return preset?.exampleUrl ?? `${scheme}://example.com:9528`;
+	if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+		return trimmed.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, `${scheme}://`);
+	}
+	return `${scheme}://${trimmed}`;
+}
+
 const REPORT_SCHEMES = ["http:", "https:", "ws:", "wss:", "tcp:"] as const;
 
 export function detectChannelBadge(url: string): string {

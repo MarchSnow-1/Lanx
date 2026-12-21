@@ -20,6 +20,7 @@ import {
 } from "@/admin/api/settings";
 import { Field } from "@/admin/components/field";
 import { InfoTooltip } from "@/admin/components/info-tooltip";
+import { ReportChannelSchemePicker } from "@/admin/components/report-channel-scheme-select";
 import {
 	SaveStatusIndicator,
 	useSaveStatus,
@@ -46,7 +47,6 @@ import { Textarea } from "@/admin/components/ui/textarea";
 import { useAdminSettings } from "@/admin/hooks/useSettings";
 import { adminErrorMessage } from "@/admin/lib/errors";
 import {
-	detectChannelBadge,
 	isValidReportChannelUrl,
 	MAX_REPORT_CHANNELS,
 	resolveReportChannels,
@@ -835,9 +835,11 @@ export default function SettingsPage() {
 									<span className="w-6 shrink-0 text-center font-mono text-xs text-muted-foreground">
 										{index + 1}
 									</span>
-									<span className="inline-flex h-9 w-14 shrink-0 items-center justify-center rounded-md border bg-muted/40 font-mono text-[11px] font-medium text-muted-foreground">
-										{detectChannelBadge(url)}
-									</span>
+									<ReportChannelSchemePicker
+										url={url}
+										testId={`admin-setting-report-channel-scheme-${index}`}
+										onSelectUrl={(nextUrl) => updateChannel(index, nextUrl)}
+									/>
 									<Input
 										className="h-9 min-w-0 flex-1 font-mono text-xs"
 										data-testid={`admin-setting-report-channel-input-${index}`}
