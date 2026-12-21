@@ -798,6 +798,165 @@ resolve_release_tag() {
     return 1
 }
 
+normalize_semver_core() {
+    printf '%s' "$1" | sed -n 's/^[Vv]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p'
+}
+
+extract_semver_major() {
+    _core=$(normalize_semver_core "$1")
+    [ -n "$_core" ] || return 0
+    printf '%s' "${_core%%.*}"
+}
+
+version_file_for_role() {
+    _r="$1"
+    _cfg=$(default_config_for_role "$_r")
+    printf '%s/.lanx-%s.version' "$(dirname -- "$_cfg")" "$_r"
+}
+
+record_installed_version() {
+    _r="$1"
+    _ver="$2"
+    [ "$DRY_RUN" = "1" ] && return 0
+    [ -n "$_ver" ] || return 0
+    _vf=$(version_file_for_role "$_r")
+    _vd=$(dirname -- "$_vf")
+    [ -d "$_vd" ] || mkdir -p "$_vd" 2>/dev/null || return 0
+    printf '%s\n' "$_ver" > "$_vf" 2>/dev/null || true
+    chmod 0644 "$_vf" 2>/dev/null || true
+}
+
+detect_installed_version() {
+    _r="$1"
+    _vf=$(version_file_for_role "$_r")
+    if [ -r "$_vf" ]; then
+        _v=$(head -n 1 "$_vf" 2>/dev/null | tr -d ' \t\r\n')
+        if [ -n "$(extract_semver_major "$_v")" ]; then
+            printf '%s' "$_v"
+            return 0
+        fi
+    fi
+    _svc="lanx-${_r}"
+    _log_line=""
+    if [ "$INIT_SYSTEM" = "systemd" ] && command -v journalctl >/dev/null 2>&1; then
+        _log_line=$(journalctl -u "$_svc" -n 80 --no-pager 2>/dev/null | grep 'starting: version=' | tail -n 1 || true)
+    elif [ -r "${LOG_DIR}/${_svc}.log" ]; then
+        _log_line=$(tail -n 80 "${LOG_DIR}/${_svc}.log" 2>/dev/null | grep 'starting: version=' | tail -n 1 || true)
+    fi
+    if [ -n "$_log_line" ]; then
+        _v=$(printf '%s' "$_log_line" | sed -n 's/.*starting: version=\([^ ]*\).*/\1/p')
+        if [ -n "$(extract_semver_major "$_v")" ]; then
+            printf '%s' "$_v"
+            return 0
+        fi
+    fi
+    return 0
+}
+
+parse_same_major_tag_json() {
+    _json_file="$1"
+    _major="$2"
+    if command -v jq >/dev/null 2>&1; then
+        jq -r --arg major "$_major" '
+            [ .[]?
+              | select((.draft // false) == false and (.prerelease // false) == false)
+              | .tag_name // empty
+              | select(test("^[Vv]?" + $major + "\\.[0-9]+\\.[0-9]+$"))
+              | {
+                  tag: .,
+                  parts: (sub("^[Vv]"; "") | split(".") | map(tonumber))
+                }
+            ]
+            | sort_by(.parts[0], .parts[1], .parts[2])
+            | last
+            | .tag // empty
+        ' "$_json_file" 2>/dev/null || true
+        return 0
+    fi
+    # 无 jq 时按顶层对象块提取 tag_name/draft/prerelease 并按 semver 比较（兼容紧凑与格式化 JSON）
+    # Manual POSIX fallback scanning top-level release objects for tag_name/draft/prerelease and picking the highest semver in the same major
+    awk -v target_major="$_major" '
+        function consider() {
+            if (draft == "true" || prerelease == "true" || tag == "") return
+            core = tag
+            sub(/^[Vv]+/, "", core)
+            if (core !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) return
+            n = split(core, p, ".")
+            if (n != 3 || p[1] != target_major) return
+            maj = p[1] + 0; min = p[2] + 0; pat = p[3] + 0
+            if (!found || maj > bm || (maj == bm && min > bn) || (maj == bm && min == bn && pat > bp)) {
+                found = 1; bm = maj; bn = min; bp = pat; best = tag
+            }
+        }
+        BEGIN { depth = 0; in_str = 0; esc = 0; cur = ""; key = ""; want_val = 0; tag = ""; draft = "false"; prerelease = "false"; found = 0; best = "" }
+        {
+            len = length($0)
+            for (i = 1; i <= len; i++) {
+                c = substr($0, i, 1)
+                if (in_str) {
+                    if (esc) { cur = cur c; esc = 0 }
+                    else if (c == "\\") { esc = 1 }
+                    else if (c == "\"") {
+                        in_str = 0
+                        if (depth == 1) {
+                            if (want_val == 1 && key == "tag_name") {
+                                tag = cur
+                                want_val = 0
+                            } else if (want_val == 0) {
+                                key = cur
+                            }
+                        }
+                    } else {
+                        cur = cur c
+                    }
+                    continue
+                }
+                if (c == "\"") { in_str = 1; cur = "" }
+                else if (c == ":" && depth == 1) {
+                    want_val = 1
+                    val_buf = ""
+                } else if ((c == "," || c == "}") && depth == 1) {
+                    if (want_val == 1) {
+                        if (key == "draft" && val_buf == "true") draft = "true"
+                        if (key == "prerelease" && val_buf == "true") prerelease = "true"
+                    }
+                    want_val = 0
+                    key = ""
+                    val_buf = ""
+                    if (c == "}") {
+                        consider()
+                        depth--
+                    }
+                } else if (c == "{") {
+                    depth++
+                    if (depth == 1) { tag = ""; draft = "false"; prerelease = "false"; key = ""; want_val = 0; val_buf = "" }
+                } else if (c == "}") {
+                    if (depth > 0) depth--
+                } else if (depth == 1 && want_val == 1 && c != " " && c != "\t" && c != "\r" && c != "\n") {
+                    val_buf = val_buf c
+                }
+            }
+        }
+        END { if (found) print best }
+    ' "$_json_file" 2>/dev/null || true
+}
+
+resolve_latest_same_major_tag() {
+    _major="$1"
+    ensure_tmp_dir
+    _releases_json="${TMP_DIR}/releases-list.json"
+    rm -f "$_releases_json"
+    if fetch_github_api "https://api.github.com/repos/${REPO_SLUG}/releases?per_page=100" "$_releases_json" 2>/dev/null; then
+        _found=$(parse_same_major_tag_json "$_releases_json" "$_major")
+        rm -f "$_releases_json"
+        if [ -n "$_found" ]; then
+            printf '%s' "$_found"
+            return 0
+        fi
+    fi
+    return 1
+}
+
 download_base_url() {
     if [ -n "$BASE_URL" ]; then
         _base="${BASE_URL%/}"
@@ -1614,6 +1773,11 @@ do_install() {
 
     say "安装 ${_bin_name} 到 ${_bin_path}" "installing ${_bin_name} to ${_bin_path}"
     atomic_install_file "$RESOLVED_BIN" "$_bin_path" 0755
+    if [ -n "$RELEASE_TAG" ]; then
+        record_installed_version "$_role" "$RELEASE_TAG"
+    elif [ -n "$VERSION" ]; then
+        record_installed_version "$_role" "$VERSION"
+    fi
 
     run_cmd mkdir -p "$_cfg_dir" "$LOG_DIR"
     if [ "$DRY_RUN" != "1" ]; then
@@ -1688,7 +1852,11 @@ do_update() {
         die "在 ${INSTALL_DIR} 未发现已安装的 lanx-server 或 lanx-agent" "no installed lanx-server or lanx-agent found in ${INSTALL_DIR}"
     fi
     KEEP_CONFIG=1
+    _orig_version="$VERSION"
+    _orig_release_tag="$RELEASE_TAG"
     for _r in $_targets; do
+        VERSION="$_orig_version"
+        RELEASE_TAG="$_orig_release_tag"
         _bin_name="lanx-${_r}"
         _bin_path="${INSTALL_DIR}/${_bin_name}"
         _svc="lanx-${_r}"
@@ -1696,14 +1864,56 @@ do_update() {
         if [ "$INIT_SYSTEM" != "none" ] && service_is_active "$_svc"; then
             _was_running=1
         fi
+        if [ -z "$VERSION" ] && [ -z "$BASE_URL" ]; then
+            _cur_ver=$(detect_installed_version "$_r")
+            _cur_major=$(extract_semver_major "$_cur_ver")
+            if [ -n "$_cur_major" ]; then
+                if resolve_release_tag; then
+                    _latest_major=$(extract_semver_major "$RELEASE_TAG")
+                    if [ -n "$_latest_major" ] && [ "$_latest_major" != "$_cur_major" ]; then
+                        warn "检测到 latest 版本 ${RELEASE_TAG} 与当前 ${_bin_name} ${_cur_ver} 主版本不同，拒绝跨主版本自动更新；正在查找 v${_cur_major}.x 最新版本" "latest release ${RELEASE_TAG} has a different major version from installed ${_bin_name} ${_cur_ver}; refusing cross-major auto-update and searching for the latest v${_cur_major}.x release"
+                        _same_major_tag=$(resolve_latest_same_major_tag "$_cur_major" || true)
+                        if [ -z "$_same_major_tag" ]; then
+                            warn "未找到 v${_cur_major}.x 的可用版本，已跳过 ${_bin_name} 更新；如需跨主版本升级请显式传入 --version ${RELEASE_TAG}" "no compatible v${_cur_major}.x release found; skipped updating ${_bin_name} (pass --version ${RELEASE_TAG} to force a cross-major upgrade)"
+                            continue
+                        fi
+                        _cur_core=$(normalize_semver_core "$_cur_ver")
+                        _same_core=$(normalize_semver_core "$_same_major_tag")
+                        if [ -n "$_cur_core" ] && [ "$_cur_core" = "$_same_core" ]; then
+                            say "${_bin_name} 已是 v${_cur_major}.x 最新版本（${_same_major_tag}），跳过更新" "${_bin_name} is already on the latest v${_cur_major}.x release (${_same_major_tag}); skipping update"
+                            continue
+                        fi
+                        say "回退更新 ${_bin_name} 到同主版本最新：${_same_major_tag}" "falling back to latest same-major release for ${_bin_name}: ${_same_major_tag}"
+                        VERSION="$_same_major_tag"
+                        RELEASE_TAG="$_same_major_tag"
+                    else
+                        _cur_core=$(normalize_semver_core "$_cur_ver")
+                        _lat_core=$(normalize_semver_core "$RELEASE_TAG")
+                        if [ -n "$_cur_core" ] && [ "$_cur_core" = "$_lat_core" ]; then
+                            say "${_bin_name} 已是最新版本（${RELEASE_TAG}），跳过更新" "${_bin_name} is already on the latest release (${RELEASE_TAG}); skipping update"
+                            continue
+                        fi
+                    fi
+                fi
+            else
+                warn "未能识别 ${_bin_name} 当前版本，跳过主版本检查并继续更新" "could not determine installed ${_bin_name} version; skipping major-version guard"
+            fi
+        fi
         resolve_binary "$_r"
         say "更新 ${_bin_name}（保留现有配置与数据库）" "updating ${_bin_name} (preserving config and database)"
         atomic_install_file "$RESOLVED_BIN" "$_bin_path" 0755
+        if [ -n "$RELEASE_TAG" ]; then
+            record_installed_version "$_r" "$RELEASE_TAG"
+        elif [ -n "$VERSION" ]; then
+            record_installed_version "$_r" "$VERSION"
+        fi
         if [ "$INIT_SYSTEM" != "none" ] && [ "$_was_running" = "1" ]; then
             say "重启服务：${_svc}" "restarting service: ${_svc}"
             service_control "$_svc" restart || die "重启 ${_svc} 失败，请运行 lanx logs ${_r} 查看日志" "failed to restart ${_svc}; inspect with lanx logs ${_r}"
         fi
     done
+    VERSION="$_orig_version"
+    RELEASE_TAG="$_orig_release_tag"
     persist_lanx_cli
     say '更新完成' 'update complete'
 }
