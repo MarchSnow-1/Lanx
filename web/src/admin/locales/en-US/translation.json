@@ -1126,6 +1126,7 @@
 		"LoadFailed": "Failed to load data",
 		"SaveFailed": "Failed to save",
 		"Saved": "Saved",
+		"Saving": "Saving",
 		"InvalidJson": "Invalid JSON format",
 		"RejectPasswordUnsupported": "Reject-password login is not supported yet",
 		"Security": {

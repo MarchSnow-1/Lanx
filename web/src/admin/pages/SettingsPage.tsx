@@ -11,6 +11,10 @@ import {
 } from "@/admin/api/settings";
 import { Field } from "@/admin/components/field";
 import { InfoTooltip } from "@/admin/components/info-tooltip";
+import {
+	SaveStatusIndicator,
+	useSaveStatus,
+} from "@/admin/components/save-status";
 import { SettingsTab } from "@/admin/components/settings-tab";
 import { Button } from "@/admin/components/ui/button";
 import {
@@ -89,6 +93,7 @@ export default function SettingsPage() {
 	const [savingReportListeners, setSavingReportListeners] = useState(false);
 	const [restartOpen, setRestartOpen] = useState(false);
 	const [restarting, setRestarting] = useState(false);
+	const saveStatus = useSaveStatus();
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const inputVersionRef = useRef(0);
 	const latestSavedVersionRef = useRef(0);
@@ -202,21 +207,26 @@ export default function SettingsPage() {
 		async (candidate: AdminSettings, version: number) => {
 			setGeneralError(null);
 			const { valid, next } = validate(candidate);
-			if (!valid) return;
+			if (!valid) {
+				saveStatus.markIdle();
+				return;
+			}
+			saveStatus.markSaving();
 			try {
 				const saved = await saveAdminSettings(next);
 				if (version < latestSavedVersionRef.current) return;
 				latestSavedVersionRef.current = version;
 				lastAutoSavedRef.current = saved;
 				updateSettings(saved);
-				toast.success(t("Admin.Saved"));
+				saveStatus.markSaved();
 			} catch (err) {
+				saveStatus.markIdle();
 				const message = adminErrorMessage(err);
 				setGeneralError(message);
 				toast.error(message);
 			}
 		},
-		[t, updateSettings, validate],
+		[saveStatus, updateSettings, validate],
 	);
 
 	const scheduleSave = (candidate: AdminSettings, immediate = false) => {
@@ -272,6 +282,7 @@ export default function SettingsPage() {
 		}));
 		if (Object.keys(nextErrors).length > 0) return;
 		setSavingWebListen(true);
+		saveStatus.markSaving();
 		try {
 			const saved = await saveAdminSettingsPatch(
 				{
@@ -282,8 +293,9 @@ export default function SettingsPage() {
 				settings,
 			);
 			updateSettings(saved);
-			toast.success(t("Admin.Saved"));
+			saveStatus.markSaved();
 		} catch (err) {
+			saveStatus.markIdle();
 			const message = adminErrorMessage(err);
 			setErrors((prev) => ({ ...prev, web_listen: message }));
 			toast.error(message);
@@ -328,6 +340,7 @@ export default function SettingsPage() {
 		}));
 		if (Object.keys(nextErrors).length > 0) return;
 		setSavingReportListeners(true);
+		saveStatus.markSaving();
 		try {
 			const saved = await saveAdminSettingsPatch(
 				{
@@ -338,8 +351,9 @@ export default function SettingsPage() {
 				settings,
 			);
 			updateSettings(saved);
-			toast.success(t("Admin.Saved"));
+			saveStatus.markSaved();
 		} catch (err) {
+			saveStatus.markIdle();
 			const message = adminErrorMessage(err);
 			setGeneralError(message);
 			toast.error(message);
@@ -401,7 +415,10 @@ export default function SettingsPage() {
 
 	return (
 		<div className="px-3">
-			<SettingsTab className="mt-6 mb-4 w-full" />
+			<div className="mt-6 mb-4 flex items-center justify-between gap-3">
+				<SettingsTab className="min-w-0 flex-1" />
+				<SaveStatusIndicator status={saveStatus.status} />
+			</div>
 			<div className="space-y-4 my-2">
 				<Field label={t("SiteName")} error={errors.site_title}>
 					<Input

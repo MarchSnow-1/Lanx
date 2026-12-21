@@ -1126,6 +1126,7 @@
 		"LoadFailed": "載入失敗",
 		"SaveFailed": "儲存失敗",
 		"Saved": "已儲存",
+		"Saving": "儲存中",
 		"InvalidJson": "JSON 格式無效",
 		"RejectPasswordUnsupported": "禁止密碼登入暫未支援",
 		"Security": {
