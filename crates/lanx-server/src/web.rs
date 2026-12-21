@@ -156,6 +156,7 @@ const MAX_AGENT_NOTE_LEN: usize = 256;
 /// 链接列表允许的最大条目数
 /// Maximum number of entries in the links list
 const MAX_LINKS: usize = 32;
+const MAX_REPORT_CHANNELS: usize = 16;
 
 /// 单个分组允许的成员数上限
 /// Maximum number of members in one group
@@ -5597,6 +5598,7 @@ enum SettingKind {
     Links,
     LogoUrl,
     ReportUrl,
+    ReportChannels,
     SocketAddr,
     FilePath,
     CustomCode,
@@ -5634,11 +5636,19 @@ fn setting_kind(key: &str) -> Option<SettingKind> {
         "size_unit" => Some(SettingKind::SizeUnit),
         "speed_unit" => Some(SettingKind::SpeedUnit),
         "report_http_url" | "report_ws_url" | "report_tcp_url" => Some(SettingKind::ReportUrl),
+        "report_channels" => Some(SettingKind::ReportChannels),
         "web_listen" | "http_listen" | "ws_listen" | "tcp_listen" => Some(SettingKind::SocketAddr),
         "web_tls_cert" | "web_tls_key" => Some(SettingKind::FilePath),
         "custom_css" | "custom_html" => Some(SettingKind::CustomCode),
         _ => None,
     }
+}
+
+fn is_valid_report_url(url: &str) -> bool {
+    is_safe_admin_text(url, 256, false)
+        && ["http://", "https://", "ws://", "wss://", "tcp://"]
+            .iter()
+            .any(|scheme| is_safe_http_url(url, scheme))
 }
 
 fn parse_setting_socket_addr(raw: &str) -> Option<std::net::SocketAddr> {
@@ -5694,14 +5704,23 @@ fn encode_setting(key: &str, value: &serde_json::Value) -> Option<String> {
             .map(str::to_owned),
         SettingKind::ReportUrl => value
             .as_str()
-            .filter(|url| {
-                url.is_empty()
-                    || (is_safe_admin_text(url, 256, false)
-                        && ["http://", "https://", "ws://", "wss://", "tcp://"]
-                            .iter()
-                            .any(|scheme| is_safe_http_url(url, scheme)))
-            })
+            .filter(|url| url.is_empty() || is_valid_report_url(url))
             .map(str::to_owned),
+        SettingKind::ReportChannels => {
+            let channels = value.as_array()?;
+            if channels.len() > MAX_REPORT_CHANNELS {
+                return None;
+            }
+            let mut normalized = Vec::with_capacity(channels.len());
+            for entry in channels {
+                let url = entry.as_str()?.trim();
+                if !is_valid_report_url(url) {
+                    return None;
+                }
+                normalized.push(serde_json::Value::String(url.to_owned()));
+            }
+            serde_json::to_string(&normalized).ok()
+        }
         SettingKind::SocketAddr => value
             .as_str()
             .map(str::trim)
@@ -5752,6 +5771,7 @@ fn decode_settings(
             && matches!(
                 kind,
                 SettingKind::ReportUrl
+                    | SettingKind::ReportChannels
                     | SettingKind::OfflineAfter
                     | SettingKind::SocketAddr
                     | SettingKind::FilePath
@@ -5782,9 +5802,11 @@ fn decode_settings(
             | SettingKind::CustomCode
             | SettingKind::SizeUnit
             | SettingKind::SpeedUnit => Some(serde_json::Value::String(stored.clone())),
-            SettingKind::Links => serde_json::from_str::<serde_json::Value>(stored)
-                .ok()
-                .filter(serde_json::Value::is_array),
+            SettingKind::Links | SettingKind::ReportChannels => {
+                serde_json::from_str::<serde_json::Value>(stored)
+                    .ok()
+                    .filter(serde_json::Value::is_array)
+            }
         };
         if let Some(value) = value {
             decoded.insert(key.clone(), value);
@@ -9216,6 +9238,68 @@ mod tests {
             "{\"settings\":{\"report_http_url\":\"\"}}",
         ));
         assert_eq!(cleared.status, 200);
+
+        let channels_update = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/settings",
+            &cookie,
+            "{\"settings\":{\"report_channels\":[\"https://primary.example.com:9528\",\"https://backup.example.com:9528\",\"tcp://example.com:9531\"]}}",
+        ));
+        assert_eq!(channels_update.status, 200);
+        let fetched_channels =
+            harness
+                .app
+                .handle(&get_with_cookie("/api/v1/admin/settings", None, &cookie));
+        let stored_channels = body_json(&fetched_channels)
+            .pointer("/settings/report_channels")
+            .cloned()
+            .expect("report_channels array");
+        assert_eq!(
+            stored_channels,
+            serde_json::json!([
+                "https://primary.example.com:9528",
+                "https://backup.example.com:9528",
+                "tcp://example.com:9531"
+            ])
+        );
+        let public_after = harness.app.handle(&request(
+            "GET",
+            "/api/v1/public/config",
+            None,
+            &[],
+            b"",
+            false,
+        ));
+        assert!(
+            body_json(&public_after)
+                .pointer("/config/report_channels")
+                .is_none()
+        );
+        let too_many_channels = serde_json::json!({
+            "settings": {
+                "report_channels": (0..=super::MAX_REPORT_CHANNELS)
+                    .map(|idx| format!("https://node-{idx}.example.com:9528"))
+                    .collect::<Vec<_>>()
+            }
+        })
+        .to_string();
+        for body in [
+            "{\"settings\":{\"report_channels\":[\"ftp://example.com\"]}}",
+            "{\"settings\":{\"report_channels\":[\"https://user:pass@example.com:9528\"]}}",
+            "{\"settings\":{\"report_channels\":[\"\"]}}",
+            too_many_channels.as_str(),
+        ] {
+            let invalid =
+                harness
+                    .app
+                    .handle(&admin_json_request("/api/v1/admin/settings", &cookie, body));
+            assert_error(&invalid, 400, "bad_request");
+        }
+        let cleared_channels = harness.app.handle(&admin_json_request(
+            "/api/v1/admin/settings",
+            &cookie,
+            "{\"settings\":{\"report_channels\":[]}}",
+        ));
+        assert_eq!(cleared_channels.status, 200);
     }
 
     #[test]
