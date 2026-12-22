@@ -36,8 +36,13 @@ function computeOfflinePeriods(
 	windowStart: number,
 	windowEnd: number,
 	periods: OnlinePeriod[],
+	noDataPeriods: OnlinePeriod[] = [],
 ): OnlinePeriod[] {
-	const sorted = [...periods].sort((a, b) => a.start_ms - b.start_ms);
+	// 将在线段与服务端停机无数据段一并从离线空缺中剔除
+	// Exclude both online periods and server downtime no-data periods from offline gaps
+	const sorted = [...periods, ...noDataPeriods].sort(
+		(a, b) => a.start_ms - b.start_ms,
+	);
 	const offline: OnlinePeriod[] = [];
 	let cursor = windowStart;
 	for (const period of sorted) {
@@ -89,14 +94,21 @@ export default function ServerDetailOnlineHistory({
 		return Math.max(0, observedMs - data.total_online_ms);
 	}, [data, observedStart, observedMs]);
 
+	const noDataPeriods = useMemo(
+		() => data?.no_data_periods ?? [],
+		[data?.no_data_periods],
+	);
+	const noDataMs = Math.max(0, data?.total_no_data_ms ?? 0);
+
 	const offlinePeriods = useMemo(() => {
 		if (!data || observedStart === null) return [];
 		return computeOfflinePeriods(
 			observedStart,
 			data.window_end_ms,
 			data.periods,
+			noDataPeriods,
 		);
-	}, [data, observedStart]);
+	}, [data, observedStart, noDataPeriods]);
 
 	const dailyRows = useMemo(() => {
 		if (!data) return [];
@@ -251,6 +263,9 @@ export default function ServerDetailOnlineHistory({
 							<span className="text-muted-foreground text-[11px] tabular-nums">
 								{data.timezone} ·{" "}
 								{formatDuration(observedStart !== null ? observedMs : windowMs)}
+								{noDataMs > 0
+									? ` · ${t("serverOnlineHistory.totalNoData")} ${formatDuration(noDataMs)}`
+									: ""}
 							</span>
 						</div>
 						{showDetailedPeriods ? (
@@ -400,6 +415,28 @@ export default function ServerDetailOnlineHistory({
 							</p>
 						</CardContent>
 					</Card>
+					{noDataPeriods.length > 0 ? (
+						<Card>
+							<CardContent className="px-4 py-3 sm:px-5">
+								<p className="text-base font-medium">
+									{t("serverOnlineHistory.noDataPeriods")}
+								</p>
+								<div className="mt-3 flex flex-wrap gap-1.5">
+									{noDataPeriods.map((period, index) => (
+										<span
+											key={`no-data-${period.start_ms}-${index}`}
+											className="inline-flex max-w-full items-center gap-1.5 rounded-[6px] border border-dashed border-stone-300 px-2 py-1.5 text-xs text-muted-foreground tabular-nums dark:border-stone-700"
+										>
+											{formatUtc(period.start_ms)} → {formatUtc(period.end_ms)}
+											<span className="opacity-80">
+												{formatDuration(period.end_ms - period.start_ms)}
+											</span>
+										</span>
+									))}
+								</div>
+							</CardContent>
+						</Card>
+					) : null}
 				</>
 			) : null}
 		</div>

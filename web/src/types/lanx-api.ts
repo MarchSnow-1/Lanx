@@ -213,10 +213,12 @@ export interface OnlineHistoryResponse {
 	observed_start_ms?: number | null;
 	total_online_ms: number;
 	total_offline_ms?: number;
+	total_no_data_ms?: number;
 	sla_percent: number | null;
 	currently_online: boolean;
 	periods_visible?: boolean;
 	periods: OnlinePeriod[];
+	no_data_periods?: OnlinePeriod[];
 	daily: OnlineDay[];
 }
 

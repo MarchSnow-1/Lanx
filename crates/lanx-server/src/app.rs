@@ -183,6 +183,12 @@ pub fn run() -> Result<(), StartupError> {
     store
         .migrate()
         .map_err(|error| StartupError::Migrate(db_error_category(&error)))?;
+    if let Err(error) = store.record_server_startup(server_now_ms()) {
+        eprintln!(
+            "lanx-server: failed to record startup timestamp ({})",
+            db_error_category(&error)
+        );
+    }
     let saved_settings = store.all_settings().unwrap_or_default();
     let effective_web_listen = resolve_startup_web_listen(&saved_settings, config.web_listen);
     let effective_report_listen = ReportListenAddrs {
@@ -618,6 +624,12 @@ pub fn run() -> Result<(), StartupError> {
         // 收到退出信号后通知后台任务停止，最多等待有限时间让当前工作收尾后成功退出
         // On a shutdown signal, notify background tasks and wait at most a bounded time for current work before exiting successfully
         println!("lanx-server: shutting down");
+        if let Err(error) = store.record_server_shutdown(server_now_ms()) {
+            eprintln!(
+                "lanx-server: failed to record shutdown timestamp ({})",
+                db_error_category(&error)
+            );
+        }
         alert_shutdown.store(true, Ordering::Relaxed);
         ddns_shutdown.store(true, Ordering::Relaxed);
         if let Ok(mut manager) = report_manager.lock() {

@@ -827,11 +827,16 @@ async function requestOnlineHistory(
 			typeof data.observed_start_ms !== "number") ||
 		(data.total_offline_ms !== undefined &&
 			typeof data.total_offline_ms !== "number") ||
+		(data.total_no_data_ms !== undefined &&
+			typeof data.total_no_data_ms !== "number") ||
 		(data.periods_visible !== undefined &&
 			typeof data.periods_visible !== "boolean") ||
 		typeof data.currently_online !== "boolean" ||
 		!Array.isArray(data.periods) ||
 		!data.periods.every(isOnlinePeriodLike) ||
+		(data.no_data_periods !== undefined &&
+			(!Array.isArray(data.no_data_periods) ||
+				!data.no_data_periods.every(isOnlinePeriodLike))) ||
 		!Array.isArray(data.daily) ||
 		!data.daily.every(isOnlineDayLike)
 	) {
@@ -854,6 +859,10 @@ async function requestOnlineHistory(
 			data.total_offline_ms === undefined
 				? undefined
 				: (data.total_offline_ms as number),
+		total_no_data_ms:
+			data.total_no_data_ms === undefined
+				? undefined
+				: (data.total_no_data_ms as number),
 		sla_percent: data.sla_percent,
 		currently_online: data.currently_online,
 		periods_visible:
@@ -861,6 +870,10 @@ async function requestOnlineHistory(
 				? undefined
 				: (data.periods_visible as boolean),
 		periods: data.periods as OnlinePeriod[],
+		no_data_periods:
+			data.no_data_periods === undefined
+				? undefined
+				: (data.no_data_periods as OnlinePeriod[]),
 		daily: data.daily as OnlineDay[],
 	};
 }

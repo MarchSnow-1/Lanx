@@ -219,4 +219,55 @@ describe("在线历史面板", () => {
 			).toBeInTheDocument();
 		});
 	});
+
+	it("展示服务端停机无数据时段且不计入离线时长", async () => {
+		setAuthStatus("authenticated");
+		resetPublicConfigForTests({ show_online_periods: true });
+		const start = Date.parse("2026-04-01T00:00:00.000Z");
+		installFetchMock(
+			lanxRoutes({
+				authenticated: () => true,
+				onlineHistory: () =>
+					ok(
+						createOnlineHistoryResponse("example-agent-01", {
+							window_start_ms: start,
+							window_end_ms: start + 3_600_000,
+							observed_start_ms: start,
+							total_online_ms: 3_000_000,
+							total_offline_ms: 0,
+							total_no_data_ms: 600_000,
+							sla_percent: 100,
+							currently_online: true,
+							periods_visible: true,
+							periods: [
+								{
+									start_ms: start,
+									end_ms: start + 1_200_000,
+									ongoing: false,
+								},
+								{
+									start_ms: start + 1_800_000,
+									end_ms: start + 3_600_000,
+									ongoing: true,
+								},
+							],
+							no_data_periods: [
+								{
+									start_ms: start + 1_200_000,
+									end_ms: start + 1_800_000,
+									ongoing: false,
+								},
+							],
+							daily: [],
+						}),
+					),
+			}),
+		);
+		renderWithQuery(<ServerDetailOnlineHistory agent_id="example-agent-01" />);
+		expect(await screen.findByText("100.0%")).toBeInTheDocument();
+		expect(
+			screen.getByText(translate("serverOnlineHistory.noDataPeriods")),
+		).toBeInTheDocument();
+		expect(screen.getByText(/无数据 10m|No data 10m/)).toBeInTheDocument();
+	});
 });

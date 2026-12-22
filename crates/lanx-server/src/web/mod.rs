@@ -1165,10 +1165,12 @@ struct OnlineHistoryBody<'a> {
     observed_start_ms: Option<u64>,
     total_online_ms: u64,
     total_offline_ms: u64,
+    total_no_data_ms: u64,
     sla_percent: Option<f64>,
     currently_online: bool,
     periods_visible: bool,
     periods: Vec<OnlinePeriodView>,
+    no_data_periods: Vec<OnlinePeriodView>,
     daily: Vec<OnlineDayView>,
 }
 

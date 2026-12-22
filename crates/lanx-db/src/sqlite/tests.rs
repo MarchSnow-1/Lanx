@@ -1584,6 +1584,30 @@ fn online_history_continues_active_sessions_or_closes_them_logically() {
 }
 
 #[test]
+fn server_downtime_records_closes_clips_and_merges() {
+    let store = SqliteStore::open(":memory:").expect("store");
+    store.migrate().expect("migrate");
+    store.record_server_shutdown(1_000).expect("shutdown 1");
+    store.record_server_startup(3_000).expect("startup 1");
+    // 重叠/相邻停机段会被合并；未闭合段裁剪到窗口右边界
+    // Overlapping/adjacent downtime periods merge; an open period clips to window end
+    store.record_server_shutdown(2_500).expect("shutdown 2");
+    store.record_server_startup(5_000).expect("startup 2");
+    store.record_server_shutdown(8_000).expect("shutdown 3");
+
+    let merged = store
+        .list_server_downtime_periods(2_000, 10_000)
+        .expect("list downtime");
+    assert_eq!(merged, vec![(2_000, 5_000), (8_000, 10_000)]);
+
+    store.record_server_startup(9_000).expect("startup 3");
+    let closed = store
+        .list_server_downtime_periods(0, 12_000)
+        .expect("list closed downtime");
+    assert_eq!(closed, vec![(1_000, 5_000), (8_000, 9_000)]);
+}
+
+#[test]
 fn prune_online_before_removes_old_sessions() {
     let store = memory_store();
     let window = 5_000;

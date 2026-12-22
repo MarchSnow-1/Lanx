@@ -3,7 +3,7 @@
 
 /// 当前 schema 版本，存放于 `PRAGMA user_version`
 /// Current schema version, stored in `PRAGMA user_version`
-pub(super) const SCHEMA_VERSION: i32 = 5;
+pub(super) const SCHEMA_VERSION: i32 = 6;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
 /// Initial schema, using IF NOT EXISTS so it also runs safely when the tables already exist
@@ -175,6 +175,11 @@ CREATE TABLE IF NOT EXISTS ddns_profiles (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS server_downtime_periods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    start_ms INTEGER NOT NULL,
+    end_ms INTEGER
+);
 "#;
 
 /// v1 升级到 v2：为 ddns_profiles 补充 IP 来源网卡与通知配置列
@@ -212,6 +217,40 @@ ALTER TABLE agent_metadata ADD COLUMN public_note TEXT;
 pub(super) const MIGRATION_V5: &str = r#"
 ALTER TABLE ddns_profiles ADD COLUMN ipv4_match TEXT NOT NULL DEFAULT '';
 ALTER TABLE ddns_profiles ADD COLUMN ipv6_match TEXT NOT NULL DEFAULT '';
+"#;
+
+/// v5 升级到 v6：记录服务端优雅关闭/重启停机时段，避免计入在线 SLA 离线分母
+/// Upgrade v5 to v6: record server graceful shutdown/restart downtime periods so they are excluded from SLA offline time
+pub(super) const MIGRATION_V6: &str = r#"
+CREATE TABLE IF NOT EXISTS server_downtime_periods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    start_ms INTEGER NOT NULL,
+    end_ms INTEGER
+);
+"#;
+
+/// 记录服务端开始优雅关闭或重启的时间点
+/// Record when the server starts a graceful shutdown or restart
+pub(super) const INSERT_SERVER_DOWNTIME: &str = r#"
+INSERT INTO server_downtime_periods (start_ms, end_ms)
+VALUES (?1, NULL)
+"#;
+
+/// 关闭所有尚未记录结束时间的停机时段
+/// Close any open server downtime periods on startup
+pub(super) const CLOSE_SERVER_DOWNTIME: &str = r#"
+UPDATE server_downtime_periods
+SET end_ms = CASE WHEN ?1 >= start_ms THEN ?1 ELSE start_ms END
+WHERE end_ms IS NULL
+"#;
+
+/// 查询与时间窗口相交的服务端停机时段
+/// Select server downtime periods overlapping the requested time window
+pub(super) const SELECT_SERVER_DOWNTIME_PERIODS: &str = r#"
+SELECT start_ms, end_ms
+FROM server_downtime_periods
+WHERE start_ms <= ?2 AND (end_ms IS NULL OR end_ms >= ?1)
+ORDER BY start_ms ASC
 "#;
 
 /// 写入或更新 agent 汇总，元数据与 latest 快照只在时间戳不早于已存值时替换

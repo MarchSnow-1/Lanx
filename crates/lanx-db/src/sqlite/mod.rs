@@ -431,6 +431,21 @@ impl Store for SqliteStore {
         online::prune(&connection, before_ms)
     }
 
+    fn record_server_shutdown(&self, ts_ms: u64) -> Result<()> {
+        let connection = self.lock()?;
+        online::record_server_shutdown(&connection, ts_ms)
+    }
+
+    fn record_server_startup(&self, ts_ms: u64) -> Result<()> {
+        let connection = self.lock()?;
+        online::record_server_startup(&connection, ts_ms)
+    }
+
+    fn list_server_downtime_periods(&self, from_ms: u64, to_ms: u64) -> Result<Vec<(u64, u64)>> {
+        let connection = self.lock()?;
+        online::list_server_downtime_periods(&connection, from_ms, to_ms)
+    }
+
     fn list_service_targets(&self) -> Result<Vec<ServiceTarget>> {
         let connection = self.lock()?;
         services::list_targets(&connection)
@@ -649,6 +664,9 @@ fn run_migrations(connection: &mut Connection) -> Result<()> {
         }
         if version < 5 {
             apply_migration(connection, schema::MIGRATION_V5, 5)?;
+        }
+        if version < 6 {
+            apply_migration(connection, schema::MIGRATION_V6, 6)?;
         }
     }
     Ok(())

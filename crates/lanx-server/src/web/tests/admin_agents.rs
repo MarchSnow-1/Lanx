@@ -590,6 +590,71 @@ fn online_history_reports_periods_days_and_sla() {
         empty.get("total_offline_ms").and_then(Value::as_u64),
         Some(0)
     );
+    assert_eq!(
+        empty.get("total_no_data_ms").and_then(Value::as_u64),
+        Some(0)
+    );
+
+    // 服务端停机时段计入无数据，从 SLA 分母与离线时长中剔除
+    // Server downtime counts as no-data and is excluded from the SLA denominator and offline duration
+    harness
+        .store
+        .record_server_shutdown(START_MS - 8_000)
+        .expect("record shutdown");
+    harness
+        .store
+        .record_server_startup(START_MS - 3_000)
+        .expect("record startup");
+    let with_downtime = body_json(&harness.app.handle(&get_with_cookie(
+        "/api/v1/agents/example-agent-01/online-history",
+        Some("days=1"),
+        &cookie,
+    )));
+    assert_eq!(
+        with_downtime
+            .get("total_no_data_ms")
+            .and_then(Value::as_u64),
+        Some(5_000)
+    );
+    assert_eq!(
+        with_downtime
+            .get("total_offline_ms")
+            .and_then(Value::as_u64),
+        Some(0)
+    );
+    let downtime_sla = with_downtime
+        .get("sla_percent")
+        .and_then(Value::as_f64)
+        .expect("sla percent");
+    assert!((downtime_sla - 100.0).abs() < 0.01);
+    let no_data_periods = with_downtime
+        .get("no_data_periods")
+        .and_then(Value::as_array)
+        .expect("no_data_periods");
+    assert_eq!(no_data_periods.len(), 1);
+    assert_eq!(
+        no_data_periods[0].get("start_ms").and_then(Value::as_u64),
+        Some(START_MS - 8_000)
+    );
+    assert_eq!(
+        no_data_periods[0].get("end_ms").and_then(Value::as_u64),
+        Some(START_MS - 3_000)
+    );
+    let public_downtime = body_json(&harness.app.handle(&request(
+        "GET",
+        "/api/v1/public/agents/example-agent-01/online-history",
+        Some("days=1"),
+        &[],
+        b"",
+        false,
+    )));
+    assert_eq!(
+        public_downtime
+            .get("no_data_periods")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(0)
+    );
 
     let clamped = harness.app.handle(&get_with_cookie(
         "/api/v1/agents/example-agent-01/online-history",

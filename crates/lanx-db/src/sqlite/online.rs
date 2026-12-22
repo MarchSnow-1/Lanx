@@ -161,3 +161,58 @@ pub(super) fn prune(connection: &Connection, before_ms: u64) -> Result<u64> {
     let deleted = statement.execute([before_value])?;
     Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
 }
+
+/// 记录服务端开始优雅关闭/重启
+/// Record the start of a graceful server shutdown or restart
+pub(super) fn record_server_shutdown(connection: &Connection, ts_ms: u64) -> Result<()> {
+    let ts = super::to_i64(ts_ms, "server_downtime_periods.start_ms")?;
+    connection.execute(schema::INSERT_SERVER_DOWNTIME, params![ts])?;
+    Ok(())
+}
+
+/// 服务端启动时关闭未闭合的停机时段
+/// Close any open server downtime periods on startup
+pub(super) fn record_server_startup(connection: &Connection, ts_ms: u64) -> Result<()> {
+    let ts = super::to_i64(ts_ms, "server_downtime_periods.end_ms")?;
+    connection.execute(schema::CLOSE_SERVER_DOWNTIME, params![ts])?;
+    Ok(())
+}
+
+/// 查询并合并裁剪到 `[from_ms, to_ms]` 的服务端停机时段
+/// Query, clip, and merge server downtime periods within `[from_ms, to_ms]`
+pub(super) fn list_server_downtime_periods(
+    connection: &Connection,
+    from_ms: u64,
+    to_ms: u64,
+) -> Result<Vec<(u64, u64)>> {
+    if to_ms <= from_ms {
+        return Ok(Vec::new());
+    }
+    let from_value = i64::try_from(from_ms).unwrap_or(i64::MAX);
+    let to_value = i64::try_from(to_ms).unwrap_or(i64::MAX);
+    let mut statement = connection.prepare(schema::SELECT_SERVER_DOWNTIME_PERIODS)?;
+    let mut rows = statement.query(params![from_value, to_value])?;
+    let mut periods: Vec<(u64, u64)> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let raw_start: i64 = row.get(0)?;
+        let raw_end: Option<i64> = row.get(1)?;
+        let start_ms = super::to_u64(raw_start, "server_downtime_periods.start_ms")?;
+        let end_ms = match raw_end {
+            Some(value) => super::to_u64(value, "server_downtime_periods.end_ms")?,
+            None => to_ms,
+        };
+        let clipped_start = start_ms.max(from_ms);
+        let clipped_end = end_ms.min(to_ms);
+        if clipped_end <= clipped_start {
+            continue;
+        }
+        if let Some(last) = periods.last_mut()
+            && clipped_start <= last.1
+        {
+            last.1 = last.1.max(clipped_end);
+        } else {
+            periods.push((clipped_start, clipped_end));
+        }
+    }
+    Ok(periods)
+}

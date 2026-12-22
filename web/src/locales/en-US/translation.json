@@ -205,6 +205,8 @@
 		"observedSince": "Observed since {{time}} UTC (no earlier data)",
 		"loginRequired": "This window requires login; guests can switch to 1d",
 		"offlinePeriods": "Offline periods",
+		"noDataPeriods": "No-data periods (server downtime/restart)",
+		"totalNoData": "No data",
 		"periodsOnline": "Online",
 		"periodsOffline": "Offline",
 		"expandMore": "Expand more",

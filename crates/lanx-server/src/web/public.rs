@@ -301,12 +301,36 @@ impl WebApp {
             (None, None) => None,
         };
         let observed_start_ms = raw_start.map(|start| start.max(window_start_ms));
+        let raw_no_data_periods = match observed_start_ms {
+            Some(start) if now > start => match self.store.list_server_downtime_periods(start, now)
+            {
+                Ok(list) => list,
+                Err(error) => {
+                    eprintln!(
+                        "lanx-server: failed to read server downtime periods ({})",
+                        db_error_category(&error)
+                    );
+                    Vec::new()
+                }
+            },
+            _ => Vec::new(),
+        };
+        let total_no_data_ms = raw_no_data_periods.iter().fold(0u64, |sum, (start, end)| {
+            sum.saturating_add(end.saturating_sub(*start))
+        });
         let (total_offline_ms, sla_percent) = match observed_start_ms {
             Some(start) if now > start => {
                 let observed_ms = now.saturating_sub(start);
-                let offline_ms = observed_ms.saturating_sub(total_online_ms);
-                let sla = (total_online_ms as f64 / observed_ms as f64 * 100.0).clamp(0.0, 100.0);
-                (offline_ms, Some(sla))
+                let effective_observed_ms = observed_ms.saturating_sub(total_no_data_ms);
+                if effective_observed_ms > 0 {
+                    let online_capped = total_online_ms.min(effective_observed_ms);
+                    let offline_ms = effective_observed_ms.saturating_sub(online_capped);
+                    let sla = (online_capped as f64 / effective_observed_ms as f64 * 100.0)
+                        .clamp(0.0, 100.0);
+                    (offline_ms, Some(sla))
+                } else {
+                    (0, None)
+                }
             }
             _ => (0, None),
         };
@@ -317,6 +341,18 @@ impl WebApp {
                     start_ms: period.start_ms,
                     end_ms: period.end_ms,
                     ongoing: period.ongoing,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let no_data_periods: Vec<OnlinePeriodView> = if periods_visible {
+            raw_no_data_periods
+                .iter()
+                .map(|(start_ms, end_ms)| OnlinePeriodView {
+                    start_ms: *start_ms,
+                    end_ms: *end_ms,
+                    ongoing: false,
                 })
                 .collect()
         } else {
@@ -343,10 +379,12 @@ impl WebApp {
                 observed_start_ms,
                 total_online_ms,
                 total_offline_ms,
+                total_no_data_ms,
                 sla_percent,
                 currently_online,
                 periods_visible,
                 periods,
+                no_data_periods,
                 daily,
             },
         )
