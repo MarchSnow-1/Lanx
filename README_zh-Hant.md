@@ -198,4 +198,4 @@ npm run build
 
 ## 授權條款
 
-Lanx 專案本體程式碼採用 Apache License 2.0 授權，詳見 [LICENSE](LICENSE)
+Lanx 採用 Apache License 2.0 授權，詳見 [LICENSE](LICENSE)

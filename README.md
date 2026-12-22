@@ -198,4 +198,4 @@ Before posting, please remove tokens, admin credentials, private keys, and other
 
 ## License
 
-The Lanx project itself is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.
+Lanx is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.

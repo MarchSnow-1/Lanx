@@ -198,4 +198,4 @@ npm run build
 
 ## 许可证
 
-Lanx 项目本体代码采用 Apache License 2.0 许可，详见 [LICENSE](LICENSE)
+Lanx 采用 Apache License 2.0 许可，详见 [LICENSE](LICENSE)

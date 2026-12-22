@@ -200,4 +200,4 @@ npm run build
 
 ## ライセンス
 
-Lanx プロジェクト本体は Apache License 2.0 の下でライセンスされています。詳細は [LICENSE](LICENSE) を参照してください。
+Lanx は Apache License 2.0 の下でライセンスされています。詳細は [LICENSE](LICENSE) を参照してください。
