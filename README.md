@@ -161,6 +161,15 @@ Test conditions (Release builds with `aws-lc-rs` / `prefer-post-quantum`, loopba
 - **Active**: 1 online Agent reporting every 5s with 3 local service probes (HTTP and TCP) on a 5s interval
 - **Peak**: process lifetime peak (`VmHWM` on Linux, `PeakWorkingSet64` on Windows) from startup through active load; the server peak reflects the transient Argon2id allocation during dashboard login (`m=19 MiB`, concurrency capped at 2), immediately released afterward
 
+Concurrent report ingestion reference (Windows 11 Release, SQLite WAL with 4 read-only connections, single-transaction ingest, 2s service snapshot cache, loopback HTTP, 5 service targets, 3-run median, 0 errors):
+
+| Concurrent Agents | Throughput | p50 | p99 | Memory |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 2,151 req/s | 24.0 ms | 31.1 ms | 11.5 MiB WS |
+| 100 | 1,996 req/s | 42.0 ms | 59.1 ms | 13.2 MiB WS |
+| 200 | 1,445 req/s | 118.8 ms | 158.7 ms | 16.2 MiB WS |
+| 400 | 896 req/s | 382.6 ms | 530.8 ms | 18.1 MiB WS |
+
 ## Supported Platforms
 
 | OS | Architectures | Notes |

@@ -161,6 +161,15 @@ npm run build
 - **活跃**：1 个在线 Agent，5s 上报间隔 + 3 个本地服务探测（HTTP 与 TCP，间隔 5s）
 - **峰值**：从启动到活跃阶段的进程全程峰值（Linux `VmHWM` / Windows `PeakWorkingSet64`）；服务端峰值含后台登录 Argon2id（`m=19 MiB`，并发上限 2）校验的瞬时分配，完成后立即释放
 
+并发上报吞吐参考（Windows 11 Release，SQLite WAL 4 路只读连接池 + 单事务入库 + 2s 服务快照缓存，本地回环 HTTP，5 个服务目标，3 轮中位数，0 错误）：
+
+| 并发 Agent | 吞吐 | p50 | p99 | 内存 |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 2,151 req/s | 24.0 ms | 31.1 ms | 11.5 MiB WS |
+| 100 | 1,996 req/s | 42.0 ms | 59.1 ms | 13.2 MiB WS |
+| 200 | 1,445 req/s | 118.8 ms | 158.7 ms | 16.2 MiB WS |
+| 400 | 896 req/s | 382.6 ms | 530.8 ms | 18.1 MiB WS |
+
 ## 兼容平台
 
 | 系统 | 架构 | 说明 |
