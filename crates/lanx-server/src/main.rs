@@ -289,9 +289,9 @@ fn resolve_existing_admin_username(
         store.setting(lanx_server::web::ADMIN_USERNAME_SETTING_KEY),
         store.setting(lanx_server::web::ADMIN_PASSWORD_HASH_SETTING_KEY),
     ) {
-        (Err(error), _) | (_, Err(error)) => {
-            Err(format!("failed to read admin settings from database: {error}"))
-        }
+        (Err(error), _) | (_, Err(error)) => Err(format!(
+            "failed to read admin settings from database: {error}"
+        )),
         (Ok(Some(existing)), _) => Ok(Some(existing)),
         (Ok(None), Ok(Some(_))) => Err(
             "database contains admin_password_hash without admin_username; refusing to reset"

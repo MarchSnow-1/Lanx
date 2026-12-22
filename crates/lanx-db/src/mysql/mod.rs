@@ -12,7 +12,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lanx_proto::AgentReport;
 use mysql::prelude::Queryable;
-use mysql::{Opts, OptsBuilder, Params, Pool, PoolConstraints, PoolOpts, PooledConn, TxOpts, Value, params};
+use mysql::{
+    Opts, OptsBuilder, Params, Pool, PoolConstraints, PoolOpts, PooledConn, TxOpts, Value, params,
+};
 
 use crate::MAX_REPORT_JSON_BYTES;
 use crate::dsn::parse_dsn;
@@ -72,8 +74,8 @@ impl Driver for MysqlDriver {
         })?;
         // 限制最小/最大连接数，降低空闲内存占用并保持突发并发能力
         // Bound min/max pooled connections to cut idle memory while preserving burst concurrency
-        let constraints = PoolConstraints::new(MYSQL_POOL_MIN, MYSQL_POOL_MAX)
-            .ok_or(DbError::InvalidDsn {
+        let constraints =
+            PoolConstraints::new(MYSQL_POOL_MIN, MYSQL_POOL_MAX).ok_or(DbError::InvalidDsn {
                 reason: "invalid mysql pool constraints",
             })?;
         let pool_opts = PoolOpts::default().with_constraints(constraints);
@@ -1640,7 +1642,8 @@ fn aggregate_traffic_in_tx<Q: Queryable>(
         .filter(|iface| !seen.contains(&iface.as_str()))
         .collect();
     if !stale.is_empty() {
-        let mut sql = String::from("DELETE FROM traffic_state WHERE agent_id = ? AND interface IN (");
+        let mut sql =
+            String::from("DELETE FROM traffic_state WHERE agent_id = ? AND interface IN (");
         let mut values: Vec<Value> = Vec::with_capacity(stale.len() + 1);
         values.push(Value::from(report.agent_id.as_str()));
         for (idx, iface) in stale.into_iter().enumerate() {

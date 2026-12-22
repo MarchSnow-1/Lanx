@@ -451,13 +451,19 @@ impl Ingest {
         }
     }
 
-    fn claim_accept_slot<'a>(&'a self, agent_id: &'a str, now_ms: u64) -> Option<Option<AcceptGuard<'a>>> {
+    fn claim_accept_slot<'a>(
+        &'a self,
+        agent_id: &'a str,
+        now_ms: u64,
+    ) -> Option<Option<AcceptGuard<'a>>> {
         if self.options.min_report_interval_ms == 0 {
             return Some(None);
         }
         let mut map = self.lock_last_accepted();
         let entry = map.entry(agent_id.to_owned()).or_default();
-        if entry.in_flight || within_min_interval(entry.last_ms, now_ms, self.options.min_report_interval_ms) {
+        if entry.in_flight
+            || within_min_interval(entry.last_ms, now_ms, self.options.min_report_interval_ms)
+        {
             return None;
         }
         entry.in_flight = true;

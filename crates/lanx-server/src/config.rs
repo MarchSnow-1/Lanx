@@ -1120,9 +1120,7 @@ fn validate(raw: RawConfig) -> Result<ServerConfig, ConfigError> {
         .service_retention_days
         .or(raw.service_retention_days)
         .unwrap_or(DEFAULT_SERVICE_RETENTION_DAYS);
-    let offline_after_seconds_explicit = agent
-        .offline_after_seconds
-        .or(raw.offline_after_seconds);
+    let offline_after_seconds_explicit = agent.offline_after_seconds.or(raw.offline_after_seconds);
     let offline_after_seconds =
         offline_after_seconds_explicit.unwrap_or(DEFAULT_OFFLINE_AFTER_SECONDS);
     let session_ttl_seconds = web

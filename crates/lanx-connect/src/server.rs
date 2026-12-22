@@ -185,11 +185,7 @@ impl FailureLimiter {
 
     /// 清理键表中已空且过期的条目（仅清理可立即取锁的队列，避免阻塞正在进行的鉴权）
     /// Prune empty expired entries from the key map without blocking on queues currently held by in-flight auth
-    fn prune_table(
-        &self,
-        failures: &mut HashMap<FailureKey, FailureQueue>,
-        now: Instant,
-    ) {
+    fn prune_table(&self, failures: &mut HashMap<FailureKey, FailureQueue>, now: Instant) {
         failures.retain(|_, queue| {
             let Ok(mut guard) = queue.try_lock() else {
                 return true;
@@ -1069,7 +1065,13 @@ async fn handle_http_app_async(
         drop(guard);
         return;
     };
-    let (status, content_type, headers, resp_body, release) = response.into_parts();
+    let http::HttpResponseParts {
+        status,
+        content_type,
+        headers,
+        body: resp_body,
+        release,
+    } = response.into_parts();
     let _release = http::ReleaseOnDrop::new(release);
     let head = http::format_app_response_head(status, &content_type, &headers, resp_body.len());
     let _ = tokio::time::timeout(idle, io.write_all_and_flush(head.as_bytes(), &resp_body)).await;

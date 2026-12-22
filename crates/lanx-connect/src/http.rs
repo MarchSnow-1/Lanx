@@ -568,23 +568,25 @@ pub(crate) fn format_app_response_head(
     head
 }
 
+/// HTTP App 响应拆解后的各字段，供异步写出路径按顺序发送响应头、正文并释放回调
+/// Fields of an HTTP App response after disassembly, used by the async writer to send headers, body and release hook in order
+pub(crate) struct HttpResponseParts {
+    pub(crate) status: u16,
+    pub(crate) content_type: String,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+    pub(crate) release: Option<Box<dyn FnOnce() + Send>>,
+}
+
 impl HttpResponse {
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        u16,
-        String,
-        Vec<(String, String)>,
-        Vec<u8>,
-        Option<Box<dyn FnOnce() + Send>>,
-    ) {
-        (
-            self.status,
-            self.content_type,
-            self.headers,
-            self.body,
-            self.release,
-        )
+    pub(crate) fn into_parts(self) -> HttpResponseParts {
+        HttpResponseParts {
+            status: self.status,
+            content_type: self.content_type,
+            headers: self.headers,
+            body: self.body,
+            release: self.release,
+        }
     }
 }
 
