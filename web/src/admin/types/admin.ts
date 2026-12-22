@@ -289,6 +289,7 @@ export interface AdminSettings {
 	show_online_periods: boolean;
 	show_version_guest: boolean;
 	show_version_auth: boolean;
+	offline_missed_reports: number;
 	offline_after_seconds: number;
 	fetch_interval_ms: number;
 	font_family: string;
@@ -334,7 +335,8 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	show_online_periods: false,
 	show_version_guest: true,
 	show_version_auth: true,
-	offline_after_seconds: 180,
+	offline_missed_reports: 3,
+	offline_after_seconds: 15,
 	fetch_interval_ms: 5000,
 	font_family: "Inter, system-ui, sans-serif",
 	theme_color: "",

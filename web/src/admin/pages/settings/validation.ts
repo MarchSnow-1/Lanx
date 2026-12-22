@@ -19,6 +19,7 @@ export interface SettingsErrors {
 	http_listen?: string;
 	ws_listen?: string;
 	tcp_listen?: string;
+	offline_missed_reports?: string;
 	offline_after_seconds?: string;
 }
 

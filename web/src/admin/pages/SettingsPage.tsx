@@ -100,14 +100,16 @@ export default function SettingsPage() {
 			if (tcpListen.length > 0 && !isSocketAddr(tcpListen)) {
 				nextErrors.tcp_listen = t("Admin.ValidationSocketAddr");
 			}
-			const offlineAfter = Math.round(Number(candidate.offline_after_seconds));
+			const missedReports = Math.round(
+				Number(candidate.offline_missed_reports),
+			);
 			if (
-				!Number.isFinite(offlineAfter) ||
-				offlineAfter < 5 ||
-				offlineAfter > 3600
+				!Number.isFinite(missedReports) ||
+				missedReports < 2 ||
+				missedReports > 20
 			) {
-				nextErrors.offline_after_seconds = t(
-					"Admin.ValidationOfflineAfterSeconds",
+				nextErrors.offline_missed_reports = t(
+					"Admin.ValidationOfflineMissedReports",
 				);
 			}
 			return {
@@ -124,7 +126,7 @@ export default function SettingsPage() {
 					http_listen: httpListen,
 					ws_listen: wsListen,
 					tcp_listen: tcpListen,
-					offline_after_seconds: offlineAfter,
+					offline_missed_reports: missedReports,
 				},
 			};
 		},
@@ -262,18 +264,18 @@ export default function SettingsPage() {
 					</Field>
 				</div>
 				<Field
-					label={t("Admin.OfflineAfterSeconds")}
-					description={t("Admin.OfflineAfterSecondsHint")}
-					error={errors.offline_after_seconds}
+					label={t("Admin.OfflineMissedReports")}
+					description={t("Admin.OfflineMissedReportsHint")}
+					error={errors.offline_missed_reports}
 				>
 					<Input
-						data-testid="admin-setting-offline-after-seconds"
+						data-testid="admin-setting-offline-missed-reports"
 						type="number"
-						min={5}
-						max={3600}
-						value={String(form.offline_after_seconds)}
+						min={2}
+						max={20}
+						value={String(form.offline_missed_reports)}
 						onChange={(event) =>
-							update("offline_after_seconds", Number(event.target.value))
+							update("offline_missed_reports", Number(event.target.value))
 						}
 					/>
 				</Field>

@@ -118,6 +118,10 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.show_version_auth ?? record.show_version,
 			DEFAULT_ADMIN_SETTINGS.show_version_auth,
 		),
+		offline_missed_reports: asNumber(
+			record.offline_missed_reports,
+			DEFAULT_ADMIN_SETTINGS.offline_missed_reports,
+		),
 		offline_after_seconds: asNumber(
 			record.offline_after_seconds,
 			DEFAULT_ADMIN_SETTINGS.offline_after_seconds,
