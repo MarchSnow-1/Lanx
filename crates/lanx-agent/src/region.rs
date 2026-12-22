@@ -14,7 +14,7 @@ pub const REGION_REFRESH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 pub const REGION_RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// 后台 DNS 线程的栈大小
 /// Stack size of the background DNS thread
-const REGION_THREAD_STACK_BYTES: usize = 512 * 1024;
+const REGION_THREAD_STACK_BYTES: usize = 256 * 1024;
 
 /// 判断地区代码是否为 2 到 8 位大写 ASCII 字母或数字
 /// Check whether a region code is 2 to 8 uppercase ASCII letters or digits

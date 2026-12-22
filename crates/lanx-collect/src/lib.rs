@@ -3,7 +3,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -20,24 +19,23 @@ use sysinfo::{
 #[cfg(not(target_os = "linux"))]
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
 
-/// 磁盘基线的键：设备名与挂载点
-/// Key of a disk baseline: device name and mount point
-type DiskKey = (OsString, PathBuf);
-
-/// 上一次采样时磁盘的累计读写字节数
-/// Cumulative bytes read and written by a disk at the previous sample
-#[derive(Debug, Clone, Copy)]
+/// 磁盘基线条目：设备名、挂载点、累计读写与本轮访问标记
+/// Disk baseline entry: device name, mount point, cumulative read/write and seen flag for this cycle
 struct DiskBaseline {
+    name: OsString,
+    mount_point: PathBuf,
     read_bytes: u64,
     write_bytes: u64,
+    seen: bool,
 }
 
-/// 上一次采样时网卡的累计收发字节数
-/// Cumulative bytes received and transmitted by a network interface at the previous sample
-#[derive(Debug, Clone, Copy)]
+/// 网卡基线条目：网卡名、累计收发与本轮访问标记
+/// Network baseline entry: interface name, cumulative rx/tx and seen flag for this cycle
 struct NetworkBaseline {
+    name: OsString,
     rx_bytes: u64,
     tx_bytes: u64,
+    seen: bool,
 }
 
 /// 主机静态描述信息，启动时读取并随上报一起携带
@@ -66,9 +64,8 @@ pub struct Collector {
     system: Option<System>,
     disks: Option<Disks>,
     networks: Option<Networks>,
-    disk_baselines: HashMap<DiskKey, DiskBaseline>,
-    disk_baselines_scratch: HashMap<DiskKey, DiskBaseline>,
-    network_baselines: HashMap<OsString, NetworkBaseline>,
+    disk_baselines: Vec<DiskBaseline>,
+    network_baselines: Vec<NetworkBaseline>,
     #[cfg(not(target_os = "linux"))]
     cached_process_count: Option<(Instant, u32)>,
     host_details: HostDetails,
@@ -90,9 +87,8 @@ impl Collector {
             system,
             disks: Disks::new_with_refreshed_list_specifics(disk_refresh_kind()).ok(),
             networks: Networks::new_with_refreshed_list().ok(),
-            disk_baselines: HashMap::new(),
-            disk_baselines_scratch: HashMap::new(),
-            network_baselines: HashMap::new(),
+            disk_baselines: Vec::new(),
+            network_baselines: Vec::new(),
             #[cfg(not(target_os = "linux"))]
             cached_process_count: None,
             host_details,
@@ -149,27 +145,24 @@ impl Collector {
                 .iter()
                 .map(|disk| {
                     let usage = disk.usage();
-                    (
-                        (disk.name().to_os_string(), disk.mount_point().to_path_buf()),
-                        DiskBaseline {
-                            read_bytes: usage.total_read_bytes,
-                            write_bytes: usage.total_written_bytes,
-                        },
-                    )
+                    DiskBaseline {
+                        name: disk.name().to_os_string(),
+                        mount_point: disk.mount_point().to_path_buf(),
+                        read_bytes: usage.total_read_bytes,
+                        write_bytes: usage.total_written_bytes,
+                        seen: true,
+                    }
                 })
                 .collect();
         }
         if let Some(networks) = &self.networks {
             self.network_baselines = networks
                 .iter()
-                .map(|(name, data)| {
-                    (
-                        name.clone(),
-                        NetworkBaseline {
-                            rx_bytes: data.total_received(),
-                            tx_bytes: data.total_transmitted(),
-                        },
-                    )
+                .map(|(name, data)| NetworkBaseline {
+                    name: name.clone(),
+                    rx_bytes: data.total_received(),
+                    tx_bytes: data.total_transmitted(),
+                    seen: true,
                 })
                 .collect();
         }
@@ -229,42 +222,52 @@ impl Collector {
         };
 
         disks.refresh_specifics(true, disk_refresh_kind());
-        let mut next_baselines = std::mem::take(&mut self.disk_baselines_scratch);
-        next_baselines.clear();
+        for entry in &mut self.disk_baselines {
+            entry.seen = false;
+        }
         let mut metrics = Vec::with_capacity(disks.len().min(MAX_DISKS));
 
         for disk in disks.iter().take(MAX_DISKS) {
             let usage = disk.usage();
-            let key = (disk.name().to_os_string(), disk.mount_point().to_path_buf());
-            let previous = self.disk_baselines.get(&key).copied();
-            let (read_bytes_per_sec, write_bytes_per_sec) = match previous {
-                Some(previous) => (
-                    compute_rate(usage.total_read_bytes, previous.read_bytes, elapsed),
-                    compute_rate(usage.total_written_bytes, previous.write_bytes, elapsed),
-                ),
-                None => (0.0, 0.0),
-            };
-            // 无论是否发生回绕或重置，基线都更新为本次读到的累计值
-            // The baseline is replaced with the values read this time, whether or not a wrap or reset occurred
-            next_baselines.insert(
-                key,
-                DiskBaseline {
+            let name = disk.name();
+            let mount_point = disk.mount_point();
+            let (read_bytes_per_sec, write_bytes_per_sec) = if let Some(entry) = self
+                .disk_baselines
+                .iter_mut()
+                .find(|entry| entry.name.as_os_str() == name && entry.mount_point.as_path() == mount_point)
+            {
+                let rates = (
+                    compute_rate(usage.total_read_bytes, entry.read_bytes, elapsed),
+                    compute_rate(usage.total_written_bytes, entry.write_bytes, elapsed),
+                );
+                // 无论是否发生回绕或重置，基线都更新为本次读到的累计值
+                // The baseline is replaced with the values read this time, whether or not a wrap or reset occurred
+                entry.read_bytes = usage.total_read_bytes;
+                entry.write_bytes = usage.total_written_bytes;
+                entry.seen = true;
+                rates
+            } else {
+                self.disk_baselines.push(DiskBaseline {
+                    name: name.to_os_string(),
+                    mount_point: mount_point.to_path_buf(),
                     read_bytes: usage.total_read_bytes,
                     write_bytes: usage.total_written_bytes,
-                },
-            );
+                    seen: true,
+                });
+                (0.0, 0.0)
+            };
 
             let total_bytes = disk.total_space();
             let available_bytes = disk.available_space().min(total_bytes);
             let used_bytes = total_bytes.saturating_sub(available_bytes);
             metrics.push(DiskMetrics {
                 name: sanitize_text(
-                    disk.name().to_string_lossy().as_ref(),
+                    name.to_string_lossy().as_ref(),
                     MAX_DISK_NAME_LEN,
                     "unknown",
                 ),
                 mount_point: sanitize_text(
-                    disk.mount_point().to_string_lossy().as_ref(),
+                    mount_point.to_string_lossy().as_ref(),
                     MAX_MOUNT_POINT_LEN,
                     "",
                 ),
@@ -278,7 +281,7 @@ impl Collector {
             });
         }
 
-        self.disk_baselines_scratch = std::mem::replace(&mut self.disk_baselines, next_baselines);
+        self.disk_baselines.retain(|entry| entry.seen);
         metrics
     }
 
@@ -291,24 +294,38 @@ impl Collector {
         };
 
         networks.refresh(true);
-        let mut next_baselines = HashMap::with_capacity(networks.len());
+        for entry in &mut self.network_baselines {
+            entry.seen = false;
+        }
         let mut metrics = Vec::with_capacity(networks.len().min(MAX_NETWORK_INTERFACES));
 
         for (name, data) in networks.iter().take(MAX_NETWORK_INTERFACES) {
             let rx_bytes = data.total_received();
             let tx_bytes = data.total_transmitted();
-            let key = name.clone();
-            let previous = self.network_baselines.get(&key).copied();
-            let (rx_bytes_per_sec, tx_bytes_per_sec) = match previous {
-                Some(previous) => (
-                    compute_rate(rx_bytes, previous.rx_bytes, elapsed),
-                    compute_rate(tx_bytes, previous.tx_bytes, elapsed),
-                ),
-                None => (0.0, 0.0),
+            let (rx_bytes_per_sec, tx_bytes_per_sec) = if let Some(entry) = self
+                .network_baselines
+                .iter_mut()
+                .find(|entry| entry.name.as_os_str() == name.as_os_str())
+            {
+                let rates = (
+                    compute_rate(rx_bytes, entry.rx_bytes, elapsed),
+                    compute_rate(tx_bytes, entry.tx_bytes, elapsed),
+                );
+                // 无论是否发生回绕或重置，基线都更新为本次读到的累计值
+                // The baseline is replaced with the values read this time, whether or not a wrap or reset occurred
+                entry.rx_bytes = rx_bytes;
+                entry.tx_bytes = tx_bytes;
+                entry.seen = true;
+                rates
+            } else {
+                self.network_baselines.push(NetworkBaseline {
+                    name: name.clone(),
+                    rx_bytes,
+                    tx_bytes,
+                    seen: true,
+                });
+                (0.0, 0.0)
             };
-            // 无论是否发生回绕或重置，基线都更新为本次读到的累计值
-            // The baseline is replaced with the values read this time, whether or not a wrap or reset occurred
-            next_baselines.insert(key, NetworkBaseline { rx_bytes, tx_bytes });
 
             let mac = data.mac_address();
             let mac_address = if mac.0.iter().any(|&byte| byte != 0) {
@@ -349,7 +366,7 @@ impl Collector {
             });
         }
 
-        self.network_baselines = next_baselines;
+        self.network_baselines.retain(|entry| entry.seen);
         metrics
     }
 
