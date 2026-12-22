@@ -205,7 +205,7 @@
 		"observedSince": "統計自 {{time}} UTC（此前無資料）",
 		"loginRequired": "此視窗需要登入後查看，訪客可切換到 1 天",
 		"offlinePeriods": "離線時段",
-		"noDataPeriods": "無資料時段（服務端停機/重啟）",
+		"noDataPeriods": "無資料時段（Lanx 服務端停機/重啟）",
 		"totalNoData": "無資料",
 		"periodsOnline": "在線",
 		"periodsOffline": "離線",
