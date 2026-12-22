@@ -10,8 +10,9 @@
     "check:web": "node scripts/check.mjs web",
     "check": "node scripts/check.mjs rust web",
     "test:smoke": "node scripts/test.mjs",
-    "test": "node scripts/check.mjs rust web smoke",
+    "test": "node scripts/check.mjs locales rust web smoke",
     "sort:locales": "node scripts/sort-locales.mjs",
+    "check:locales": "node scripts/sort-locales.mjs --check",
     "version": "node scripts/sync-version.mjs && auto-changelog -p --commit-limit false --append-git-tag \"--merged HEAD\" && git add CHANGELOG.md"
   },
   "author": "MarchSnow-1",

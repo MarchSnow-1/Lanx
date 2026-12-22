@@ -4,6 +4,9 @@
 import { spawn } from 'node:child_process';
 
 const STAGES = {
+  locales: [
+    { name: 'locales:sort', command: 'node', args: ['scripts/sort-locales.mjs', '--check'] },
+  ],
   web: [
     { name: 'web:lint', command: 'pnpm', args: ['--dir', 'web', 'run', 'check'] },
     { name: 'web:typecheck', command: 'pnpm', args: ['--dir', 'web', 'run', 'typecheck'] },
@@ -150,6 +153,18 @@ async function main() {
   const hasRust = groups.includes('rust');
   const results = [];
 
+  if (groups.includes('locales')) {
+    results.push(...(await runGroup('locales', verbose)));
+    if (!results[0]?.ok) {
+      const totalMs = Date.now() - totalStart;
+      console.log('\n==================== Check Summary ====================');
+      console.log(`[FAIL exit=${results[0].code}]`.padEnd(16) + ` ${results[0].name.padEnd(16)} ${formatDuration(results[0].durationMs)}`);
+      console.log('-------------------------------------------------------');
+      console.log(`Total: 1 | Passed: 0 | Failed: 1 | Warnings: 0 | Duration: ${formatDuration(totalMs)}`);
+      process.exit(1);
+    }
+  }
+
   if (hasWeb && hasRust) {
     console.log('[check] running web and rust checks in parallel (starting web first)...');
     const [webResults, rustResults] = await Promise.all([
@@ -159,7 +174,7 @@ async function main() {
     results.push(...webResults, ...rustResults);
   } else {
     for (const group of groups) {
-      if (group === 'smoke') continue;
+      if (group === 'smoke' || group === 'locales') continue;
       results.push(...(await runGroup(group, verbose)));
     }
   }

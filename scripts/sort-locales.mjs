@@ -25,7 +25,9 @@ function sortKeysDeep(value) {
 	return value;
 }
 
+const checkOnly = process.argv.includes("--check");
 let updated = 0;
+const unsorted = [];
 for (const root of LOCALE_ROOTS) {
 	for (const entry of readdirSync(root, { withFileTypes: true })) {
 		if (!entry.isDirectory()) continue;
@@ -34,10 +36,26 @@ for (const root of LOCALE_ROOTS) {
 		const parsed = JSON.parse(raw);
 		const formatted = `${JSON.stringify(sortKeysDeep(parsed), null, "\t")}\n`;
 		if (formatted !== raw) {
-			writeFileSync(file, formatted, "utf8");
-			updated += 1;
-			console.log(`sorted: ${file}`);
+			if (checkOnly) {
+				unsorted.push(file);
+			} else {
+				writeFileSync(file, formatted, "utf8");
+				updated += 1;
+				console.log(`sorted: ${file}`);
+			}
 		}
 	}
 }
-console.log(`Done. Updated ${updated} locale file(s).`);
+if (checkOnly) {
+	if (unsorted.length > 0) {
+		console.error("Unsorted locale file(s):");
+		for (const file of unsorted) {
+			console.error(`  - ${file}`);
+		}
+		console.error("Run `npm run sort:locales` to fix.");
+		process.exit(1);
+	}
+	console.log("All locale files are sorted.");
+} else {
+	console.log(`Done. Updated ${updated} locale file(s).`);
+}
