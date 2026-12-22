@@ -459,9 +459,9 @@ pub fn load() -> Result<ServerConfig, ConfigError> {
     Ok(config)
 }
 
-/// 管理员密码哈希已确认写入数据库后，尝试从可写的配置文件中删除 `password_hash` / `admin_password_hash` 行
+/// 管理员密码哈希已确认写入数据库后，尝试以原子替换方式从可写的配置文件中删除 `[admin]` 段内的 `password_hash`（或顶层旧版 `admin_password_hash`）行
 /// 只读挂载（例如 K8s ConfigMap）时静默返回 `false`
-/// After the admin password hash is persisted in the database, remove `password_hash` / `admin_password_hash` lines from a writable config file
+/// After the admin password hash is persisted in the database, atomically remove `password_hash` inside `[admin]` (or legacy top-level `admin_password_hash`) from a writable config file
 /// Returns `false` silently when the file is read-only (for example a K8s ConfigMap mount)
 pub fn strip_admin_password_hash_from_config(path: &Path) -> bool {
     let Ok(bytes) = read_limited(path, MAX_CONFIG_BYTES) else {
@@ -471,11 +471,23 @@ pub fn strip_admin_password_hash_from_config(path: &Path) -> bool {
         return false;
     };
     let mut changed = false;
+    let mut section: Option<String> = None;
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        let is_pw_key = is_toml_key_assignment(trimmed, "password_hash")
-            || is_toml_key_assignment(trimmed, "admin_password_hash");
+        if let Some(header) = parse_toml_table_header(trimmed) {
+            section = Some(header.to_owned());
+            out.push_str(line);
+            continue;
+        }
+        let is_pw_key = match section.as_deref() {
+            Some("admin") => {
+                is_toml_key_assignment(trimmed, "password_hash")
+                    || is_toml_key_assignment(trimmed, "admin_password_hash")
+            }
+            None => is_toml_key_assignment(trimmed, "admin_password_hash"),
+            Some(_) => false,
+        };
         if is_pw_key {
             changed = true;
             continue;
@@ -485,16 +497,60 @@ pub fn strip_admin_password_hash_from_config(path: &Path) -> bool {
     if !changed {
         return false;
     }
-    let write_res = std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(path)
-        .and_then(|mut file| {
-            use std::io::Write as _;
-            file.write_all(out.as_bytes())?;
-            file.flush()
-        });
-    write_res.is_ok()
+    write_config_atomically(path, out.as_bytes())
+}
+
+fn parse_toml_table_header(trimmed_line: &str) -> Option<&str> {
+    let without_open = trimmed_line.strip_prefix('[')?;
+    if without_open.starts_with('[') {
+        return None;
+    }
+    let (name, rest) = without_open.split_once(']')?;
+    let rest = rest.trim();
+    if !rest.is_empty() && !rest.starts_with('#') {
+        return None;
+    }
+    Some(name.trim())
+}
+
+fn write_config_atomically(path: &Path, content: &[u8]) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("server.toml");
+    let mut nonce = [0u8; 6];
+    if getrandom::fill(&mut nonce).is_err() {
+        return false;
+    }
+    let suffix: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    let tmp_path = parent.join(format!(".{file_name}.{suffix}.tmp"));
+    let permissions = std::fs::metadata(path).ok().map(|m| m.permissions());
+    let write_res = (|| -> std::io::Result<()> {
+        use std::io::Write as _;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp_path)?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        drop(file);
+        if let Some(perms) = permissions {
+            let _ = std::fs::set_permissions(&tmp_path, perms);
+        }
+        std::fs::rename(&tmp_path, path)
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return false;
+    }
+    true
 }
 
 fn is_toml_key_assignment(trimmed_line: &str, key: &str) -> bool {
@@ -2067,5 +2123,34 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .expect("collect the temporary directory entries");
         assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn strip_admin_password_hash_only_touches_admin_section_and_legacy_top_level() {
+        let directory = TempDir::new("strip-password-hash");
+        let path = directory.path().join("server.toml");
+        let input = concat!(
+            "admin_password_hash = \"legacy-top\"\n",
+            "[storage]\n",
+            "database = \"sqlite://./lanx.db\"\n",
+            "password_hash = \"keep-in-other-section\"\n",
+            "[admin]\n",
+            "username = \"example-admin\"\n",
+            "password_hash = \"remove-me\"\n",
+        );
+        std::fs::write(&path, input).expect("write fixture");
+        assert!(super::strip_admin_password_hash_from_config(&path));
+        let output = std::fs::read_to_string(&path).expect("read stripped file");
+        assert!(!output.contains("legacy-top"));
+        assert!(!output.contains("remove-me"));
+        assert!(output.contains("keep-in-other-section"));
+        assert!(output.contains("username = \"example-admin\""));
+        assert!(output.contains("database = \"sqlite://./lanx.db\""));
+        assert!(!super::strip_admin_password_hash_from_config(&path));
+        let entries = std::fs::read_dir(directory.path())
+            .expect("read temp dir")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect entries");
+        assert_eq!(entries.len(), 1, "no temporary file should remain");
     }
 }
