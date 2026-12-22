@@ -118,12 +118,11 @@ impl TlsSettings {
     }
 }
 
-/// 固定使用 ring 密码提供者；该入口的弃用提示只与缺少后量子算法有关，与证书校验无关
-/// Use the ring crypto provider; its deprecation notice only concerns the lack of post-quantum algorithms, not certificate verification
-#[allow(deprecated)]
+/// 使用 aws-lc-rs 密码提供者以支持混合后量子密钥交换（X25519MLKEM768），全进程复用同一实例
+/// Use the aws-lc-rs crypto provider for hybrid post-quantum key exchange (X25519MLKEM768), reused process-wide
 fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
     static PROVIDER: OnceLock<Arc<rustls::crypto::CryptoProvider>> = OnceLock::new();
-    Arc::clone(PROVIDER.get_or_init(|| Arc::new(rustls::crypto::ring::default_provider())))
+    Arc::clone(PROVIDER.get_or_init(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider())))
 }
 
 /// 已建立客户端的 TLS 流类型

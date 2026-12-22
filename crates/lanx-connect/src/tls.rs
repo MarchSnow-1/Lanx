@@ -1,5 +1,5 @@
-//! 可选 TLS 传输：rustls 0.23 与 ring，强制证书与主机名校验，不提供跳过校验的开关
-//! Optional TLS transport: rustls 0.23 with ring, mandatory certificate and hostname verification, no switch to skip verification
+//! 可选 TLS 传输：rustls 0.23 与 aws-lc-rs（支持混合后量子密钥交换并兼容常规 TLS），强制证书与主机名校验，不提供跳过校验的开关
+//! Optional TLS transport: rustls 0.23 with aws-lc-rs (hybrid post-quantum key exchange with standard TLS fallback), mandatory certificate and hostname verification, no switch to skip verification
 
 use std::fs;
 use std::io::{self, Cursor};
@@ -17,11 +17,10 @@ use rustls::{
 use crate::error::ConnectError;
 use crate::transport::{Stream, TimedTcp};
 
-/// 固定使用 ring 密码提供者；rustls 对该入口的弃用提示与缺少后量子算法有关
-/// Use the ring crypto provider; rustls marks this entry deprecated for lacking post-quantum algorithms
-#[allow(deprecated)]
+/// 使用 aws-lc-rs 密码提供者以支持混合后量子密钥交换（X25519MLKEM768），对端不支持时自动回退到常规 TLS
+/// Use the aws-lc-rs crypto provider for hybrid post-quantum key exchange (X25519MLKEM768), falling back to standard TLS when peers do not support it
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// 生成客户端 TLS 配置；Some 时只信任该 CA 证书，None 时使用 webpki-roots 内置根
