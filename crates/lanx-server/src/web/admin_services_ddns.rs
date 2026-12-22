@@ -570,4 +570,75 @@ impl WebApp {
             }
         }
     }
+
+    /// 手动清除服务器监测历史；body 可为空、{} 或指定 agent_id
+    /// Manually clear server report history; body may be empty, {} or specify agent_id
+    pub(super) fn admin_clear_reports(&self, request: &HttpRequest) -> HttpResponse {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct ClearReportsBody {
+            agent_id: Option<String>,
+        }
+        let agent_id = if request.body.is_empty() {
+            None
+        } else {
+            let body: ClearReportsBody = match serde_json::from_slice(&request.body) {
+                Ok(body) => body,
+                Err(_) => return self.api_error(400, "bad_request"),
+            };
+            if let Some(ref id) = body.agent_id
+                && !is_valid_agent_id(id)
+            {
+                return self.api_error(400, "bad_request");
+            }
+            body.agent_id
+        };
+        let deleted = match self.store.clear_reports(agent_id.as_deref()) {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                eprintln!(
+                    "lanx-server: failed to clear report history ({})",
+                    db_error_category(&error)
+                );
+                return self.api_error(500, "internal_error");
+            }
+        };
+        self.json_response(200, &DdnsDeleteBody { ok: true, deleted })
+    }
+
+    /// 手动清除探测目标监测历史；body 可为空、{} 或指定 service_id
+    /// Manually clear service probe result history; body may be empty, {} or specify service_id
+    pub(super) fn admin_clear_service_results(&self, request: &HttpRequest) -> HttpResponse {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct ClearServicesBody {
+            service_id: Option<String>,
+        }
+        let service_id = if request.body.is_empty() {
+            None
+        } else {
+            let body: ClearServicesBody = match serde_json::from_slice(&request.body) {
+                Ok(body) => body,
+                Err(_) => return self.api_error(400, "bad_request"),
+            };
+            if let Some(ref id) = body.service_id
+                && !is_valid_service_id(id)
+            {
+                return self.api_error(400, "bad_request");
+            }
+            body.service_id
+        };
+        let deleted = match self.store.clear_service_results(service_id.as_deref()) {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                eprintln!(
+                    "lanx-server: failed to clear service probe history ({})",
+                    db_error_category(&error)
+                );
+                return self.api_error(500, "internal_error");
+            }
+        };
+        self.invalidate_public_services_cache();
+        self.json_response(200, &DdnsDeleteBody { ok: true, deleted })
+    }
 }

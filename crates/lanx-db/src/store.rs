@@ -338,6 +338,24 @@ pub trait Store: Send + Sync {
     /// Delete from the oldest rows until the kept `report_json` byte sum is at most `max_bytes` or the history is empty; `max_bytes = 0` deletes all history, and an unknown agent returns 0
     fn prune_agent_reports_to_bytes(&self, agent_id: &str, max_bytes: usize) -> Result<u64>;
 
+    /// 删除接收时间早于 `before_ms` 的上报历史，返回删除行数
+    /// 默认实现不删除任何行并返回 0，供不存储历史时间的测试 mock 使用
+    ///
+    /// Delete report history received before `before_ms`, returning the deleted row count
+    /// The default implementation deletes nothing and returns 0 for test mocks that do not store report timestamps
+    fn prune_reports_before(&self, _before_ms: u64) -> Result<u64> {
+        Ok(0)
+    }
+
+    /// 手动清除服务器监测历史；`agent_id` 为 None 时清空全部，返回删除行数
+    /// 默认实现不删除任何行并返回 0
+    ///
+    /// Manually clear server monitoring history; clears all when `agent_id` is None and returns the deleted row count
+    /// The default implementation deletes nothing and returns 0
+    fn clear_reports(&self, _agent_id: Option<&str>) -> Result<u64> {
+        Ok(0)
+    }
+
     /// 查询某个 agent 在日期区间内的按日流量，区间两端都包含
     /// 日期为 `YYYY-MM-DD` 字符串并按字典序比较；`interface` 为 Some 时只统计该接口，为 None 时按日汇总全部接口，结果按 day 升序
     /// 默认实现返回空列表，供不存储流量的后端或测试 mock 使用
@@ -559,6 +577,15 @@ pub trait Store: Send + Sync {
     /// Delete service probe results older than `before_ms`, returning the deleted row count
     /// The default implementation deletes nothing and returns 0 for test mocks that do not save service results
     fn prune_service_results_before(&self, _before_ms: u64) -> Result<u64> {
+        Ok(0)
+    }
+
+    /// 手动清除探测目标监测历史；`service_id` 为 None 时清空全部，返回删除行数
+    /// 默认实现不删除任何行并返回 0
+    ///
+    /// Manually clear probe target monitoring history; clears all when `service_id` is None and returns the deleted row count
+    /// The default implementation deletes nothing and returns 0
+    fn clear_service_results(&self, _service_id: Option<&str>) -> Result<u64> {
         Ok(0)
     }
 

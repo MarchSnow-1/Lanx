@@ -159,6 +159,23 @@ pub(super) fn prune_results(connection: &Connection, before_ms: u64) -> Result<u
     Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
 }
 
+/// 手动清除探测目标历史，返回删除行数
+/// Manually clear probe target history, returning the deleted row count
+pub(super) fn clear_results(connection: &Connection, service_id: Option<&str>) -> Result<u64> {
+    let deleted = match service_id {
+        Some(id) => {
+            let mut statement =
+                connection.prepare_cached(schema::DELETE_SERVICE_RESULTS_BY_TARGET)?;
+            statement.execute([id])?
+        }
+        None => {
+            let mut statement = connection.prepare_cached(schema::DELETE_ALL_SERVICE_RESULTS)?;
+            statement.execute([])?
+        }
+    };
+    Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
+}
+
 /// 从查询行读取一个服务目标并校验整数范围
 /// Read one service target from a query row and check the integer ranges
 fn read_target(row: &Row<'_>) -> Result<ServiceTarget> {

@@ -351,6 +351,23 @@ WHERE agent_id = ?1
 /// Delete all report history of one agent
 pub(super) const DELETE_AGENT_REPORTS: &str = "DELETE FROM reports WHERE agent_id = ?1";
 
+/// 删除全部上报历史
+/// Delete all report history
+pub(super) const DELETE_ALL_REPORTS: &str = "DELETE FROM reports";
+
+/// 删除接收时间早于给定毫秒时间戳的上报历史
+/// Delete report history received before the given millisecond timestamp
+pub(super) const PRUNE_REPORTS_BEFORE: &str = "DELETE FROM reports WHERE received_ms < ?1";
+
+/// 删除某个服务目标的全部探测结果历史
+/// Delete all probe result history for one service target
+pub(super) const DELETE_SERVICE_RESULTS_BY_TARGET: &str =
+    "DELETE FROM service_results WHERE service_id = ?1";
+
+/// 删除全部服务探测结果历史
+/// Delete all service probe result history
+pub(super) const DELETE_ALL_SERVICE_RESULTS: &str = "DELETE FROM service_results";
+
 /// 按 id 倒序读取每行 report_json 的字节数，用于按字节预算裁剪
 /// Read the report_json byte size of each row in reverse id order, used to prune by a byte budget
 pub(super) const REPORT_BYTES_NEWEST_FIRST: &str = "SELECT id, length(CAST(report_json AS BLOB)) FROM reports WHERE agent_id = ?1 ORDER BY id DESC";

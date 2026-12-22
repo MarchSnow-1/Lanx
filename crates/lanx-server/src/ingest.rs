@@ -141,6 +141,10 @@ impl Default for IngestOptions {
     }
 }
 
+/// 服务器上报历史默认保留天数（超过后每天自动清理一次）
+/// Default retention in days for server report history (pruned automatically at most once per UTC day)
+const DEFAULT_REPORTS_RETENTION_DAYS: u64 = 30;
+
 /// 保存上报并维护每个 agent 的历史保留量
 /// Store reports and maintain the history retention of each agent
 pub struct Ingest {
@@ -148,6 +152,7 @@ pub struct Ingest {
     options: IngestOptions,
     online_window_ms: AtomicU64,
     last_accepted: Mutex<HashMap<String, u64>>,
+    last_reports_prune_day: AtomicU64,
     last_traffic_prune_day: AtomicU64,
     last_online_prune_day: AtomicU64,
     last_service_prune_day: AtomicU64,
@@ -162,6 +167,7 @@ impl Ingest {
             online_window_ms: AtomicU64::new(options.online_window_ms),
             options,
             last_accepted: Mutex::new(HashMap::new()),
+            last_reports_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
             last_traffic_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
             last_online_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
             last_service_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
@@ -259,6 +265,7 @@ impl Ingest {
         }
         self.record_online(&report.agent_id, now_ms);
         self.save_service_results(report, preloaded_enabled);
+        self.prune_reports_once(now_ms);
         self.prune_traffic_once(now_ms);
         self.prune_online_once(now_ms);
         self.prune_service_once(now_ms);
@@ -348,6 +355,21 @@ impl Ingest {
         if let Err(error) = self.store.save_service_results(&report.agent_id, &rows) {
             eprintln!(
                 "lanx-server: failed to save service results ({})",
+                db_error_category(&error)
+            );
+        }
+    }
+
+    /// 每个 UTC 日最多清理一次超过保留期的服务器上报历史，失败只记录固定类别
+    /// Prune server report history older than the retention window at most once per UTC day, logging only a fixed category on failure
+    fn prune_reports_once(&self, now_ms: u64) {
+        if !claim_prune_day(&self.last_reports_prune_day, now_ms / MILLIS_PER_DAY) {
+            return;
+        }
+        let cutoff = retention_cutoff_ms(now_ms, DEFAULT_REPORTS_RETENTION_DAYS);
+        if let Err(error) = self.store.prune_reports_before(cutoff) {
+            eprintln!(
+                "lanx-server: failed to prune old reports ({})",
                 db_error_category(&error)
             );
         }

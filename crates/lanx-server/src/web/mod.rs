@@ -580,6 +580,24 @@ impl WebApp {
             path if path.starts_with("/api/v1/admin/ddns/") => {
                 self.handle_admin_ddns_subpath(request)
             }
+            "/api/v1/admin/history/reports/clear" => {
+                if self.authenticate(request).is_none() {
+                    return self.api_error(401, "unauthorized");
+                }
+                if request.method != "POST" {
+                    return self.api_error(405, "method_not_allowed");
+                }
+                self.admin_clear_reports(request)
+            }
+            "/api/v1/admin/history/services/clear" => {
+                if self.authenticate(request).is_none() {
+                    return self.api_error(401, "unauthorized");
+                }
+                if request.method != "POST" {
+                    return self.api_error(405, "method_not_allowed");
+                }
+                self.admin_clear_service_results(request)
+            }
             "/api/v1/admin/settings" => {
                 if self.authenticate(request).is_none() {
                     return self.api_error(401, "unauthorized");

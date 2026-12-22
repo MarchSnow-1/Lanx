@@ -276,6 +276,29 @@ impl Store for SqliteStore {
         Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
     }
 
+    fn prune_reports_before(&self, before_ms: u64) -> Result<u64> {
+        let before_value = i64::try_from(before_ms).unwrap_or(i64::MAX);
+        let connection = self.lock()?;
+        let mut statement = connection.prepare_cached(schema::PRUNE_REPORTS_BEFORE)?;
+        let deleted = statement.execute([before_value])?;
+        Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
+    }
+
+    fn clear_reports(&self, agent_id: Option<&str>) -> Result<u64> {
+        let connection = self.lock()?;
+        let deleted = match agent_id {
+            Some(id) => {
+                let mut statement = connection.prepare_cached(schema::DELETE_AGENT_REPORTS)?;
+                statement.execute([id])?
+            }
+            None => {
+                let mut statement = connection.prepare_cached(schema::DELETE_ALL_REPORTS)?;
+                statement.execute([])?
+            }
+        };
+        Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
+    }
+
     fn traffic_daily(
         &self,
         agent_id: &str,
@@ -487,6 +510,11 @@ impl Store for SqliteStore {
     fn prune_service_results_before(&self, before_ms: u64) -> Result<u64> {
         let connection = self.lock()?;
         services::prune_results(&connection, before_ms)
+    }
+
+    fn clear_service_results(&self, service_id: Option<&str>) -> Result<u64> {
+        let connection = self.lock()?;
+        services::clear_results(&connection, service_id)
     }
 
     fn agent_metadata(&self, agent_id: &str) -> Result<Option<AgentMetadata>> {
