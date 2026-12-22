@@ -85,6 +85,10 @@ pub const PUBLIC_RATE_MAX_REQUESTS: u32 = 120;
 /// Lifetime of the public service status cache (2 seconds)
 pub const PUBLIC_SERVICES_CACHE_TTL_MS: u64 = 2_000;
 
+/// 公开节点列表缓存的存活时间（1 秒）
+/// Lifetime of the public agents list cache (1 second)
+pub const PUBLIC_AGENTS_CACHE_TTL_MS: u64 = 1_000;
+
 /// 公开 API 限速表的条目上限
 /// Entry cap of the public API rate limit table
 const PUBLIC_RATE_MAX_ENTRIES: usize = 4096;
@@ -194,6 +198,7 @@ pub struct WebApp {
     revision_lock: Mutex<()>,
     public_limiter: RequestLimiter,
     public_services_cache: Mutex<Option<PublicServicesCache>>,
+    public_agents_cache: Mutex<Option<PublicAgentsCache>>,
     clock: ClockFn,
     budget: Arc<ResponseBudget>,
     json_limit: usize,
@@ -365,6 +370,7 @@ impl WebApp {
                 PUBLIC_RATE_MAX_ENTRIES,
             ),
             public_services_cache: Mutex::new(None),
+            public_agents_cache: Mutex::new(None),
             clock,
             budget,
             json_limit,
@@ -876,6 +882,11 @@ impl WebApp {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *cache = None;
+        let mut agents_cache = self
+            .public_agents_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *agents_cache = None;
     }
 
     fn parse_admin_body(&self, request: &HttpRequest) -> Result<serde_json::Value, HttpResponse> {

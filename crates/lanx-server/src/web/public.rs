@@ -89,6 +89,16 @@ impl WebApp {
 
     pub(super) fn public_agents(&self) -> HttpResponse {
         let now = (self.clock)();
+        if let Some(cached_body) = self
+            .public_agents_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .filter(|cached| now < cached.expires_ms)
+            .map(|cached| cached.body.clone())
+        {
+            return self.finish_json(200, cached_body);
+        }
         let metadata = match self.metadata_map() {
             Ok(metadata) => metadata,
             Err(error) => {
@@ -124,15 +134,23 @@ impl WebApp {
                 public_agent_view(agent, online, metadata.get(&agent.agent_id), show_version)
             })
             .collect();
-        self.json_response(
-            200,
-            &PublicAgentsBody {
-                ok: true,
-                server_time_ms: now,
-                offline_after_seconds,
-                agents: items,
-            },
-        )
+        let body = PublicAgentsBody {
+            ok: true,
+            server_time_ms: now,
+            offline_after_seconds,
+            agents: items,
+        };
+        let Some(encoded) = serialize_limited(&body, self.json_limit) else {
+            return self.api_error(503, "internal_error");
+        };
+        *self
+            .public_agents_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(PublicAgentsCache {
+            expires_ms: now.saturating_add(PUBLIC_AGENTS_CACHE_TTL_MS),
+            body: encoded.clone(),
+        });
+        self.finish_json(200, encoded)
     }
 
     pub(super) fn handle_public_agent_subpath(&self, request: &HttpRequest) -> HttpResponse {
