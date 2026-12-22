@@ -117,6 +117,24 @@ servers = [
 - On Linux / macOS, `lanx update` updates the binary and restarts the service without affecting your data.
 - Back up `server.toml` and the SQLite database (`/var/lib/lanx/lanx.db` by default on Linux) regularly.
 
+### Admin Password Migration & Reset
+
+- On first startup, if `server.toml` contains a valid `password_hash` / `admin_password_hash` and the database does not yet store admin credentials, `lanx-server` writes them to the `settings` table and removes the `password_hash` line from the config file **if writable**.
+- Read-only mounts (such as a Kubernetes `ConfigMap`) skip removal cleanly without failing startup.
+- To reset a forgotten password (**`--username` is mandatory**; omitting it exits with code `2` and prints usage):
+  ```sh
+  lanx-server --reset-password --username admin
+  ```
+  When no password is piped via stdin, a strong random password is generated and printed once, and all existing sessions are cleared.
+
+## 5. Multi-Replica & Kubernetes (MySQL) Deployment
+
+- **Database**: Includes a pure-Rust pooled MySQL driver (no OpenSSL dependency) supporting `mysql://user:pass@host:3306/lanx`. Set `LANX_DATABASE_URL` (via a Kubernetes `Secret`) to override `database` in `server.toml`.
+- **Sessions & Leader Election**: Admin sessions are stored in `admin_sessions` (survives single-node SQLite restarts and is shared across MySQL replicas). Background alert evaluation and DDNS workers coordinate via `worker_leases` so only one replica executes per tick.
+- **Process Role**: `LANX_SERVER_ROLE` accepts `all` (default), `api` (serve traffic only, no background workers), or `worker`.
+- **Adaptive Interval & Offline Threshold**: The server dynamically scales report intervals (`5s–60s`) with lock-free EMA load tracking; the `offline_missed_reports` setting (default `3`, range `2–20`) automatically scales the offline grace window.
+- See [`deploy/k8s/`](../deploy/k8s/README_en-US.md) for a minimal manifest example.
+
 ## Related Documentation
 
 - [Documentation Hub](README_en-US.md)

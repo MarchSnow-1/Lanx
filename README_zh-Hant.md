@@ -127,7 +127,9 @@ Agent 不接受命令列參數，Server 的參數可透過 `--help` 查看
 
 設定檔支援的全部選項見 [configs/agent.example.toml](configs/agent.example.toml) 與 [configs/server.example.toml](configs/server.example.toml)
 
-註：`[[agents]]` 區段應由伺服器端產生
+資料庫支援 SQLite（預設）與 MySQL，可透過 `LANX_DATABASE_URL` 覆蓋 `database`，透過 `LANX_SERVER_ROLE=all|api|worker` 控制背景任務；Kubernetes 多副本部署見 [deploy/k8s/](deploy/k8s/README_zh-Hant.md)
+
+首次啟動會將 `password_hash` 遷入資料庫並從可寫設定中移除；重設已有管理員密碼使用 `lanx-server --reset-password --username <USER>`
 
 ## 手動建置
 

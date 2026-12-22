@@ -117,6 +117,24 @@ servers = [
 - Linux / macOS で `lanx update` を実行すると、データに影響を与えずに自動で更新・サービス再起動を行います
 - 設定ファイル（`server.toml`）と SQLite データベース（Linux のデフォルトは `/var/lib/lanx/lanx.db`）を定期的にバックアップすることを推奨します
 
+### 管理者パスワードの移行とリセット
+
+- 初回起動時、`server.toml` に有効な `password_hash` / `admin_password_hash` が含まれ、データベースに管理者認証情報がまだない場合、`settings` テーブルへ自動移行し、設定ファイルが**書き込み可能**であれば `password_hash` 行のみを自動削除します。
+- 読み取り専用マウント（Kubernetes `ConfigMap` など）では削除をスキップし、そのまま正常に起動します。
+- パスワードを忘れた場合はリセットコマンドを実行します（**`--username` は必須**。省略時は終了コード `2` で拒否されます）：
+  ```sh
+  lanx-server --reset-password --username admin
+  ```
+  stdin から新パスワードを渡さない場合はランダムな強パスワードを 1 回だけ表示し、既存のログインセッションをすべて無効化します。
+
+## 5. マルチレプリカ・Kubernetes（MySQL）デプロイ
+
+- **データベース**：OpenSSL 不要の純 Rust MySQL コネクションプールアダプターを内蔵し、`mysql://user:pass@host:3306/lanx` をサポートします。Kubernetes `Secret` 経由で `LANX_DATABASE_URL` を設定すると `server.toml` の `database` を上書きできます。
+- **セッションとリーダー選出**：管理者セッションは `admin_sessions` テーブルに永続化され（単機 SQLite の再起動維持・MySQL マルチレプリカ共有）、アラート評価と DDNS ワーカーは `worker_leases` で排他制御されます。
+- **プロセスロール**：`LANX_SERVER_ROLE` は `all`（デフォルト）、`api`（バックグラウンドタスク無効）、`worker` を指定できます。
+- **動的上報間隔とオフライン判定**：ロックフリー EMA 負荷に応じて上報間隔を `5s–60s` に伸縮し、「オフライン判定の連続未報告回数」（`offline_missed_reports`、デフォルト `3` 回、範囲 `2–20`）に連動してオフライン猶予期間を自動調整します。
+- サンプルマニフェストは [`deploy/k8s/`](../deploy/k8s/README_en-US.md) を参照してください。
+
 ## 関連ドキュメント
 
 - [ドキュメントハブ](README_ja-JP.md)

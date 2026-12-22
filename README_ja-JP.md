@@ -127,7 +127,9 @@ Agent はコマンドライン引数を受け取りません。Server の引数�
 
 全設定項目については [configs/agent.example.toml](configs/agent.example.toml) および [configs/server.example.toml](configs/server.example.toml) を参照してください。
 
-注意: `[[agents]]` エントリはサーバー側で生成してください。
+データベースは SQLite（既定）と MySQL に対応し、`LANX_DATABASE_URL` で `database` を上書き、`LANX_SERVER_ROLE=all|api|worker` でバックグラウンドタスクを制御できます。Kubernetes マルチレプリカ構成は [deploy/k8s/](deploy/k8s/README_en-US.md) を参照してください
+
+初回起動時に `password_hash` をデータベースへ移行し、書き込み可能な設定ファイルから削除します。既存管理者のパスワードリセットは `lanx-server --reset-password --username <USER>` を実行します
 
 ## ソースからのビルド
 

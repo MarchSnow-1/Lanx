@@ -39,15 +39,19 @@ listen = "127.0.0.1:9529"
 # key = "/etc/lanx/agent.key"
 
 [storage]
-# SQLite 数据库 DSN（长期部署建议使用绝对路径）
+# 数据库 DSN：支持 SQLite（默认）与 MySQL（mysql://user:pass@host:3306/lanx）
+# 也可通过环境变量 LANX_DATABASE_URL 覆盖（推荐在 Kubernetes Secret 中注入）
 #
-# SQLite database DSN (absolute path recommended for production)
+# Database DSN: supports SQLite (default) and MySQL (mysql://user:pass@host:3306/lanx)
+# May also be overridden with LANX_DATABASE_URL (recommended via Kubernetes Secret)
 database = "sqlite://./data/lanx.db"
 
 [admin]
 # 管理员用户名与 Argon2id PHC 哈希（请勿填明文密码；留空时后台登录返回 503）
+# 首次启动会自动迁移写入数据库并从可写配置文件移除 password_hash；仅重置已有账号请执行：lanx-server --reset-password --username <USER>
 #
 # Admin username and Argon2id PHC hash (never plaintext; omitting both makes login return 503)
+# On first start password_hash is migrated into the DB and removed if writable; reset an existing account via: lanx-server --reset-password --username <USER>
 # username = "example-admin"
 # password_hash = "example-invalid-argon2id-phc"
 

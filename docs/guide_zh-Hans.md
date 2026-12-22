@@ -117,6 +117,24 @@ servers = [
 - Linux / macOS 执行 `lanx update` 会自动更新并重启服务，不影响数据
 - 建议定期备份配置文件（`server.toml`）与 SQLite 数据库（Linux 默认 `/var/lib/lanx/lanx.db`）
 
+### 管理员密码迁移与重置
+
+- 首次启动时，若配置文件包含有效的 `password_hash` / `admin_password_hash` 且数据库尚无管理员凭据，服务端会自动将其写入数据库 `settings` 表；写入成功后若配置文件**可写**，会自动删除其中的 `password_hash` 行。
+- 只读挂载（例如 Kubernetes `ConfigMap`）会自动跳过删除操作，不影响启动。
+- 忘记密码时可执行重置命令（**必须显式指定 `--username`**，否则拒绝执行并打印提示）：
+  ```sh
+  lanx-server --reset-password --username admin
+  ```
+  未通过 stdin 传入新密码时，会自动生成一次随机强密码并打印，同时清空全部旧登录会话。
+
+## 5. 多副本与 Kubernetes（MySQL）部署
+
+- **数据库**：内置纯 Rust MySQL 连接池适配器（无 OpenSSL 依赖），支持 `mysql://user:pass@host:3306/lanx`；推荐使用环境变量 `LANX_DATABASE_URL`（通过 Kubernetes `Secret`）覆盖 `server.toml` 中的 `database`。
+- **会话与选主**：管理员会话持久化于 `admin_sessions` 表（单机 SQLite 重启不掉线、多副本 MySQL 共享）；告警评估与 DDNS 定时任务通过 `worker_leases` 租约表自动选主，避免多副本重复发送通知。
+- **角色开关**：`LANX_SERVER_ROLE` 支持 `all`（默认）、`api`（仅对外服务，不跑后台任务）与 `worker`（运行后台任务）。
+- **自适应上报与离线判定**：服务端基于无锁 EMA 负载动态伸缩上报间隔（`5s–60s`），后台「离线连续漏报次数」（`offline_missed_reports`，默认 `3` 次，范围 `2–20`）会随当前有效间隔自动缩放离线窗口。
+- 参考清单见 [`deploy/k8s/`](../deploy/k8s/README_zh-Hans.md)。
+
 ## 相关文档
 
 - [文档中心](README_zh-Hans.md)
