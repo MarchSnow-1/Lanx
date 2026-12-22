@@ -74,15 +74,15 @@ export function runThemeTransition(
 
 	const root = document.documentElement;
 	const isShrinking = nextTheme === "dark";
-	root.classList.add("theme-switching");
 	if (isShrinking) {
 		root.classList.add("theme-shrink");
 	} else {
 		root.classList.remove("theme-shrink");
 	}
 	const transition = document.startViewTransition(() => {
-		// 在 View Transition 捕获新快照前同步切换 html 的 light/dark 类，确保新旧快照严格分离
-		// Flip html light/dark class synchronously before View Transition captures the new snapshot
+		// 在捕获新快照前才禁用过渡并同步切换 html 的 light/dark 类，避免在旧快照阶段触发全量样式重算
+		// Disable transitions only when capturing the new snapshot so the old snapshot avoids a full-DOM style recalc
+		root.classList.add("theme-switching");
 		syncRootThemeClass(nextTheme);
 		flushSync(() => {
 			applyTheme();
