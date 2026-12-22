@@ -3,7 +3,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rustls::pki_types::ServerName;
@@ -54,15 +54,20 @@ pub(crate) struct TlsSettings {
 }
 
 impl TlsSettings {
-    /// 使用兼容性较广的内置 webpki 根构建默认设置，不读取操作系统证书库
-    /// Build default settings with the portable built-in webpki roots, without reading the operating system trust store
+    /// 使用兼容性较广的内置 webpki 根构建默认设置并全进程复用，不读取操作系统证书库
+    /// Build default settings with the portable built-in webpki roots and reuse them process-wide without reading the operating system trust store
     pub(crate) fn builtin() -> Self {
-        let mut roots = RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        Self {
-            roots: Arc::new(roots),
-            cache: Arc::new(ClientConfigCache::default()),
-        }
+        static BUILTIN: OnceLock<TlsSettings> = OnceLock::new();
+        BUILTIN
+            .get_or_init(|| {
+                let mut roots = RootCertStore::empty();
+                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                Self {
+                    roots: Arc::new(roots),
+                    cache: Arc::new(ClientConfigCache::default()),
+                }
+            })
+            .clone()
     }
 
     /// 用给定信任根构建设置，供离线测试注入测试 CA
@@ -102,7 +107,7 @@ impl TlsSettings {
             .with_protocol_versions(versions)
             .map_err(|_| AttemptError::Failed)?;
         let mut config = builder
-            .with_root_certificates((*self.roots).clone())
+            .with_root_certificates(Arc::clone(&self.roots))
             .with_no_client_auth();
         config.alpn_protocols = match mode {
             TlsMode::Http11 => vec![b"http/1.1".to_vec()],
@@ -117,7 +122,8 @@ impl TlsSettings {
 /// Use the ring crypto provider; its deprecation notice only concerns the lack of post-quantum algorithms, not certificate verification
 #[allow(deprecated)]
 fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    static PROVIDER: OnceLock<Arc<rustls::crypto::CryptoProvider>> = OnceLock::new();
+    Arc::clone(PROVIDER.get_or_init(|| Arc::new(rustls::crypto::ring::default_provider())))
 }
 
 /// 已建立客户端的 TLS 流类型
