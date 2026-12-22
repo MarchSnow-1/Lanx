@@ -1,0 +1,95 @@
+# Reference Kubernetes multi-replica deployment for lanx-server.
+# Replace <your-image>, <your-mysql-dsn>, and <your-domain> before applying.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lanx-secret
+type: Opaque
+stringData:
+  database-url: "mysql://lanx:REPLACE_PASSWORD@mysql.default.svc.cluster.local:3306/lanx"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lanx-config
+data:
+  server.toml: |
+    [web]
+    listen = "0.0.0.0:9528"
+    allow_insecure = true
+    public_homepage = true
+
+    [agent]
+    listen = "0.0.0.0:9528"
+    allow_insecure = true
+
+    [storage]
+    # Overridden at runtime by LANX_DATABASE_URL from Secret.
+    database = "sqlite:///tmp/unused.db"
+
+    [limits]
+    max_connections = 10000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lanx-server
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: lanx-server
+  template:
+    metadata:
+      labels:
+        app: lanx-server
+    spec:
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: lanx-server
+          image: ghcr.io/marchsnow-1/lanx-server:latest
+          env:
+            - name: LANX_CONFIG
+              value: /etc/lanx/server.toml
+            - name: LANX_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: lanx-secret
+                  key: database-url
+            - name: LANX_SERVER_ROLE
+              value: "all"
+          ports:
+            - name: http
+              containerPort: 9528
+          volumeMounts:
+            - name: config
+              mountPath: /etc/lanx
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: lanx-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lanx-server
+spec:
+  selector:
+    app: lanx-server
+  ports:
+    - name: http
+      port: 9528
+      targetPort: http
