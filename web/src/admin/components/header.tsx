@@ -93,9 +93,9 @@ export default function Header() {
 			<ModeToggle />
 			<Button
 				type="button"
-				variant="outline"
+				variant="ghost"
 				size="icon"
-				className="h-9 w-9 cursor-pointer rounded-full bg-white hover:bg-accent/50 focus-visible:ring-0 dark:bg-black dark:hover:bg-accent/50"
+				className="h-9 w-9 focus-visible:ring-0"
 				disabled={loggingOut}
 				onClick={() => void logout()}
 				title={loggingOut ? t("LoggingOut") : t("Logout")}
@@ -116,7 +116,7 @@ export default function Header() {
 				data-testid="admin-avatar-menu"
 				title={t("Profile")}
 				aria-label={profile?.username ?? t("Admin.Admin")}
-				className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-input bg-white text-foreground transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-black dark:hover:bg-accent/50"
+				className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-0"
 			>
 				<UserRound className="h-4 w-4" aria-hidden="true" />
 			</Link>
