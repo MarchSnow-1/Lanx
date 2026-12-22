@@ -7,11 +7,14 @@ impl WebApp {
         match self.store.all_settings() {
             Ok(raw) => {
                 let mut settings = decode_settings(&raw, true);
-                settings
-                    .entry("offline_after_seconds".to_owned())
-                    .or_insert_with(|| {
-                        serde_json::Value::from(self.effective_offline_after_seconds())
-                    });
+                settings.insert(
+                    "offline_missed_reports".to_owned(),
+                    serde_json::Value::from(self.effective_offline_missed_reports()),
+                );
+                settings.insert(
+                    "offline_after_seconds".to_owned(),
+                    serde_json::Value::from(self.effective_offline_after_seconds()),
+                );
                 let default_web = self.default_web_listen.read().ok().and_then(|guard| *guard);
                 let default_web_tls_cert = self
                     .default_web_tls_cert
@@ -213,7 +216,20 @@ impl WebApp {
                 );
                 return self.api_error(500, "internal_error");
             }
-            if let Some(seconds) = encoded
+            if let Some(missed) = encoded
+                .get("offline_missed_reports")
+                .and_then(|value| value.parse::<u64>().ok())
+                .filter(|count| {
+                    (crate::scheduler::MIN_OFFLINE_MISSED_REPORTS
+                        ..=crate::scheduler::MAX_OFFLINE_MISSED_REPORTS)
+                        .contains(count)
+                })
+            {
+                self.offline_missed_reports.store(missed, Ordering::Relaxed);
+                let interval = self.effective_interval_seconds.load(Ordering::Relaxed);
+                let window = crate::scheduler::offline_window_seconds(interval, missed);
+                self.offline_after_seconds.store(window, Ordering::Relaxed);
+            } else if let Some(seconds) = encoded
                 .get("offline_after_seconds")
                 .and_then(|value| value.parse::<u64>().ok())
                 .filter(|seconds| (5..=3600).contains(seconds))

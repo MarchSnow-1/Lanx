@@ -186,6 +186,8 @@ pub struct WebApp {
     sessions: SessionStore,
     limiter: LoginLimiter,
     offline_after_seconds: Arc<AtomicU64>,
+    offline_missed_reports: Arc<AtomicU64>,
+    effective_interval_seconds: Arc<AtomicU64>,
     default_web_listen: RwLock<Option<std::net::SocketAddr>>,
     default_web_tls_cert: RwLock<Option<String>>,
     default_web_tls_key: RwLock<Option<String>>,
@@ -335,15 +337,32 @@ impl WebApp {
     ) -> Self {
         let (admin_username, admin_password_hash) =
             resolve_admin_credentials(store.as_ref(), admin_username, admin_password_hash);
-        // 若后台已手动保存过离线等待期，则启动时优先沿用该值
-        // Prefer the dashboard-saved offline grace window on startup when present and valid
-        let effective_offline_after = store
-            .setting("offline_after_seconds")
+        // 若后台已手动保存过连续漏报阈值或旧版离线等待期，启动时按优先级恢复
+        // Prefer the dashboard-saved missed-report threshold on startup, falling back to legacy offline_after_seconds
+        let saved_missed_reports = store
+            .setting("offline_missed_reports")
             .ok()
             .flatten()
             .and_then(|raw| raw.parse::<u64>().ok())
-            .filter(|seconds| (5..=3600).contains(seconds))
-            .unwrap_or(offline_after_seconds);
+            .filter(|count| {
+                (crate::scheduler::MIN_OFFLINE_MISSED_REPORTS
+                    ..=crate::scheduler::MAX_OFFLINE_MISSED_REPORTS)
+                    .contains(count)
+            });
+        let initial_interval = crate::scheduler::DEFAULT_REPORT_INTERVAL_SECONDS;
+        let effective_missed_reports =
+            saved_missed_reports.unwrap_or(crate::scheduler::DEFAULT_OFFLINE_MISSED_REPORTS);
+        let effective_offline_after = if saved_missed_reports.is_some() {
+            crate::scheduler::offline_window_seconds(initial_interval, effective_missed_reports)
+        } else {
+            store
+                .setting("offline_after_seconds")
+                .ok()
+                .flatten()
+                .and_then(|raw| raw.parse::<u64>().ok())
+                .filter(|seconds| (5..=3600).contains(seconds))
+                .unwrap_or(offline_after_seconds)
+        };
         Self {
             store,
             static_server,
@@ -354,6 +373,8 @@ impl WebApp {
             sessions: SessionStore::new(session_ttl_seconds),
             limiter: LoginLimiter::new(),
             offline_after_seconds: Arc::new(AtomicU64::new(effective_offline_after)),
+            offline_missed_reports: Arc::new(AtomicU64::new(effective_missed_reports)),
+            effective_interval_seconds: Arc::new(AtomicU64::new(initial_interval)),
             default_web_listen: RwLock::new(None),
             default_web_tls_cert: RwLock::new(None),
             default_web_tls_key: RwLock::new(None),
@@ -384,6 +405,18 @@ impl WebApp {
     /// Return the shared offline grace window handle so ingest and alert evaluation read live updates
     pub fn offline_after_seconds_handle(&self) -> Arc<AtomicU64> {
         Arc::clone(&self.offline_after_seconds)
+    }
+
+    /// 返回可共享的连续漏报离线阈值句柄
+    /// Return the shared consecutive missed-report offline threshold handle
+    pub fn offline_missed_reports_handle(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.offline_missed_reports)
+    }
+
+    /// 返回可共享的当前有效上报间隔句柄，供实时调度器同步动态间隔
+    /// Return the shared effective report interval handle so the live scheduler publishes adaptive updates
+    pub fn effective_interval_seconds_handle(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.effective_interval_seconds)
     }
 
     /// 设置默认 WebUI 监听地址，仅在数据库未保存 web_listen 时用于展示
@@ -430,6 +463,10 @@ impl WebApp {
 
     fn effective_offline_after_seconds(&self) -> u64 {
         self.offline_after_seconds.load(Ordering::Relaxed)
+    }
+
+    fn effective_offline_missed_reports(&self) -> u64 {
+        self.offline_missed_reports.load(Ordering::Relaxed)
     }
 
     // 版本显示开关按游客/登录态分别控制，未单独配置时回落到旧版 show_version，默认开启

@@ -6,6 +6,7 @@ pub(super) enum SettingKind {
     Bool,
     Interval,
     OfflineAfter,
+    OfflineMissedReports,
     TlsReloadInterval,
     Locale,
     Links,
@@ -46,6 +47,7 @@ pub(super) fn setting_kind(key: &str) -> Option<SettingKind> {
         | "show_version_auth" => Some(SettingKind::Bool),
         "fetch_interval_ms" => Some(SettingKind::Interval),
         "offline_after_seconds" => Some(SettingKind::OfflineAfter),
+        "offline_missed_reports" => Some(SettingKind::OfflineMissedReports),
         "tls_reload_interval_seconds" => Some(SettingKind::TlsReloadInterval),
         "font_family" => Some(SettingKind::FontFamily),
         "theme_color" => Some(SettingKind::Color),
@@ -88,6 +90,14 @@ pub(super) fn encode_setting(key: &str, value: &serde_json::Value) -> Option<Str
             .as_u64()
             .filter(|seconds| (5..=3600).contains(seconds))
             .map(|seconds| seconds.to_string()),
+        SettingKind::OfflineMissedReports => value
+            .as_u64()
+            .filter(|count| {
+                (crate::scheduler::MIN_OFFLINE_MISSED_REPORTS
+                    ..=crate::scheduler::MAX_OFFLINE_MISSED_REPORTS)
+                    .contains(count)
+            })
+            .map(|count| count.to_string()),
         SettingKind::TlsReloadInterval => value
             .as_u64()
             .filter(|seconds| (10..=86_400).contains(seconds))
@@ -212,6 +222,15 @@ pub(super) fn decode_settings(
                 .parse::<u64>()
                 .ok()
                 .filter(|seconds| (5..=3600).contains(seconds))
+                .map(serde_json::Value::from),
+            SettingKind::OfflineMissedReports => stored
+                .parse::<u64>()
+                .ok()
+                .filter(|count| {
+                    (crate::scheduler::MIN_OFFLINE_MISSED_REPORTS
+                        ..=crate::scheduler::MAX_OFFLINE_MISSED_REPORTS)
+                        .contains(count)
+                })
                 .map(serde_json::Value::from),
             SettingKind::TlsReloadInterval => stored
                 .parse::<u64>()

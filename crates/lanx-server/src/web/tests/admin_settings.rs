@@ -59,6 +59,7 @@ fn admin_settings_validate_and_merge_values() {
             "show_version": true,
             "show_version_guest": true,
             "show_version_auth": true,
+            "offline_missed_reports": crate::scheduler::DEFAULT_OFFLINE_MISSED_REPORTS,
             "offline_after_seconds": OFFLINE_AFTER_SECONDS,
             "web_listen": "",
             "http_listen": "",
@@ -94,6 +95,29 @@ fn admin_settings_validate_and_merge_values() {
         Some(240)
     );
     assert_eq!(harness.app.effective_offline_after_seconds(), 240);
+    let invalid_missed = harness.app.handle(&admin_json_request(
+        "/api/v1/admin/settings",
+        &cookie,
+        "{\"settings\":{\"offline_missed_reports\":1}}",
+    ));
+    assert_error(&invalid_missed, 400, "bad_request");
+    let updated_missed = harness.app.handle(&admin_json_request(
+        "/api/v1/admin/settings",
+        &cookie,
+        "{\"settings\":{\"offline_missed_reports\":4}}",
+    ));
+    assert_eq!(updated_missed.status, 200);
+    assert_eq!(
+        body_json(&updated_missed)
+            .get("settings")
+            .and_then(|s| s.get("offline_missed_reports"))
+            .and_then(Value::as_u64),
+        Some(4)
+    );
+    assert_eq!(
+        harness.app.effective_offline_after_seconds(),
+        4 * crate::scheduler::DEFAULT_REPORT_INTERVAL_SECONDS
+    );
     let public_cfg = body_json(&harness.app.handle(&request(
         "GET",
         "/api/v1/public/config",
@@ -879,6 +903,7 @@ fn admin_profile_updates_credentials_and_login() {
             "show_version": true,
             "show_version_guest": true,
             "show_version_auth": true,
+            "offline_missed_reports": crate::scheduler::DEFAULT_OFFLINE_MISSED_REPORTS,
             "offline_after_seconds": OFFLINE_AFTER_SECONDS,
             "web_listen": "",
             "http_listen": "",

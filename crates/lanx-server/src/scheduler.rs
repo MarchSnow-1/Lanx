@@ -1,18 +1,103 @@
 //! 无状态哈希绝对相位调度器：O(1) 时间、零状态内存、使用单调时钟将任意间隔的 Agent 平滑对齐到各自目标相位
 //! Stateless hash-phase report scheduler: O(1) time, zero per-agent memory and monotonic clock alignment for arbitrary intervals
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 /// 服务端未配置单节点上报间隔时的默认间隔（秒），与 lanx-agent 默认值保持一致
 /// Default report interval in seconds when no per-agent interval is configured, matching lanx-agent
 pub const DEFAULT_REPORT_INTERVAL_SECONDS: u64 = 5;
 
-/// 无状态哈希相位调度器
-/// Stateless hash-phase scheduler
-#[derive(Debug, Clone, Copy)]
+/// 默认连续漏报多少个预期周期后判定节点离线
+/// Default number of consecutive missed expected report cycles before marking an agent offline
+pub const DEFAULT_OFFLINE_MISSED_REPORTS: u64 = 3;
+
+/// 允许配置的连续漏报离线阈值范围
+/// Allowed range for the consecutive missed report offline threshold
+pub const MIN_OFFLINE_MISSED_REPORTS: u64 = 2;
+pub const MAX_OFFLINE_MISSED_REPORTS: u64 = 20;
+
+/// 根据当前有效上报间隔和连续漏报阈值计算离线判定窗口（秒）
+/// Compute the offline detection window in seconds from the effective report interval and missed-report threshold
+pub fn offline_window_seconds(effective_interval_seconds: u64, missed_reports: u64) -> u64 {
+    let interval = effective_interval_seconds.max(1);
+    let multiplier = missed_reports.clamp(MIN_OFFLINE_MISSED_REPORTS, MAX_OFFLINE_MISSED_REPORTS);
+    interval.saturating_mul(multiplier)
+}
+
+/// 自适应动态间隔允许自动拉长的上限（秒），避免节点在极端压力下完全停报
+/// Upper bound in seconds for adaptive report interval stretching so nodes never stop reporting under extreme load
+const MAX_ADAPTIVE_INTERVAL_SECONDS: u64 = 60;
+
+/// 期望的稳态处理忙碌度目标（35%），低于该值保持基础间隔以保证实时性
+/// Target steady-state processing utilization (35%); below this threshold keep the base interval for responsiveness
+const TARGET_UTILIZATION: f64 = 0.35;
+
+/// 实时 EMA 负载统计（使用整数原子变量做到零锁开销）
+/// Lock-free EMA load statistics using integer atomics
+#[derive(Debug)]
+struct LoadTracker {
+    /// 上一次采样时刻（相对 origin 的微秒数）
+    /// Timestamp of the previous sample in microseconds since origin
+    last_sample_us: AtomicU64,
+    /// 平滑后的单次上报处理耗时（微秒）
+    /// Exponential moving average of single-report handling latency (microseconds)
+    ema_service_us: AtomicU64,
+    /// 平滑后的请求间隔（微秒）
+    /// Exponential moving average of inter-arrival time (microseconds)
+    ema_inter_arrival_us: AtomicU64,
+}
+
+impl LoadTracker {
+    fn new() -> Self {
+        Self {
+            last_sample_us: AtomicU64::new(0),
+            ema_service_us: AtomicU64::new(0),
+            ema_inter_arrival_us: AtomicU64::new(0),
+        }
+    }
+
+    fn record(&self, now_us: u64, service_us: u64) {
+        let prev_us = self.last_sample_us.swap(now_us, Ordering::Relaxed);
+        if prev_us > 0 && now_us > prev_us {
+            let gap = now_us - prev_us;
+            update_ema(&self.ema_inter_arrival_us, gap);
+        }
+        update_ema(&self.ema_service_us, service_us.max(1));
+    }
+
+    /// 计算当前实时处理忙碌度（ema_service_us / ema_inter_arrival_us）
+    /// Compute live processing utilization (ema_service_us / ema_inter_arrival_us)
+    fn utilization(&self) -> f64 {
+        let svc = self.ema_service_us.load(Ordering::Relaxed);
+        let gap = self.ema_inter_arrival_us.load(Ordering::Relaxed);
+        if svc == 0 || gap == 0 {
+            return 0.0;
+        }
+        (svc as f64) / (gap as f64)
+    }
+}
+
+/// 用 alpha = 1/8 的指数滑动平均无锁更新原子计数器
+/// Lock-free exponential moving average update with alpha = 1/8
+fn update_ema(slot: &AtomicU64, sample: u64) {
+    let cur = slot.load(Ordering::Relaxed);
+    let next = if cur == 0 {
+        sample
+    } else {
+        // (7 * cur + sample) / 8
+        cur.saturating_mul(7).saturating_add(sample) / 8
+    };
+    slot.store(next, Ordering::Relaxed);
+}
+
+/// 无状态哈希相位调度器 + 实时 EMA 自适应上报间隔控制器
+/// Stateless hash-phase scheduler with live EMA adaptive report interval control
+#[derive(Debug)]
 pub struct ReportScheduler {
     origin: Instant,
     secret_key: u64,
+    load: LoadTracker,
 }
 
 impl ReportScheduler {
@@ -26,6 +111,7 @@ impl ReportScheduler {
         Self {
             origin: Instant::now(),
             secret_key: u64::from_le_bytes(key_bytes),
+            load: LoadTracker::new(),
         }
     }
 
@@ -34,7 +120,21 @@ impl ReportScheduler {
         Self {
             origin: Instant::now(),
             secret_key,
+            load: LoadTracker::new(),
         }
+    }
+
+    /// 记录一次真实上报处理耗时（微秒），驱动实时弹性间隔计算
+    /// Record one actual report handling duration (microseconds) to drive live adaptive interval calculation
+    pub fn record_report_latency(&self, elapsed_us: u64) {
+        let now_us = u64::try_from(self.origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.load.record(now_us, elapsed_us);
+    }
+
+    /// 结合当前实时负载忙碌度动态计算有效上报间隔（秒）；低负载时保持基础间隔不变
+    /// Dynamically compute the effective report interval (seconds) from live utilization; keeps base_interval under light load
+    pub fn effective_interval_seconds(&self, base_interval_seconds: u64) -> u64 {
+        adaptive_interval_seconds(base_interval_seconds, self.load.utilization())
     }
 
     /// 计算本轮下次上报建议延迟（毫秒）；当安全余量不足时返回 None，避免截断导致提前上报
@@ -56,6 +156,22 @@ impl ReportScheduler {
             idle_timeout_ms,
         )
     }
+}
+
+/// 纯函数：根据实时处理忙碌度按比例弹性拉长间隔，低负载时原样返回基础间隔
+/// Pure function: stretch the interval proportionally when live utilization exceeds the target, returning base_interval otherwise
+pub fn adaptive_interval_seconds(base_interval_seconds: u64, utilization: f64) -> u64 {
+    let base = base_interval_seconds.max(1);
+    if !utilization.is_finite() || utilization <= TARGET_UTILIZATION {
+        return base;
+    }
+    let scale = utilization / TARGET_UTILIZATION;
+    let stretched = (base as f64 * scale).ceil();
+    if !stretched.is_finite() {
+        return base.max(MAX_ADAPTIVE_INTERVAL_SECONDS);
+    }
+    let max_interval = base.max(MAX_ADAPTIVE_INTERVAL_SECONDS);
+    (stretched as u64).clamp(base, max_interval)
 }
 
 impl Default for ReportScheduler {
@@ -234,5 +350,28 @@ mod tests {
         let scheduler = ReportScheduler::with_seed(7);
         let d = scheduler.next_delay_ms("example-agent", 5, 180_000, 120_000);
         assert!(d.is_some());
+    }
+
+    #[test]
+    fn adaptive_interval_stays_base_under_light_load_and_stretches_under_pressure() {
+        assert_eq!(adaptive_interval_seconds(5, 0.0), 5);
+        assert_eq!(adaptive_interval_seconds(5, 0.35), 5);
+        assert_eq!(adaptive_interval_seconds(5, 0.70), 10);
+        assert_eq!(adaptive_interval_seconds(5, 1.40), 20);
+        assert_eq!(
+            adaptive_interval_seconds(5, 10.0),
+            MAX_ADAPTIVE_INTERVAL_SECONDS
+        );
+        // Respects explicit larger per-agent interval
+        assert_eq!(adaptive_interval_seconds(120, 10.0), 120);
+    }
+
+    #[test]
+    fn offline_window_scales_with_effective_interval_and_clamps_threshold() {
+        assert_eq!(offline_window_seconds(5, 3), 15);
+        assert_eq!(offline_window_seconds(12, 3), 36);
+        assert_eq!(offline_window_seconds(5, 1), 10);
+        assert_eq!(offline_window_seconds(5, 99), 100);
+        assert_eq!(offline_window_seconds(0, 3), 3);
     }
 }

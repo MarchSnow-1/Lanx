@@ -28,7 +28,7 @@ use crate::files::{PermissionError, ReadError};
 use crate::files::{check_private_permissions, read_limited};
 use crate::ingest::{Ingest, IngestOptions, db_error_category, server_now_ms};
 use crate::listeners::ReportListenerManager;
-use crate::scheduler::{DEFAULT_REPORT_INTERVAL_SECONDS, ReportScheduler};
+use crate::scheduler::{DEFAULT_REPORT_INTERVAL_SECONDS, ReportScheduler, offline_window_seconds};
 #[cfg(test)]
 use crate::services::load_agent_report_context;
 use crate::services::{ServiceSnapshotCache, load_agent_report_context_cached};
@@ -402,18 +402,27 @@ pub fn run() -> Result<(), StartupError> {
         config.online_retention_days,
     ));
     let offline_after_handle = web_app.offline_after_seconds_handle();
+    let offline_missed_reports_handle = web_app.offline_missed_reports_handle();
+    let effective_interval_handle = web_app.effective_interval_seconds_handle();
     let service_snapshot_cache = Arc::new(ServiceSnapshotCache::new());
-    let scheduler = ReportScheduler::new();
+    let scheduler = Arc::new(ReportScheduler::new());
     let idle_timeout_ms = u64::try_from(config.idle_timeout.as_millis()).unwrap_or(u64::MAX);
     let on_report: ReportFn = {
         let ingest = Arc::clone(&ingest);
         let store = Arc::clone(&store);
         let offline_after = Arc::clone(&offline_after_handle);
+        let offline_missed = Arc::clone(&offline_missed_reports_handle);
+        let effective_interval = Arc::clone(&effective_interval_handle);
         let service_cache = Arc::clone(&service_snapshot_cache);
+        let scheduler = Arc::clone(&scheduler);
         Arc::new(move |report| {
-            let online_window_ms = offline_after
-                .load(std::sync::atomic::Ordering::Relaxed)
-                .saturating_mul(1000);
+            let live_interval =
+                scheduler.effective_interval_seconds(DEFAULT_REPORT_INTERVAL_SECONDS);
+            effective_interval.store(live_interval, std::sync::atomic::Ordering::Relaxed);
+            let missed = offline_missed.load(std::sync::atomic::Ordering::Relaxed);
+            let live_offline_seconds = offline_window_seconds(live_interval, missed);
+            offline_after.store(live_offline_seconds, std::sync::atomic::Ordering::Relaxed);
+            let online_window_ms = live_offline_seconds.saturating_mul(1000);
             ingest.set_online_window_ms(online_window_ms);
             handle_report_cached(
                 &ingest,
@@ -809,6 +818,7 @@ fn handle_report_cached(
     report: &AgentReport,
     server_time_ms: u64,
 ) -> Result<lanx_connect::ReportAck, String> {
+    let started = Instant::now();
     let ctx = match load_agent_report_context_cached(store, &report.agent_id, cache) {
         Ok(value) => value,
         Err(error) => {
@@ -820,20 +830,28 @@ fn handle_report_cached(
         }
     };
     ingest.handle_authenticated_with_enabled_services(report, &ctx.enabled_service_ids)?;
-    let interval_seconds = ctx
+    let elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    scheduler.record_report_latency(elapsed_us);
+    let base_interval_seconds = ctx
         .report_interval_seconds
         .unwrap_or(DEFAULT_REPORT_INTERVAL_SECONDS);
+    let effective_interval_seconds = scheduler.effective_interval_seconds(base_interval_seconds);
     let next_report_delay_ms = scheduler.next_delay_ms(
         &report.agent_id,
-        interval_seconds,
+        effective_interval_seconds,
         online_window_ms,
         idle_timeout_ms,
     );
+    let ack_interval = if effective_interval_seconds > base_interval_seconds {
+        Some(effective_interval_seconds)
+    } else {
+        ctx.report_interval_seconds
+    };
     Ok(lanx_connect::ReportAck {
         server_time_ms,
         actions: ctx.actions,
         actions_revision: ctx.actions_revision,
-        report_interval_seconds: ctx.report_interval_seconds,
+        report_interval_seconds: ack_interval,
         next_report_delay_ms,
     })
 }
