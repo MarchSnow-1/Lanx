@@ -7,7 +7,7 @@
 # 参数：-Role server|agent、-Dir、-Config、-Server、-AgentId、-Token、-Version、-BaseUrl、-Force
 # 环境变量：LANX_ROLE、LANX_INSTALL_DIR、LANX_CONFIG、LANX_SERVER、LANX_AGENT_ID、LANX_TOKEN、LANX_VERSION、LANX_BASE_URL、LANX_ALLOW_INSECURE
 # 安装目录默认 %LOCALAPPDATA%\Lanx，缺失时用 %ProgramFiles%\Lanx；agent 配置默认 %ProgramData%\Lanx\agent.toml，server 配置默认安装目录旁的 server.toml
-# server 配置由脚本调用 lanx-server.exe --init-config 生成并打印随机管理员用户名与密码一次；配置已存在时保留不覆盖
+# server 配置由脚本调用 lanx-server.exe --init-config 生成（不自动创建管理员账户），随后在数据库为空时调用 --create-account 打印随机用户名与密码一次；配置已存在时保留不覆盖
 # agent 配置由脚本写入；缺少 Server、AgentId 或 Token 时在终端询问，仍缺值则拒绝写入；请先在 WebUI 管理后台创建 agent
 # -Config 或 LANX_CONFIG 指定 server 或 agent 配置路径；server 配置不在可执行文件旁时启动需设置 LANX_CONFIG
 # -Force 只覆盖已有的 agent 配置，不覆盖 server 配置
@@ -24,7 +24,7 @@
 # Parameters: -Role server|agent, -Dir, -Config, -Server, -AgentId, -Token, -Version, -BaseUrl and -Force
 # Environment overrides: LANX_ROLE, LANX_INSTALL_DIR, LANX_CONFIG, LANX_SERVER, LANX_AGENT_ID, LANX_TOKEN, LANX_VERSION, LANX_BASE_URL, LANX_ALLOW_INSECURE
 # The install directory defaults to %LOCALAPPDATA%\Lanx and falls back to %ProgramFiles%\Lanx; the agent config defaults to %ProgramData%\Lanx\agent.toml and the server config defaults to server.toml beside the install directory
-# The installer generates the server configuration by running lanx-server.exe --init-config and prints a random admin username and password once; an existing configuration file is kept unchanged
+# The installer generates the server configuration via lanx-server.exe --init-config (without creating an admin account), then runs --create-account when no database exists yet to print a random admin username and password once; an existing configuration file is kept unchanged
 # The installer writes the agent configuration; missing Server, AgentId or Token values are prompted on the terminal and refused when still empty; create the agent in the WebUI admin panel first
 # -Config or LANX_CONFIG sets the server or agent config path; set LANX_CONFIG at startup when the server config is not beside the executable
 # -Force applies only to an existing agent configuration and leaves a server configuration unchanged
@@ -435,7 +435,7 @@ try {
             }
             return
         }
-        Write-Info ("generating server configuration " + $Config + " and printing the admin credentials once")
+        Write-Info ("generating server configuration " + $Config)
         $initFailed = $false
         try {
             & $binPath '--init-config' $Config
@@ -451,8 +451,37 @@ try {
         if (-not (Test-Path -LiteralPath $Config -PathType Leaf) -or ((Get-Item -LiteralPath $Config).Length -eq 0)) {
             Fail ("lanx-server --init-config did not create the configuration file: " + $Config)
         }
-        Write-Info ("save the admin username and password printed above immediately; the password is shown only once")
-        Write-Info ("on first start the admin password hash is migrated into the database and removed from writable server.toml; to reset later run: lanx-server.exe --reset-password --username <USER>")
+        $cfgDir = Split-Path -Parent $Config
+        if ([string]::IsNullOrWhiteSpace($cfgDir)) {
+            $cfgDir = (Get-Location).Path
+        }
+        $dbBeside = Join-Path $cfgDir 'lanx.db'
+        if (-not (Test-Path -LiteralPath $dbBeside -PathType Leaf)) {
+            $prevLanxConfig = $env:LANX_CONFIG
+            $createFailed = $false
+            try {
+                $env:LANX_CONFIG = $Config
+                $null | & $binPath '--create-account'
+                if ($LASTEXITCODE -ne 0) {
+                    $createFailed = $true
+                }
+            } catch {
+                $createFailed = $true
+            } finally {
+                if ($null -eq $prevLanxConfig) {
+                    Remove-Item Env:LANX_CONFIG -ErrorAction SilentlyContinue
+                } else {
+                    $env:LANX_CONFIG = $prevLanxConfig
+                }
+            }
+            if ($createFailed) {
+                Fail ("cannot create initial admin account; run `"" + $binPath + "`" --create-account manually with LANX_CONFIG set to " + $Config)
+            }
+            Write-Info ("save the admin username and password printed above immediately; the password is shown only once")
+        } else {
+            Write-Info ("existing database detected at " + $dbBeside + "; skipped creating an initial admin account")
+        }
+        Write-Info ("to reset an existing admin password later run: lanx-server.exe --reset-password --username <USER>")
         if ($serverConfigExplicit) {
             Write-Info ("start with LANX_CONFIG set: `$env:LANX_CONFIG = '" + $Config + "'; & '" + $binPath + "'")
         } else {

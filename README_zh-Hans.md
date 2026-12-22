@@ -117,9 +117,9 @@ Agent 不接受命令行参数，Server 的参数可通过 `--help` 查看
 
 使用 `lanx-server --init-config [PATH]` 可在指定目录生成最小配置文件，未指定路径时优先读取 `LANX_CONFIG` 环境变量并生成在指定目录，无环境变量则使用平台默认路径（详见上方）
 
-通过 `lanx-server --init-config [PATH]` 初始化的配置默认绑定 WebUI `127.0.0.1:9528` 与 Agent `127.0.0.1:9529`，SQLite 数据库指向配置文件旁的 `lanx.db`，并包含一组随机管理员用户名与随机密码
+通过 `lanx-server --init-config [PATH]` 初始化的配置默认绑定 WebUI `127.0.0.1:9528` 与 Agent `127.0.0.1:9529`，SQLite 数据库指向配置文件旁的 `lanx.db`，默认不自动创建管理员账户
 
-执行完成初始化配置命令后会在控制台打印一次配置路径、管理员用户名与密码
+运行 `lanx-server --create-account [--username <USER>]` 可在尚无管理员账户时创建初始账户（未指定用户名或密码时随机生成并打印一次）
 
 若服务端配置未设置管理员凭据则后台登录返回 503
 

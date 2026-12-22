@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 use crate::files::{PermissionError, ReadError, check_private_permissions, read_limited};
 use crate::random::random_hex;
-use crate::session::{hash_admin_password, is_valid_admin_password_hash};
+use crate::session::is_valid_admin_password_hash;
 
 /// 配置文件读取上限（4 MiB）
 /// Read limit for the configuration file (4 MiB)
@@ -407,26 +407,6 @@ pub fn config_source(
     ConfigSource::Missing(beside_executable)
 }
 
-/// 首次启动时生成的管理员明文口令，只在生成时打印一次
-/// Admin plaintext password generated on the first start, printed only once when it is generated
-pub struct GeneratedAdmin {
-    /// 随机管理员用户名
-    /// Random admin username
-    pub username: String,
-    /// 随机管理员口令
-    /// Random admin password
-    pub password: String,
-}
-
-impl fmt::Debug for GeneratedAdmin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GeneratedAdmin")
-            .field("username", &self.username)
-            .field("password", &"<redacted>")
-            .finish()
-    }
-}
-
 /// 返回当前进程生效的配置文件路径（存在时返回 Some）
 /// Return the active configuration file path when one exists
 pub fn active_config_path() -> Option<PathBuf> {
@@ -596,14 +576,12 @@ fn is_toml_key_assignment(trimmed_line: &str, key: &str) -> bool {
     rest.trim_start().starts_with('=')
 }
 
-/// 显式生成配置后要打印的提示，包含路径、明文凭据与使用说明
-/// Notice printed after an explicit generation, containing the path, plaintext credentials and usage instructions
-fn generation_notice(path: &Path, admin: &GeneratedAdmin) -> String {
+/// 显式生成配置后要打印的提示，引导后续用 `--create-account` 创建管理员账户
+/// Notice printed after generating the configuration, pointing to `--create-account` for creating the initial admin account
+fn generation_notice(path: &Path) -> String {
     format!(
-        "lanx-server: generated configuration at {}\nlanx-server: admin username: {}\nlanx-server: admin password: {}\nlanx-server: the password is printed once and only its Argon2id hash is stored",
-        path.display(),
-        admin.username,
-        admin.password
+        "lanx-server: generated configuration at {}\nlanx-server: no admin account was created; run `lanx-server --create-account` (or `--create-account --username <USER>`) to create one",
+        path.display()
     )
 }
 
@@ -638,25 +616,24 @@ pub fn init_config_path_from(
     }
 }
 
-/// 显式生成配置并打印一次凭据，目标已存在时返回错误
-/// Generate the configuration explicitly and print the credentials once, returning an error when the target exists
+/// 显式生成最小配置（不自动创建管理员账户），目标已存在时返回错误
+/// Generate the minimal configuration explicitly without creating an admin account, returning an error when the target exists
 pub fn initialize_config(path: &Path) -> Result<(), ConfigError> {
-    match bootstrap_config(path)? {
-        Some(admin) => {
-            println!("{}", generation_notice(path, &admin));
-            Ok(())
-        }
-        None => Err(ConfigError::AlreadyExists {
+    if bootstrap_config(path)? {
+        println!("{}", generation_notice(path));
+        Ok(())
+    } else {
+        Err(ConfigError::AlreadyExists {
             path: path.to_path_buf(),
-        }),
+        })
     }
 }
 
-/// 在给定路径生成最小配置并返回明文管理员凭据，文件已存在时返回 None
-/// Generate a minimal configuration at the given path and return the plaintext admin credentials, returning None when the file already exists
-pub fn bootstrap_config(path: &Path) -> Result<Option<GeneratedAdmin>, ConfigError> {
+/// 在给定路径生成最小配置（不含 `[admin]` 凭据），新建成功返回 true，已存在返回 false
+/// Generate a minimal configuration at the given path without `[admin]` credentials; returns true when created or false if it already exists
+pub fn bootstrap_config(path: &Path) -> Result<bool, ConfigError> {
     if path.exists() {
-        return Ok(None);
+        return Ok(false);
     }
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -665,10 +642,7 @@ pub fn bootstrap_config(path: &Path) -> Result<Option<GeneratedAdmin>, ConfigErr
             path: path.to_path_buf(),
         })?;
     }
-    let username = format!("admin-{}", random_hex(4).ok_or(ConfigError::Random)?);
-    let password = random_hex(24).ok_or(ConfigError::Random)?;
-    let password_hash = hash_admin_password(&password).ok_or(ConfigError::Random)?;
-    let contents = render_template(path, &username, &password_hash);
+    let contents = render_template(path);
 
     let directory = path.parent().unwrap_or_else(|| Path::new("."));
     let temp_path = directory.join(format!(
@@ -693,11 +667,7 @@ pub fn bootstrap_config(path: &Path) -> Result<Option<GeneratedAdmin>, ConfigErr
         }
     };
     let _ = std::fs::remove_file(&temp_path);
-    if published {
-        Ok(Some(GeneratedAdmin { username, password }))
-    } else {
-        Ok(None)
-    }
+    Ok(published)
 }
 
 /// 以 0600 和独占创建写入同目录临时文件，失败时删除残留
@@ -731,19 +701,21 @@ fn write_private_temp(
     Ok(())
 }
 
-/// 渲染自动生成的最小配置，每段注释先写整段中文再写整段英文
-/// Render the generated minimal configuration with one Chinese paragraph followed by one English paragraph per comment block
-fn render_template(path: &Path, username: &str, password_hash: &str) -> String {
+/// 渲染自动生成的最小配置（不含管理员凭据），每段注释先写整段中文再写整段英文
+/// Render the generated minimal configuration without admin credentials, with one Chinese paragraph followed by one English paragraph per comment block
+fn render_template(path: &Path) -> String {
     let database = database_dsn_beside(path);
     format!(
         "# Lanx 服务端最小配置，由 `lanx-server --init-config` 显式生成
         # 修改后重启服务生效；删除该文件后需重新运行 `lanx-server --init-config`，启动时不会自动生成配置
-        # 首次启动后管理员 password_hash 会自动迁移写入数据库，并从可写配置文件中移除；重置密码请运行 `lanx-server --reset-password --username <USER>`
+        # 默认不自动创建管理员账户，请运行 `lanx-server --create-account`（或 `--create-account --username <USER>`）创建
+        # 重置已有管理员密码请运行 `lanx-server --reset-password --username <USER>`
         # 支持 `sqlite://...` 或 `mysql://user:pass@host:3306/db`，也可用环境变量 `LANX_DATABASE_URL` 覆盖
         #
         # Minimal Lanx server configuration created explicitly by `lanx-server --init-config`
         # Edit the file and restart to apply changes; after deleting it, run `lanx-server --init-config` again because startup does not create a configuration
-        # On first startup the admin password_hash is migrated into the database and removed if this file is writable; reset via `lanx-server --reset-password --username <USER>`
+        # No admin account is created automatically; run `lanx-server --create-account` (or `--create-account --username <USER>`) to create one
+        # To reset an existing admin password, run `lanx-server --reset-password --username <USER>`
         # Supports `sqlite://...` or `mysql://user:pass@host:3306/db`, and can be overridden with `LANX_DATABASE_URL`
 
 [web]
@@ -754,14 +726,8 @@ listen = \"127.0.0.1:9529\"
 
 [storage]
 database = \"{}\"
-
-[admin]
-username = \"{}\"
-password_hash = \"{}\"
 ",
         toml_escape(&database),
-        toml_escape(username),
-        toml_escape(password_hash),
     )
 }
 
@@ -1403,7 +1369,6 @@ mod tests {
         line_col, load_from, parse_str,
     };
     use crate::files::ReadError;
-    use crate::session::AdminCredentials;
 
     const TOKEN_A: &str = "example-token-0123456789abcdef0123456789abcdef";
 
@@ -2054,20 +2019,17 @@ mod tests {
     }
 
     #[test]
-    fn bootstraps_a_minimal_config_with_verifiable_credentials() {
+    fn bootstraps_a_minimal_config_without_admin_account() {
         let directory = TempDir::new("bootstrap");
         let path = directory.path().join("server.toml");
-        let generated = bootstrap_config(&path)
-            .expect("generate the configuration")
-            .expect("a new configuration");
+        assert!(bootstrap_config(&path).expect("generate the configuration"));
         let contents = std::fs::read_to_string(&path).expect("read the generated configuration");
 
         assert!(contents.contains("[web]\nlisten = \"127.0.0.1:9528\""));
         assert!(contents.contains("[agent]\nlisten = \"127.0.0.1:9529\""));
         assert!(contents.contains("[storage]"));
-        assert!(contents.contains("[admin]"));
-        assert!(contents.contains(&generated.username));
-        assert!(!contents.contains(&generated.password));
+        assert!(!contents.contains("[admin]"));
+        assert!(!contents.contains("password_hash ="));
         assert!(!contents.contains("[[agents]]"));
         assert!(
             contents.contains(&directory.path().to_string_lossy().replace('\\', "/")),
@@ -2083,32 +2045,14 @@ mod tests {
             config.agent_listen,
             Some("127.0.0.1:9529".parse().expect("example address"))
         );
-        let credentials = AdminCredentials::from_config(
-            config.admin_username.as_deref(),
-            config.admin_password_hash.as_deref(),
-        );
-        assert!(credentials.verify(&generated.username, &generated.password));
-        assert!(!credentials.verify(&generated.username, "example-wrong-password"));
+        assert!(config.admin_username.is_none());
+        assert!(config.admin_password_hash.is_none());
 
-        let notice = super::generation_notice(&path, &generated);
-        let printed_username = notice
-            .lines()
-            .find_map(|line| line.strip_prefix("lanx-server: admin username: "))
-            .expect("printed username");
-        assert_eq!(printed_username, generated.username);
-        let printed_password = notice
-            .lines()
-            .find_map(|line| line.strip_prefix("lanx-server: admin password: "))
-            .expect("printed password");
-        assert_eq!(printed_password, generated.password);
-
+        let notice = super::generation_notice(&path);
         assert!(notice.contains(&path.display().to_string()));
+        assert!(notice.contains("--create-account"));
 
-        assert!(
-            bootstrap_config(&path)
-                .expect("reuse the configuration")
-                .is_none()
-        );
+        assert!(!bootstrap_config(&path).expect("reuse the configuration"));
         assert_eq!(
             std::fs::read_to_string(&path).expect("read the reused configuration"),
             contents
@@ -2122,9 +2066,7 @@ mod tests {
 
         let directory = TempDir::new("bootstrap-permissions");
         let path = directory.path().join("server.toml");
-        bootstrap_config(&path)
-            .expect("generate the configuration")
-            .expect("a new configuration");
+        assert!(bootstrap_config(&path).expect("generate the configuration"));
         let mode = std::fs::metadata(&path)
             .expect("read the generated metadata")
             .permissions()
@@ -2139,13 +2081,7 @@ mod tests {
         let path_ref = &path;
         let results: Vec<bool> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..8)
-                .map(|_| {
-                    scope.spawn(move || {
-                        bootstrap_config(path_ref)
-                            .expect("bootstrap the configuration")
-                            .is_some()
-                    })
-                })
+                .map(|_| scope.spawn(move || bootstrap_config(path_ref).expect("bootstrap")))
                 .collect();
             handles
                 .into_iter()

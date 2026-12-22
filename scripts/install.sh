@@ -1611,6 +1611,7 @@ write_server_config() {
         [ -e "$_cfg_path" ] && printf '[dry-run] rm -f %s\n' "$_cfg_path"
         printf '[dry-run] %s --init-config %s\n' "$_bin_path" "$_cfg_path"
         printf '[dry-run] set database = "sqlite://%s/lanx.db" and chmod 0600 %s\n' "$DATA_DIR" "$_cfg_path"
+        printf '[dry-run] LANX_CONFIG=%s %s --create-account </dev/null\n' "$_cfg_path" "$_bin_path"
         return 0
     fi
     if [ -e "$_cfg_path" ]; then
@@ -1638,8 +1639,18 @@ write_server_config() {
     fi
     chown "${_run_user}:${_run_group}" "$_cfg_path" 2>/dev/null || true
     chmod 0600 "$_cfg_path" || die "无法设置配置权限 0600：${_cfg_path}" "failed to chmod 0600 ${_cfg_path}"
-    say '请立即保存上方打印的管理员用户名与密码（密码仅显示一次）' 'save the admin username and password printed above immediately (shown only once)'
-    say '首次启动会自动将管理员密码哈希迁移入库，并从可写的 server.toml 中移除 password_hash；忘记密码可执行：lanx-server --reset-password --username <用户名>' 'on first start the admin password hash is migrated into the database and removed from writable server.toml; to reset later run: lanx-server --reset-password --username <USER>'
+    _db_file="${DATA_DIR}/lanx.db"
+    if [ "$OS_NAME" != "Linux" ]; then
+        _db_file="${_cfg_dir}/lanx.db"
+    fi
+    if [ ! -e "$_db_file" ]; then
+        LANX_CONFIG="$_cfg_path" "$_bin_path" --create-account </dev/null || die "无法创建初始管理员账户" "failed to create initial admin account"
+        chown "${_run_user}:${_run_group}" "$_db_file" "${_db_file}-wal" "${_db_file}-shm" 2>/dev/null || true
+        say '请立即保存上方打印的管理员用户名与密码（密码仅显示一次）' 'save the admin username and password printed above immediately (shown only once)'
+    else
+        say '检测到已有数据库，已跳过创建初始管理员账户' 'existing database detected; skipped creating an initial admin account'
+    fi
+    say '忘记密码可执行：lanx-server --reset-password --username <用户名>' 'to reset an existing admin password run: lanx-server --reset-password --username <USER>'
 }
 
 write_agent_config() {
