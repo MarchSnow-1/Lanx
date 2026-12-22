@@ -13,6 +13,7 @@ use lanx_proto::{
     AGENT_ID_HEADER, Ack, AgentReport, ClientMessage, HEALTH_PATH, REPORT_PATH, ServerMessage,
 };
 
+use crate::async_io::AsyncConn;
 use crate::budget::{InflightBudget, InflightGuard};
 use crate::client::ReportAck;
 use crate::error::ConnectError;
@@ -539,22 +540,49 @@ fn serve_tls_inner(
     serve_loop(listener, shared, Some(TlsServer(config)), shutdown)
 }
 
-const SHUTDOWN_ACCEPT_POLL: Duration = Duration::from_millis(100);
+const SHUTDOWN_ACCEPT_POLL: Duration = Duration::from_millis(50);
 
-/// 接受连接循环：占用连接名额并启动小栈连接线程，遇到资源耗尽的瞬时错误时短暂退避后继续
-/// Accept loop: take a connection slot and start a small-stack connection thread; transient resource exhaustion errors back off briefly and continue
+/// 异步接受连接循环：使用 tokio 多线程事件循环（Linux epoll / Windows IOCP）托管全部连接，
+/// 消除每连接创建/销毁 OS 线程带来的开销与 musl 堆内存驻留，同时通过 `select!` 避免非阻塞 `WouldBlock` 死睡
+/// Async accept loop backed by tokio multi-thread reactor (epoll/IOCP), avoiding per-connection OS thread churn
+/// and musl heap retention, while using `select!` to avoid `WouldBlock` sleep stalls
 fn serve_loop(
     listener: TcpListener,
     shared: Arc<ServerShared>,
     tls: Option<TlsServer>,
     shutdown: Option<Arc<AtomicBool>>,
 ) -> Result<(), ConnectError> {
-    if shutdown.is_some() {
-        listener
-            .set_nonblocking(true)
-            .map_err(|_| ConnectError::Io("failed to configure listener"))?;
-    }
+    listener
+        .set_nonblocking(true)
+        .map_err(|_| ConnectError::Io("failed to configure listener"))?;
+    let worker_threads = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(2, 16);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .enable_time()
+        .worker_threads(worker_threads)
+        .thread_name("lanx-io")
+        .build()
+        .map_err(|_| ConnectError::Io("failed to start async runtime"))?;
+    let result = runtime.block_on(serve_loop_async(listener, shared, tls, shutdown));
+    runtime.shutdown_timeout(Duration::from_secs(2));
+    result
+}
+
+async fn serve_loop_async(
+    listener: TcpListener,
+    shared: Arc<ServerShared>,
+    tls: Option<TlsServer>,
+    shutdown: Option<Arc<AtomicBool>>,
+) -> Result<(), ConnectError> {
+    let listener = tokio::net::TcpListener::from_std(listener)
+        .map_err(|_| ConnectError::Io("failed to register listener"))?;
     let mut accept_backoff = ACCEPT_BACKOFF_MIN;
+    let mut shutdown_tick = tokio::time::interval(SHUTDOWN_ACCEPT_POLL);
+    shutdown_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
     loop {
         if shutdown
             .as_ref()
@@ -562,21 +590,27 @@ fn serve_loop(
         {
             return Ok(());
         }
-        let (tcp, peer) = match listener.accept() {
+        let accepted = if let Some(ref flag) = shutdown {
+            tokio::select! {
+                res = listener.accept() => res,
+                _ = shutdown_tick.tick() => {
+                    if flag.load(Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    continue;
+                }
+            }
+        } else {
+            listener.accept().await
+        };
+        let (tcp, peer) = match accepted {
             Ok(pair) => {
                 accept_backoff = ACCEPT_BACKOFF_MIN;
-                if shutdown.is_some() {
-                    let _ = pair.0.set_nonblocking(false);
-                }
                 pair
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) if shutdown.is_some() && error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(SHUTDOWN_ACCEPT_POLL);
-                continue;
-            }
             Err(error) if is_transient_accept_error(&error) => {
-                thread::sleep(accept_backoff);
+                tokio::time::sleep(accept_backoff).await;
                 accept_backoff = (accept_backoff * 2).min(ACCEPT_BACKOFF_MAX);
                 continue;
             }
@@ -587,19 +621,469 @@ fn serve_loop(
             drop(tcp);
             continue;
         };
-        let thread_shared = Arc::clone(&shared);
-        let thread_tls = tls.clone();
-        let spawn = thread::Builder::new()
-            .name("lanx-connect-conn".to_owned())
-            .stack_size(CONNECTION_STACK_BYTES)
-            .spawn(move || {
-                let _guard = guard;
-                handle_accepted(tcp, peer, thread_shared, thread_tls, handshake_deadline);
-            });
-        if spawn.is_err() {
-            continue;
+        let task_shared = Arc::clone(&shared);
+        let task_tls = tls.clone();
+        tokio::spawn(async move {
+            let _guard = guard;
+            handle_accepted_async(tcp, peer, task_shared, task_tls, handshake_deadline).await;
+        });
+    }
+}
+
+async fn write_ack_error_async(
+    io: &mut AsyncConn,
+    status: u16,
+    message: &'static str,
+    extra_headers: &[(&str, &str)],
+) -> io::Result<()> {
+    let ack = Ack::err(now_ms(), message);
+    let body = serde_json::to_vec(&ack).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
+    let head = http::format_http_response_head(status, body.len(), extra_headers);
+    io.write_all_and_flush(head.as_bytes(), &body).await
+}
+
+async fn handle_accepted_async(
+    tcp: tokio::net::TcpStream,
+    peer: SocketAddr,
+    shared: Arc<ServerShared>,
+    tls: Option<TlsServer>,
+    handshake_deadline: Instant,
+) {
+    let _ = tcp.set_nodelay(true);
+    let tok_deadline = tokio::time::Instant::from_std(handshake_deadline);
+
+    #[cfg(feature = "tls")]
+    let (mut io, is_tls) = if let Some(tls) = tls {
+        match tokio::time::timeout_at(tok_deadline, AsyncConn::accept_tls(tcp, tls.0)).await {
+            Ok(Ok(conn)) => (conn, true),
+            _ => return,
+        }
+    } else {
+        (AsyncConn::plain(tcp), false)
+    };
+    #[cfg(not(feature = "tls"))]
+    let (mut io, is_tls) = {
+        let _ = tls;
+        (AsyncConn::plain(tcp), false)
+    };
+
+    let prefix = match tokio::time::timeout_at(tok_deadline, io.read_prefix()).await {
+        Ok(Ok(Some(prefix))) => prefix,
+        _ => return,
+    };
+
+    if looks_like_frame_prefix(prefix) {
+        if is_tls {
+            return;
+        }
+        if let Ok(mut blocking) = io.into_blocking() {
+            blocking.set_deadline(Some(handshake_deadline));
+            let _ = tokio::task::spawn_blocking(move || {
+                handle_tcp(blocking, prefix, shared, peer);
+            })
+            .await;
+        }
+        return;
+    }
+
+    let head = match tokio::time::timeout_at(
+        tok_deadline,
+        io.read_http_head(&prefix, MAX_HTTP_HEADER_BYTES),
+    )
+    .await
+    {
+        Ok(Ok(head)) => head,
+        Ok(Err(HeadError::TooLarge)) => {
+            let _ = tokio::time::timeout(
+                shared.options.handshake_timeout,
+                write_ack_error_async(&mut io, 431, "request header fields too large", &[]),
+            )
+            .await;
+            return;
+        }
+        _ => return,
+    };
+
+    let request = match http::parse_request_head(&head) {
+        Ok(request) => request,
+        Err(http::ParseError::VersionNotSupported) => {
+            let _ = tokio::time::timeout(
+                shared.options.handshake_timeout,
+                write_ack_error_async(&mut io, 505, "http version not supported", &[]),
+            )
+            .await;
+            return;
+        }
+        Err(_) => {
+            let _ = tokio::time::timeout(
+                shared.options.handshake_timeout,
+                write_ack_error_async(&mut io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
+        }
+    };
+
+    let is_ws_upgrade =
+        request.method == "GET" && request.headers.contains_token("upgrade", "websocket");
+    let hs_timeout = shared.options.handshake_timeout;
+
+    for name in [
+        "authorization",
+        AGENT_ID_HEADER,
+        "content-length",
+        "host",
+        "upgrade",
+        "connection",
+    ] {
+        if request.headers.count(name) > 1 {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
         }
     }
+    if request.headers.count("host") != 1 || request.headers.count("transfer-encoding") > 0 {
+        let _ = tokio::time::timeout(
+            hs_timeout,
+            write_ack_error_async(&mut io, 400, "bad request", &[]),
+        )
+        .await;
+        return;
+    }
+
+    let content_length_count = request.headers.count("content-length");
+    let content_length = if content_length_count == 0 {
+        0
+    } else {
+        let Some(value) = request.headers.first("content-length") else {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
+        };
+        match http::parse_content_length(value) {
+            Some(length) => length,
+            None => {
+                let _ = tokio::time::timeout(
+                    hs_timeout,
+                    write_ack_error_async(&mut io, 400, "bad request", &[]),
+                )
+                .await;
+                return;
+            }
+        }
+    };
+
+    if content_length > shared.options.max_message_bytes as u64 {
+        let _ = tokio::time::timeout(
+            hs_timeout,
+            write_ack_error_async(&mut io, 413, "payload too large", &[]),
+        )
+        .await;
+        return;
+    }
+
+    if is_ws_upgrade {
+        if let Ok(mut blocking) = io.into_blocking() {
+            blocking.set_deadline(Some(deadline_after(hs_timeout)));
+            let _ = tokio::task::spawn_blocking(move || {
+                handle_ws_upgrade(blocking, &request, shared, peer);
+            })
+            .await;
+        }
+        return;
+    }
+
+    // 健康检查快路径：纯异步零阻塞、不进 spawn_blocking、保持 Connection: close
+    if request.path == HEALTH_PATH {
+        if request.query.is_some() {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
+        }
+        if request.method != "GET" {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 405, "method not allowed", &[("Allow", "GET")]),
+            )
+            .await;
+            return;
+        }
+        if content_length != 0 {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
+        }
+        let body = http::HEALTH_BODY.as_bytes();
+        let head = http::format_http_response_head(200, body.len(), &[]);
+        let _ =
+            tokio::time::timeout(hs_timeout, io.write_all_and_flush(head.as_bytes(), body)).await;
+        return;
+    }
+
+    if request.path == REPORT_PATH {
+        if request.query.is_some() {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
+        }
+        if request.method != "POST" {
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(&mut io, 405, "method not allowed", &[("Allow", "POST")]),
+            )
+            .await;
+            return;
+        }
+        handle_http_report_async(
+            &mut io,
+            &request,
+            content_length,
+            content_length_count,
+            &shared,
+            peer,
+        )
+        .await;
+        return;
+    }
+
+    match shared.app.clone() {
+        Some(app)
+            if request.method == "GET"
+                || request.method == "POST"
+                || request.method == "DELETE" =>
+        {
+            handle_http_app_async(
+                &mut io,
+                &request,
+                content_length,
+                &shared,
+                peer,
+                is_tls,
+                app,
+            )
+            .await;
+        }
+        Some(_) => {
+            let body = METHOD_NOT_ALLOWED_BODY.as_bytes();
+            let head =
+                http::format_http_response_head(405, body.len(), &[("Allow", "GET, POST, DELETE")]);
+            let _ = tokio::time::timeout(hs_timeout, io.write_all_and_flush(head.as_bytes(), body))
+                .await;
+        }
+        None => {
+            let (status, msg) = if request.query.is_some() {
+                (400, "bad request")
+            } else {
+                (404, "not found")
+            };
+            let _ =
+                tokio::time::timeout(hs_timeout, write_ack_error_async(&mut io, status, msg, &[]))
+                    .await;
+        }
+    }
+}
+
+async fn handle_http_report_async(
+    io: &mut AsyncConn,
+    request: &RequestHead,
+    content_length: u64,
+    content_length_count: usize,
+    shared: &Arc<ServerShared>,
+    peer: SocketAddr,
+) {
+    let authorization: Vec<&str> = request.headers.values("authorization").collect();
+    let agent_ids: Vec<&str> = request.headers.values(AGENT_ID_HEADER).collect();
+    let agent_id = match agent_ids.as_slice() {
+        [single] if lanx_proto::is_valid_agent_id(single) => (*single).to_owned(),
+        _ => {
+            let _ = write_ack_error_async(io, 401, "unauthorized", &[]).await;
+            io.drain_body(content_length).await;
+            return;
+        }
+    };
+    let token = match authorization.as_slice() {
+        [single] => lanx_proto::parse_bearer_header_value(single)
+            .filter(|t| lanx_proto::is_valid_token(t))
+            .map(str::to_owned),
+        _ => None,
+    };
+    let authenticated = match token {
+        Some(token) => {
+            let s = Arc::clone(shared);
+            let id = agent_id.clone();
+            let ip = peer.ip();
+            tokio::task::spawn_blocking(move || authenticate(&s, ip, &id, &token))
+                .await
+                .unwrap_or(false)
+        }
+        None => {
+            shared.limiter.reject(peer.ip(), &agent_id);
+            false
+        }
+    };
+    if !authenticated {
+        let _ = write_ack_error_async(io, 401, "unauthorized", &[]).await;
+        io.drain_body(content_length).await;
+        return;
+    }
+    if content_length_count == 0 {
+        let _ = write_ack_error_async(io, 411, "length required", &[]).await;
+        return;
+    }
+    let Ok(length) = usize::try_from(content_length) else {
+        let _ = tokio::time::timeout(
+            shared.options.idle_timeout,
+            write_ack_error_async(io, 413, "payload too large", &[]),
+        )
+        .await;
+        return;
+    };
+    let Some(_guard) = reserve_for(length, &shared.budget) else {
+        let _ = tokio::time::timeout(
+            shared.options.idle_timeout,
+            write_ack_error_async(io, 503, "server busy", &[]),
+        )
+        .await;
+        io.drain_body(content_length).await;
+        return;
+    };
+    let mut body = vec![0u8; length];
+    if length > 0
+        && !matches!(
+            tokio::time::timeout(shared.options.idle_timeout, io.read_exact(&mut body)).await,
+            Ok(Ok(()))
+        )
+    {
+        return;
+    }
+    let report: AgentReport = match serde_json::from_slice(&body) {
+        Ok(report) => report,
+        Err(_) => {
+            let _ = tokio::time::timeout(
+                shared.options.idle_timeout,
+                write_ack_error_async(io, 400, "bad request", &[]),
+            )
+            .await;
+            return;
+        }
+    };
+    if report.validate().is_err() || report.agent_id != agent_id {
+        let _ = tokio::time::timeout(
+            shared.options.idle_timeout,
+            write_ack_error_async(io, 400, "report rejected", &[]),
+        )
+        .await;
+        return;
+    }
+    let s = Arc::clone(shared);
+    let report_res = tokio::task::spawn_blocking(move || (s.on_report)(&report)).await;
+    match report_res {
+        Ok(Ok(report_ack)) => match report_ack_to_proto(report_ack) {
+            Some(ack) => {
+                let ack_body =
+                    serde_json::to_vec(&ack).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
+                let head = http::format_http_response_head(200, ack_body.len(), &[]);
+                let _ = tokio::time::timeout(
+                    shared.options.idle_timeout,
+                    io.write_all_and_flush(head.as_bytes(), &ack_body),
+                )
+                .await;
+            }
+            None => {
+                let _ = tokio::time::timeout(
+                    shared.options.idle_timeout,
+                    write_ack_error_async(io, 500, "report rejected", &[]),
+                )
+                .await;
+            }
+        },
+        _ => {
+            let _ = tokio::time::timeout(
+                shared.options.idle_timeout,
+                write_ack_error_async(io, 500, "report rejected", &[]),
+            )
+            .await;
+        }
+    }
+}
+
+async fn handle_http_app_async(
+    io: &mut AsyncConn,
+    request: &RequestHead,
+    content_length: u64,
+    shared: &Arc<ServerShared>,
+    peer: SocketAddr,
+    is_tls: bool,
+    app: HttpAppFn,
+) {
+    let idle = shared.options.idle_timeout;
+    if request.method == "GET" && content_length != 0 {
+        let _ =
+            tokio::time::timeout(idle, write_ack_error_async(io, 400, "bad request", &[])).await;
+        return;
+    }
+    let Ok(length) = usize::try_from(content_length) else {
+        let _ = tokio::time::timeout(
+            idle,
+            write_ack_error_async(io, 413, "payload too large", &[]),
+        )
+        .await;
+        return;
+    };
+    let Some(guard) = reserve_for(length, &shared.budget) else {
+        let _ =
+            tokio::time::timeout(idle, write_ack_error_async(io, 503, "server busy", &[])).await;
+        io.drain_body(content_length).await;
+        return;
+    };
+    let mut body = vec![0u8; length];
+    if length > 0
+        && !matches!(
+            tokio::time::timeout(idle, io.read_exact(&mut body)).await,
+            Ok(Ok(()))
+        )
+    {
+        return;
+    }
+    let http_request = HttpRequest {
+        method: request.method.clone(),
+        path: request.path.clone(),
+        query: request.query.clone(),
+        headers: request
+            .headers
+            .entries()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        body,
+        peer,
+        is_tls,
+    };
+    let Ok(response) = tokio::task::spawn_blocking(move || (app)(&http_request)).await else {
+        drop(guard);
+        return;
+    };
+    let (status, content_type, headers, resp_body, release) = response.into_parts();
+    let head = http::format_app_response_head(status, &content_type, &headers, resp_body.len());
+    let _ = tokio::time::timeout(idle, io.write_all_and_flush(head.as_bytes(), &resp_body)).await;
+    if let Some(cb) = release {
+        cb();
+    }
+    drop(guard);
 }
 
 /// 判断 accept 错误是否属于文件描述符或缓冲区耗尽的瞬时错误，判断依据为平台原始错误码

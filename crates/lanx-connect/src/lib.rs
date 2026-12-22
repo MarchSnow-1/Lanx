@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+mod async_io;
 mod budget;
 mod client;
 mod endpoint;
@@ -76,6 +77,31 @@ pub const MAX_HTTP_RESPONSE_BODY_BYTES: usize = 512 * 1024;
 /// 客户端读取服务端 TCP 帧或 WebSocket 消息的上限（512 KiB），覆盖携带最多 256 条动作的上报确认
 /// Limit for server TCP frames or WebSocket messages read by the client (512 KiB), covering report acknowledgements carrying up to 256 actions
 pub const MAX_SERVER_MESSAGE_BYTES: usize = 512 * 1024;
+
+/// 默认 TCP 监听排队上限（backlog），缓解高并发突发建连时的 RST 拒连（尤其在 Windows 上）
+/// Default TCP listen backlog to absorb high-concurrency connect bursts without RST refusals (especially on Windows)
+pub const DEFAULT_LISTEN_BACKLOG: i32 = 4096;
+
+/// 绑定 TCP 监听套接字并设置较大的连接排队上限，兼容 IPv4 与 IPv6
+/// Bind a TCP listener with a larger accept backlog for both IPv4 and IPv6
+pub fn bind_listener(address: std::net::SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    let domain = if address.is_ipv4() {
+        socket2::Domain::IPV4
+    } else {
+        socket2::Domain::IPV6
+    };
+    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+    #[cfg(unix)]
+    socket.set_reuse_address(true)?;
+    #[cfg(windows)]
+    socket.set_reuse_address(false)?;
+    if address.is_ipv6() {
+        let _ = socket.set_only_v6(true);
+    }
+    socket.bind(&address.into())?;
+    socket.listen(DEFAULT_LISTEN_BACKLOG)?;
+    Ok(socket.into())
+}
 
 /// 读取当前 Unix 毫秒时间戳，系统时钟早于纪元时返回 0
 /// Read the current Unix timestamp in milliseconds; returns 0 when the clock is before the epoch
