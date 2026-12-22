@@ -88,11 +88,16 @@ fn run_reset_password(args: &[String]) {
         eprintln!("lanx-server: failed to migrate database: {error}");
         std::process::exit(1);
     }
-    let existing_username = store
-        .setting(lanx_server::web::ADMIN_USERNAME_SETTING_KEY)
-        .ok()
-        .flatten()
-        .or_else(|| loaded_config.and_then(|cfg| cfg.admin_username));
+    let existing_username = match resolve_existing_admin_username(
+        store.as_ref(),
+        loaded_config.and_then(|cfg| cfg.admin_username),
+    ) {
+        Ok(value) => value,
+        Err(message) => {
+            eprintln!("lanx-server: {message}");
+            std::process::exit(1);
+        }
+    };
     match existing_username.as_deref() {
         None => {
             eprintln!(
@@ -115,7 +120,13 @@ fn run_reset_password(args: &[String]) {
     }
     let generated = password.is_empty();
     if generated {
-        password = generate_random_password();
+        password = match generate_random_password() {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("lanx-server: failed to generate random password: {error}");
+                std::process::exit(1);
+            }
+        };
     }
     let Some(hash) = lanx_server::session::hash_admin_password(&password) else {
         eprintln!("lanx-server: failed to hash new admin password");
@@ -148,14 +159,46 @@ fn run_reset_password(args: &[String]) {
     }
 }
 
-fn generate_random_password() -> String {
-    let mut bytes = [0u8; 18];
-    let _ = getrandom::fill(&mut bytes);
+fn resolve_existing_admin_username(
+    store: &dyn lanx_db::Store,
+    config_username: Option<String>,
+) -> Result<Option<String>, String> {
+    match (
+        store.setting(lanx_server::web::ADMIN_USERNAME_SETTING_KEY),
+        store.setting(lanx_server::web::ADMIN_PASSWORD_HASH_SETTING_KEY),
+    ) {
+        (Err(error), _) | (_, Err(error)) => {
+            Err(format!("failed to read admin settings from database: {error}"))
+        }
+        (Ok(Some(existing)), _) => Ok(Some(existing)),
+        (Ok(None), Ok(Some(_))) => Err(
+            "database contains admin_password_hash without admin_username; refusing to reset"
+                .to_owned(),
+        ),
+        (Ok(None), Ok(None)) => Ok(config_username),
+    }
+}
+
+fn generate_random_password() -> Result<String, &'static str> {
+    const PASSWORD_LEN: usize = 18;
     const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-    bytes
-        .iter()
-        .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)
-        .collect()
+    // 拒绝采样消除取模偏差：256 = 4 * 57 + 28，丢弃 >= 228 的字节
+    // Rejection sampling eliminates modulo bias: 256 = 4 * 57 + 28, discard bytes >= 228
+    const REJECT_AT: u8 = (256 - (256 % ALPHABET.len())) as u8;
+    let mut out = String::with_capacity(PASSWORD_LEN);
+    let mut buf = [0u8; 32];
+    while out.len() < PASSWORD_LEN {
+        getrandom::fill(&mut buf).map_err(|_| "system random generator unavailable")?;
+        for &byte in &buf {
+            if byte < REJECT_AT {
+                out.push(ALPHABET[(byte as usize) % ALPHABET.len()] as char);
+                if out.len() == PASSWORD_LEN {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn usage_error(message: &str) -> ! {
@@ -169,4 +212,40 @@ fn print_usage() {
     println!("       lanx-server --init-config [PATH]");
     println!("       lanx-server --reset-password --username <USER>");
     println!("       lanx-server --help");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_random_password_has_expected_length_and_entropy() {
+        let a = generate_random_password().expect("password a");
+        let b = generate_random_password().expect("password b");
+        assert_eq!(a.len(), 18);
+        assert_eq!(b.len(), 18);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn resolve_existing_admin_username_handles_partial_and_empty_db() {
+        let store = lanx_db::open("sqlite://:memory:").expect("store");
+        store.migrate().expect("migrate");
+        assert_eq!(
+            resolve_existing_admin_username(store.as_ref(), Some("example-cfg".to_owned()))
+                .expect("empty db fallback"),
+            Some("example-cfg".to_owned())
+        );
+
+        let mut partial = std::collections::BTreeMap::new();
+        partial.insert(
+            lanx_server::web::ADMIN_PASSWORD_HASH_SETTING_KEY.to_owned(),
+            "example-hash".to_owned(),
+        );
+        store.set_settings(&partial, 1_000).expect("store partial");
+        assert!(
+            resolve_existing_admin_username(store.as_ref(), Some("example-cfg".to_owned()))
+                .is_err()
+        );
+    }
 }
