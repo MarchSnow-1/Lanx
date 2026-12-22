@@ -2021,6 +2021,9 @@ fn initial_schema_creates_all_tables_and_indexes() {
             "alert_rules",
             "alert_states",
             "ddns_profiles",
+            "server_downtime_periods",
+            "admin_sessions",
+            "worker_leases",
         ] {
             let count: i64 = connection
                 .query_row(
@@ -2555,5 +2558,56 @@ fn ddns_profiles_round_trip_and_batch_delete() {
             .delete_ddns_profiles(&["ddns-example-000001".to_owned()])
             .expect("delete missing profile"),
         0
+    );
+}
+
+#[test]
+fn admin_sessions_and_worker_leases_round_trip() {
+    let store = SqliteStore::open(":memory:").expect("open memory store");
+    let d1 = [1_u8; 32];
+    let d2 = [2_u8; 32];
+    let d3 = [3_u8; 32];
+    assert!(store.create_session(&d1, 2000, 1000, 2).unwrap());
+    assert!(store.create_session(&d2, 2000, 1000, 2).unwrap());
+    assert!(!store.create_session(&d3, 2000, 1000, 2).unwrap());
+    assert_eq!(store.lookup_session(&d1, 1500).unwrap(), Some(2000));
+    assert!(store.lookup_session(&d1, 2000).unwrap().is_none());
+    assert!(store.create_session(&d3, 3000, 2000, 2).unwrap());
+    assert!(store.delete_session(&d3).unwrap());
+    assert!(store.create_session(&d1, 4000, 2000, 2).unwrap());
+    assert_eq!(store.clear_sessions().unwrap(), 1);
+    assert!(store.lookup_session(&d1, 2000).unwrap().is_none());
+
+    assert!(
+        store
+            .try_acquire_lease("alert", "pod-a", 1000, 5000)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .try_acquire_lease("alert", "pod-b", 2000, 5000)
+            .unwrap()
+    );
+    assert!(
+        store
+            .try_acquire_lease("alert", "pod-a", 3000, 5000)
+            .unwrap()
+    );
+    assert!(
+        store
+            .try_acquire_lease("alert", "pod-b", 8000, 5000)
+            .unwrap()
+    );
+    store.release_lease("alert", "pod-a").unwrap();
+    assert!(
+        !store
+            .try_acquire_lease("alert", "pod-a", 9000, 5000)
+            .unwrap()
+    );
+    store.release_lease("alert", "pod-b").unwrap();
+    assert!(
+        store
+            .try_acquire_lease("alert", "pod-a", 9000, 5000)
+            .unwrap()
     );
 }

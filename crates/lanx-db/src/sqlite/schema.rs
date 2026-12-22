@@ -13,7 +13,8 @@
 /// - v5 (v1.2.0): `ddns_profiles` 增加 `ipv4_match` / `ipv6_match`
 /// - v6 (v1.2.6-beta1): 新增 `server_downtime_periods` 停机无数据表
 /// - v7 (v1.2.6-beta6): `agent_metadata` 增加可选 `report_interval_seconds`
-pub(super) const SCHEMA_VERSION: i32 = 7;
+/// - v8 (v1.2.11-beta14): 新增 `admin_sessions` 与 `worker_leases` 表以支持单机重启保留登录态与多副本选主
+pub(super) const SCHEMA_VERSION: i32 = 8;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
 /// Initial schema, using IF NOT EXISTS so it also runs safely when the tables already exist
@@ -191,6 +192,17 @@ CREATE TABLE IF NOT EXISTS server_downtime_periods (
     start_ms INTEGER NOT NULL,
     end_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    digest BLOB PRIMARY KEY NOT NULL,
+    expires_at_ms INTEGER NOT NULL,
+    created_at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at_ms);
+CREATE TABLE IF NOT EXISTS worker_leases (
+    name TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL,
+    lease_until_ms INTEGER NOT NULL
+);
 "#;
 
 /// v1 -> v2 (v1.1.0)：为 ddns_profiles 补充 IP 来源网卡与通知配置列
@@ -244,6 +256,22 @@ CREATE TABLE IF NOT EXISTS server_downtime_periods (
 /// Upgrade v6 to v7 (v1.2.6-beta6): add optional per-agent report interval override (seconds); omitted when null
 pub(super) const MIGRATION_V7: &str = r#"
 ALTER TABLE agent_metadata ADD COLUMN report_interval_seconds INTEGER;
+"#;
+
+/// v7 -> v8：新增管理员会话表与后台任务租约表
+/// Upgrade v7 to v8: add admin session and background worker lease tables
+pub(super) const MIGRATION_V8: &str = r#"
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    digest BLOB PRIMARY KEY NOT NULL,
+    expires_at_ms INTEGER NOT NULL,
+    created_at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at_ms);
+CREATE TABLE IF NOT EXISTS worker_leases (
+    name TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT NOT NULL,
+    lease_until_ms INTEGER NOT NULL
+);
 "#;
 
 /// 记录服务端开始优雅关闭或重启的时间点

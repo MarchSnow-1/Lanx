@@ -3,7 +3,7 @@
 
 /// 当前 schema 版本，存放于 `schema_meta` 表
 /// Current schema version, stored in the `schema_meta` table
-pub(super) const SCHEMA_VERSION: i64 = 7;
+pub(super) const SCHEMA_VERSION: i64 = 8;
 
 /// 逐条执行的建表语句，全部使用 `IF NOT EXISTS` 以便幂等迁移
 /// Per-statement DDL executed with `IF NOT EXISTS` for idempotent migrations
@@ -190,5 +190,16 @@ pub(super) const INITIAL_STATEMENTS: &[&str] = &[
         start_ms BIGINT NOT NULL,
         end_ms BIGINT NULL,
         KEY idx_downtime_start_end (start_ms, end_ms)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"#,
+    r#"CREATE TABLE IF NOT EXISTS admin_sessions (
+        digest VARBINARY(32) NOT NULL PRIMARY KEY,
+        expires_at_ms BIGINT NOT NULL,
+        created_at_ms BIGINT NOT NULL,
+        KEY idx_admin_sessions_expires (expires_at_ms)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"#,
+    r#"CREATE TABLE IF NOT EXISTS worker_leases (
+        name VARCHAR(64) NOT NULL PRIMARY KEY,
+        owner_id VARCHAR(128) NOT NULL,
+        lease_until_ms BIGINT NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"#,
 ];

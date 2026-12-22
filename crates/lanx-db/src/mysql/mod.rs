@@ -1281,6 +1281,120 @@ impl Store for MysqlStore {
         tx.commit()?;
         Ok(deleted)
     }
+
+    fn supports_persistent_sessions(&self) -> bool {
+        true
+    }
+
+    fn create_session(
+        &self,
+        digest: &[u8; 32],
+        expires_at_ms: u64,
+        now_ms: u64,
+        max_sessions: usize,
+    ) -> Result<bool> {
+        let now_v = to_i64(now_ms, "admin_sessions.created_at_ms")?;
+        let exp_v = to_i64(expires_at_ms, "admin_sessions.expires_at_ms")?;
+        let mut conn = self.conn()?;
+        let mut tx = conn.start_transaction(TxOpts::default())?;
+        tx.exec_drop(
+            "DELETE FROM admin_sessions WHERE expires_at_ms <= :now_v",
+            params! { "now_v" => now_v },
+        )?;
+        let count: i64 = tx
+            .query_first("SELECT COUNT(*) FROM admin_sessions")?
+            .unwrap_or(0);
+        let count = usize::try_from(count.max(0)).unwrap_or(usize::MAX);
+        if count >= max_sessions {
+            let exists: i64 = tx
+                .exec_first(
+                    "SELECT COUNT(*) FROM admin_sessions WHERE digest = :d",
+                    params! { "d" => digest.as_slice() },
+                )?
+                .unwrap_or(0);
+            if exists == 0 {
+                return Ok(false);
+            }
+        }
+        tx.exec_drop(
+            "INSERT INTO admin_sessions (digest, expires_at_ms, created_at_ms)
+             VALUES (:d, :exp, :now_v)
+             ON DUPLICATE KEY UPDATE expires_at_ms = VALUES(expires_at_ms)",
+            params! { "d" => digest.as_slice(), "exp" => exp_v, "now_v" => now_v },
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    fn lookup_session(&self, digest: &[u8; 32], now_ms: u64) -> Result<Option<u64>> {
+        let now_v = to_i64(now_ms, "now_ms")?;
+        let mut conn = self.conn()?;
+        let _ = conn.exec_drop(
+            "DELETE FROM admin_sessions WHERE expires_at_ms <= :now_v",
+            params! { "now_v" => now_v },
+        );
+        let raw: Option<i64> = conn.exec_first(
+            "SELECT expires_at_ms FROM admin_sessions WHERE digest = :d AND expires_at_ms > :now_v",
+            params! { "d" => digest.as_slice(), "now_v" => now_v },
+        )?;
+        raw.map(|v| to_u64(v, "admin_sessions.expires_at_ms"))
+            .transpose()
+    }
+
+    fn delete_session(&self, digest: &[u8; 32]) -> Result<bool> {
+        let mut conn = self.conn()?;
+        Ok(conn
+            .exec_iter(
+                "DELETE FROM admin_sessions WHERE digest = :d",
+                params! { "d" => digest.as_slice() },
+            )?
+            .affected_rows()
+            > 0)
+    }
+
+    fn clear_sessions(&self) -> Result<u64> {
+        let mut conn = self.conn()?;
+        Ok(conn
+            .exec_iter("DELETE FROM admin_sessions", ())?
+            .affected_rows())
+    }
+
+    fn try_acquire_lease(
+        &self,
+        name: &str,
+        owner_id: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> Result<bool> {
+        let now_v = to_i64(now_ms, "now_ms")?;
+        let until_v = to_i64(
+            now_ms.saturating_add(ttl_ms),
+            "worker_leases.lease_until_ms",
+        )?;
+        let mut conn = self.conn()?;
+        conn.exec_drop(
+            "INSERT INTO worker_leases (name, owner_id, lease_until_ms)
+             VALUES (:name, :owner, :until_v)
+             ON DUPLICATE KEY UPDATE
+               owner_id = IF(lease_until_ms <= :now_v OR owner_id = :owner, VALUES(owner_id), owner_id),
+               lease_until_ms = IF(lease_until_ms <= :now_v OR owner_id = :owner, VALUES(lease_until_ms), lease_until_ms)",
+            params! { "name" => name, "owner" => owner_id, "until_v" => until_v, "now_v" => now_v },
+        )?;
+        let holder: Option<String> = conn.exec_first(
+            "SELECT owner_id FROM worker_leases WHERE name = :name",
+            params! { "name" => name },
+        )?;
+        Ok(holder.as_deref() == Some(owner_id))
+    }
+
+    fn release_lease(&self, name: &str, owner_id: &str) -> Result<()> {
+        let mut conn = self.conn()?;
+        let _ = conn.exec_drop(
+            "DELETE FROM worker_leases WHERE name = :name AND owner_id = :owner",
+            params! { "name" => name, "owner" => owner_id },
+        );
+        Ok(())
+    }
 }
 
 impl MysqlStore {

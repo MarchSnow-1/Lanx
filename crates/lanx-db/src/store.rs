@@ -878,6 +878,60 @@ pub trait Store: Send + Sync {
     fn delete_ddns_profiles(&self, _ids: &[String]) -> Result<u64> {
         Ok(0)
     }
+
+    /// 该存储后端是否支持持久化管理员会话（SQLite 与 MySQL 返回 true；未实现的测试 mock 返回 false）
+    /// Whether this backend persists admin sessions (true for SQLite and MySQL; false for minimal test mocks)
+    fn supports_persistent_sessions(&self) -> bool {
+        false
+    }
+
+    /// 创建管理员会话（仅保存会话 ID 摘要），先清理过期项再检查容量上限，返回是否成功创建
+    /// Create an admin session (digest only), pruning expired rows before enforcing `max_sessions`; returns whether it was created
+    fn create_session(
+        &self,
+        _digest: &[u8; 32],
+        _expires_at_ms: u64,
+        _now_ms: u64,
+        _max_sessions: usize,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// 查找仍有效的管理员会话并返回过期时间戳（同时清理过期项）
+    /// Look up a valid admin session and return its expiry timestamp while pruning expired rows
+    fn lookup_session(&self, _digest: &[u8; 32], _now_ms: u64) -> Result<Option<u64>> {
+        Ok(None)
+    }
+
+    /// 删除指定摘要的管理员会话，返回是否删除了行
+    /// Delete the admin session with the given digest, returning whether a row was removed
+    fn delete_session(&self, _digest: &[u8; 32]) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// 清空全部管理员会话，返回删除行数（修改/重置管理员密码时调用）
+    /// Delete all admin sessions and return the removed count (used on password change/reset)
+    fn clear_sessions(&self) -> Result<u64> {
+        Ok(0)
+    }
+
+    /// 尝试抢占或续租后台任务租约；仅当租约不存在、已过期或当前已由 `owner_id` 持有时成功
+    /// Try to acquire or renew a background worker lease; succeeds only when absent, expired, or already owned by `owner_id`
+    fn try_acquire_lease(
+        &self,
+        _name: &str,
+        _owner_id: &str,
+        _now_ms: u64,
+        _ttl_ms: u64,
+    ) -> Result<bool> {
+        Ok(true)
+    }
+
+    /// 主动释放由 `owner_id` 持有的后台任务租约（优雅退出时调用）
+    /// Release a background worker lease currently held by `owner_id` (called on graceful shutdown)
+    fn release_lease(&self, _name: &str, _owner_id: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// 通知渠道配置

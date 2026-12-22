@@ -713,6 +713,116 @@ impl Store for SqliteStore {
         let mut connection = self.lock()?;
         ddns::delete_profiles(&mut connection, ids)
     }
+
+    fn supports_persistent_sessions(&self) -> bool {
+        true
+    }
+
+    fn create_session(
+        &self,
+        digest: &[u8; 32],
+        expires_at_ms: u64,
+        now_ms: u64,
+        max_sessions: usize,
+    ) -> Result<bool> {
+        let now_v = to_i64(now_ms, "admin_sessions.created_at_ms")?;
+        let exp_v = to_i64(expires_at_ms, "admin_sessions.expires_at_ms")?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction()?;
+        tx.execute(
+            "DELETE FROM admin_sessions WHERE expires_at_ms <= ?1",
+            params![now_v],
+        )?;
+        let count: i64 =
+            tx.query_row("SELECT COUNT(*) FROM admin_sessions", [], |row| row.get(0))?;
+        let count = usize::try_from(count.max(0)).unwrap_or(usize::MAX);
+        if count >= max_sessions {
+            // 允许已存在同摘要会话覆盖续期，仅新会话受容量限制
+            // Allow renewing an existing digest while enforcing the cap on new sessions
+            let exists: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM admin_sessions WHERE digest = ?1",
+                params![digest.as_slice()],
+                |row| row.get(0),
+            )?;
+            if exists == 0 {
+                return Ok(false);
+            }
+        }
+        tx.execute(
+            "INSERT INTO admin_sessions (digest, expires_at_ms, created_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(digest) DO UPDATE SET expires_at_ms = excluded.expires_at_ms",
+            params![digest.as_slice(), exp_v, now_v],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    fn lookup_session(&self, digest: &[u8; 32], now_ms: u64) -> Result<Option<u64>> {
+        let now_v = to_i64(now_ms, "now_ms")?;
+        let connection = self.lock()?;
+        let _ = connection.execute(
+            "DELETE FROM admin_sessions WHERE expires_at_ms <= ?1",
+            params![now_v],
+        );
+        let raw: Option<i64> = connection
+            .query_row(
+                "SELECT expires_at_ms FROM admin_sessions WHERE digest = ?1 AND expires_at_ms > ?2",
+                params![digest.as_slice(), now_v],
+                |row| row.get(0),
+            )
+            .optional()?;
+        raw.map(|v| to_u64(v, "admin_sessions.expires_at_ms"))
+            .transpose()
+    }
+
+    fn delete_session(&self, digest: &[u8; 32]) -> Result<bool> {
+        let connection = self.lock()?;
+        Ok(connection.execute(
+            "DELETE FROM admin_sessions WHERE digest = ?1",
+            params![digest.as_slice()],
+        )? > 0)
+    }
+
+    fn clear_sessions(&self) -> Result<u64> {
+        let connection = self.lock()?;
+        let deleted = connection.execute("DELETE FROM admin_sessions", [])?;
+        Ok(u64::try_from(deleted).unwrap_or(0))
+    }
+
+    fn try_acquire_lease(
+        &self,
+        name: &str,
+        owner_id: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> Result<bool> {
+        let now_v = to_i64(now_ms, "now_ms")?;
+        let until_v = to_i64(
+            now_ms.saturating_add(ttl_ms),
+            "worker_leases.lease_until_ms",
+        )?;
+        let connection = self.lock()?;
+        let changed = connection.execute(
+            "INSERT INTO worker_leases (name, owner_id, lease_until_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(name) DO UPDATE SET
+               owner_id = excluded.owner_id,
+               lease_until_ms = excluded.lease_until_ms
+             WHERE worker_leases.lease_until_ms <= ?4 OR worker_leases.owner_id = ?2",
+            params![name, owner_id, until_v, now_v],
+        )?;
+        Ok(changed > 0)
+    }
+
+    fn release_lease(&self, name: &str, owner_id: &str) -> Result<()> {
+        let connection = self.lock()?;
+        connection.execute(
+            "DELETE FROM worker_leases WHERE name = ?1 AND owner_id = ?2",
+            params![name, owner_id],
+        )?;
+        Ok(())
+    }
 }
 
 /// 设置连接级的安全、性能与健壮性参数，返回是否确认启用了 WAL 模式
@@ -801,6 +911,9 @@ fn run_migrations(connection: &mut Connection) -> Result<()> {
         }
         if version < 7 {
             apply_migration(connection, schema::MIGRATION_V7, 7)?;
+        }
+        if version < 8 {
+            apply_migration(connection, schema::MIGRATION_V8, 8)?;
         }
     }
     Ok(())

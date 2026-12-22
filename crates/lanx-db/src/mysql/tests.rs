@@ -360,7 +360,55 @@ fn mysql_full_store_roundtrip() {
         1
     );
 
-    // 8. 清理测试数据
+    // 8. 管理员会话与后台租约
+    let s1 = [11_u8; 32];
+    let s2 = [22_u8; 32];
+    let _ = store.clear_sessions();
+    assert!(store.create_session(&s1, t0 + 10_000, t0, 1).unwrap());
+    assert!(!store.create_session(&s2, t0 + 10_000, t0, 1).unwrap());
+    assert_eq!(
+        store.lookup_session(&s1, t0 + 5_000).unwrap(),
+        Some(t0 + 10_000)
+    );
+    assert!(store.lookup_session(&s1, t0 + 10_000).unwrap().is_none());
+    assert!(
+        store
+            .create_session(&s2, t0 + 20_000, t0 + 10_000, 1)
+            .unwrap()
+    );
+    assert!(store.delete_session(&s2).unwrap());
+    assert!(
+        store
+            .create_session(&s1, t0 + 20_000, t0 + 10_000, 1)
+            .unwrap()
+    );
+    assert!(store.clear_sessions().unwrap() >= 1);
+
+    store.release_lease("test-lease", "pod-a").unwrap();
+    store.release_lease("test-lease", "pod-b").unwrap();
+    assert!(
+        store
+            .try_acquire_lease("test-lease", "pod-a", t0, 5_000)
+            .unwrap()
+    );
+    assert!(
+        !store
+            .try_acquire_lease("test-lease", "pod-b", t0 + 1_000, 5_000)
+            .unwrap()
+    );
+    assert!(
+        store
+            .try_acquire_lease("test-lease", "pod-a", t0 + 2_000, 5_000)
+            .unwrap()
+    );
+    assert!(
+        store
+            .try_acquire_lease("test-lease", "pod-b", t0 + 7_000, 5_000)
+            .unwrap()
+    );
+    store.release_lease("test-lease", "pod-b").unwrap();
+
+    // 9. 清理测试数据
     assert!(store.delete_service_target("svc-mysql-1").unwrap());
     assert!(store.delete_agent_group("grp-mysql").unwrap());
     assert!(store.delete_setting("mysql_test_key").unwrap());
