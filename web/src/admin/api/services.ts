@@ -86,3 +86,14 @@ export async function deleteAdminService(serviceId: string): Promise<void> {
 		{ method: "POST", body: {} },
 	);
 }
+
+export async function clearServiceHistory(serviceId?: string): Promise<number> {
+	const data = await adminRequest<Record<string, unknown>>(
+		"/api/v1/admin/history/services/clear",
+		{
+			method: "POST",
+			body: serviceId ? { service_id: serviceId } : {},
+		},
+	);
+	return asNumber(asRecord(data)?.deleted, 0);
+}
