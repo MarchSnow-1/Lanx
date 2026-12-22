@@ -37,6 +37,9 @@ const TARGET_UTILIZATION: f64 = 0.35;
 /// Lock-free EMA load statistics using integer atomics
 #[derive(Debug)]
 struct LoadTracker {
+    /// 用于将并发度（利特尔法则 L = λ * W）归一化为单核忙碌度的并行度基数
+    /// Parallelism divisor normalizing Little's Law concurrency (L = λ * W) into per-core utilization
+    parallelism: usize,
     /// 上一次采样时刻（相对 origin 的微秒数）
     /// Timestamp of the previous sample in microseconds since origin
     last_sample_us: AtomicU64,
@@ -50,7 +53,16 @@ struct LoadTracker {
 
 impl LoadTracker {
     fn new() -> Self {
+        let parallelism = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .clamp(1, 64);
+        Self::with_parallelism(parallelism)
+    }
+
+    fn with_parallelism(parallelism: usize) -> Self {
         Self {
+            parallelism: parallelism.max(1),
             last_sample_us: AtomicU64::new(0),
             ema_service_us: AtomicU64::new(0),
             ema_inter_arrival_us: AtomicU64::new(0),
@@ -66,29 +78,34 @@ impl LoadTracker {
         update_ema(&self.ema_service_us, service_us.max(1));
     }
 
-    /// 计算当前实时处理忙碌度（ema_service_us / ema_inter_arrival_us）
-    /// Compute live processing utilization (ema_service_us / ema_inter_arrival_us)
+    /// 计算按并行度归一化后的实时处理忙碌度（(ema_service_us / ema_inter_arrival_us) / parallelism）
+    /// Compute live per-core utilization normalized by parallelism ((ema_service_us / ema_inter_arrival_us) / parallelism)
     fn utilization(&self) -> f64 {
         let svc = self.ema_service_us.load(Ordering::Relaxed);
         let gap = self.ema_inter_arrival_us.load(Ordering::Relaxed);
         if svc == 0 || gap == 0 {
             return 0.0;
         }
-        (svc as f64) / (gap as f64)
+        ((svc as f64) / (gap as f64)) / (self.parallelism as f64)
     }
 }
 
-/// 用 alpha = 1/8 的指数滑动平均无锁更新原子计数器
-/// Lock-free exponential moving average update with alpha = 1/8
+/// 用 alpha = 1/8 的指数滑动平均通过 CAS 循环无锁更新原子计数器
+/// Lock-free exponential moving average update with alpha = 1/8 using a CAS loop
 fn update_ema(slot: &AtomicU64, sample: u64) {
-    let cur = slot.load(Ordering::Relaxed);
-    let next = if cur == 0 {
-        sample
-    } else {
-        // (7 * cur + sample) / 8
-        cur.saturating_mul(7).saturating_add(sample) / 8
-    };
-    slot.store(next, Ordering::Relaxed);
+    let mut cur = slot.load(Ordering::Relaxed);
+    loop {
+        let next = if cur == 0 {
+            sample
+        } else {
+            // (7 * cur + sample) / 8
+            cur.saturating_mul(7).saturating_add(sample) / 8
+        };
+        match slot.compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(observed) => cur = observed,
+        }
+    }
 }
 
 /// 无状态哈希相位调度器 + 实时 EMA 自适应上报间隔控制器
@@ -373,5 +390,39 @@ mod tests {
         assert_eq!(offline_window_seconds(5, 1), 10);
         assert_eq!(offline_window_seconds(5, 99), 100);
         assert_eq!(offline_window_seconds(0, 3), 3);
+    }
+
+    #[test]
+    fn load_tracker_normalizes_concurrency_by_parallelism() {
+        let single = LoadTracker::with_parallelism(1);
+        let multi = LoadTracker::with_parallelism(16);
+        for i in 1..=20_u64 {
+            // 10ms service time, 2ms arrival gap => concurrency L = 5.0
+            single.record(i * 2_000, 10_000);
+            multi.record(i * 2_000, 10_000);
+        }
+        assert!((single.utilization() - 5.0).abs() < 0.05);
+        assert!((multi.utilization() - (5.0 / 16.0)).abs() < 0.05);
+        assert_eq!(adaptive_interval_seconds(5, multi.utilization()), 5);
+        assert_eq!(
+            adaptive_interval_seconds(5, single.utilization()),
+            MAX_ADAPTIVE_INTERVAL_SECONDS
+        );
+    }
+
+    #[test]
+    fn update_ema_handles_concurrent_updates() {
+        let slot = std::sync::Arc::new(AtomicU64::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                let slot = std::sync::Arc::clone(&slot);
+                scope.spawn(move || {
+                    for _ in 0..1_000 {
+                        update_ema(&slot, 1_000);
+                    }
+                });
+            }
+        });
+        assert_eq!(slot.load(Ordering::Relaxed), 1_000);
     }
 }
