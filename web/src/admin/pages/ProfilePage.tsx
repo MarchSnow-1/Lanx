@@ -297,7 +297,7 @@ export default function ProfilePage() {
 				className={`flex flex-col items-center text-center shrink-0 ${isDesktop ? "w-[300px]" : "w-full"}`}
 			>
 				<Avatar
-					className={`${isDesktop ? "h-[240px] w-[240px]" : "h-[150px] w-[150px]"} border-foreground border-[1px]`}
+					className={`${isDesktop ? "h-[240px] w-[240px]" : "h-[150px] w-[150px]"} border border-border`}
 				>
 					<AvatarFallback
 						className="bg-muted text-foreground"
