@@ -268,3 +268,14 @@ export async function getAdminAgentDetail(
 			.filter((item): item is AdminAgentInterface => item !== null),
 	};
 }
+
+export async function clearAgentReports(agentId?: string): Promise<number> {
+	const data = await adminRequest<Record<string, unknown>>(
+		"/api/v1/admin/history/reports/clear",
+		{
+			method: "POST",
+			body: agentId ? { agent_id: agentId } : {},
+		},
+	);
+	return asNumber(asRecord(data)?.deleted, 0);
+}

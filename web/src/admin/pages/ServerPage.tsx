@@ -1,10 +1,11 @@
 // 主机管理页：服务器列表布局，接 Lanx 的 Agent 列表、元数据编辑与凭据管理
 // Server management page: server list layout wired to Lanx agent listing, metadata edits and credentials
 
-import { GripVertical, Info, Loader2, Plus } from "lucide-react";
+import { Eraser, GripVertical, Info, Loader2, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+	clearAgentReports,
 	createAdminAgent,
 	deleteAdminAgent,
 	fetchAdminAgents,
@@ -134,6 +135,7 @@ export default function ServerPage() {
 	const [issued, setIssued] = useState<IssuedCredentialState | null>(null);
 	const [pendingRotate, setPendingRotate] = useState<AdminAgent | null>(null);
 	const [pendingDelete, setPendingDelete] = useState<AdminAgent | null>(null);
+	const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
 	const [detailAgent, setDetailAgent] = useState<AdminAgent | null>(null);
 	const [installingAgentId, setInstallingAgentId] = useState<string | null>(
 		null,
@@ -267,6 +269,22 @@ export default function ServerPage() {
 		}
 	};
 
+	const handleClearHistory = async () => {
+		if (actionPending) return;
+		setActionPending(true);
+		try {
+			const deleted = await clearAgentReports();
+			toast(t("Admin.ServerHistoryCleared", { count: deleted }));
+		} catch (caught) {
+			toast(t("Error"), {
+				description: adminErrorMessage(caught),
+			});
+		} finally {
+			setActionPending(false);
+			setClearHistoryOpen(false);
+		}
+	};
+
 	const handleDelete = async () => {
 		if (!pendingDelete || actionPending) return;
 		setActionPending(true);
@@ -328,6 +346,17 @@ export default function ServerPage() {
 							</option>
 						))}
 					</select>
+					<Button
+						type="button"
+						variant="outline"
+						data-testid="admin-clear-server-history"
+						disabled={actionPending}
+						onClick={() => setClearHistoryOpen(true)}
+						className="h-10 rounded-lg"
+					>
+						<Eraser aria-hidden="true" />
+						<span>{t("Admin.ClearServerHistory")}</span>
+					</Button>
 					<Button
 						type="button"
 						data-testid="admin-create-agent"
@@ -660,6 +689,32 @@ export default function ServerPage() {
 							onClick={(event) => {
 								event.preventDefault();
 								void handleDelete();
+							}}
+						>
+							{t("Confirm")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+			<AlertDialog open={clearHistoryOpen} onOpenChange={setClearHistoryOpen}>
+				<AlertDialogContent className="sm:max-w-lg">
+					<AlertDialogHeader>
+						<AlertDialogTitle>{t("Admin.ClearServerHistory")}</AlertDialogTitle>
+						<AlertDialogDescription>
+							{t("Admin.ConfirmClearServerHistory")}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>{t("Close")}</AlertDialogCancel>
+						<AlertDialogAction
+							data-testid="admin-clear-server-history-confirm"
+							className={buttonVariants({
+								variant: "destructive",
+								className: "text-white",
+							})}
+							onClick={(event) => {
+								event.preventDefault();
+								void handleClearHistory();
 							}}
 						>
 							{t("Confirm")}

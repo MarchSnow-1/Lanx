@@ -283,6 +283,32 @@ pub trait Store: Send + Sync {
     /// Validate and save one report; `received_ms` is when the server received it
     fn save_report(&self, report: &AgentReport, received_ms: u64) -> Result<()>;
 
+    /// 在单次存储调用内完成上报入库、流量聚合、在线状态记录、服务结果写入，并按需执行历史裁剪
+    /// 默认实现依次调用已有方法以保持后端与测试 mock 兼容；具体后端可覆写为单事务以减少锁竞争与往返开销
+    ///
+    /// Store a report, aggregate traffic, update online state, persist service results and optionally prune in one call
+    /// The default implementation delegates to existing methods for backend and mock compatibility; backends may override it with a single transaction to reduce lock contention and round trips
+    #[allow(clippy::too_many_arguments)]
+    fn ingest_report(
+        &self,
+        report: &AgentReport,
+        received_ms: u64,
+        online_window_ms: u64,
+        service_results: &[ServiceResultRow],
+        prune_reports: Option<(usize, usize)>,
+    ) -> Result<()> {
+        self.save_report(report, received_ms)?;
+        self.record_online(&report.agent_id, received_ms, online_window_ms)?;
+        if !service_results.is_empty() {
+            self.save_service_results(&report.agent_id, service_results)?;
+        }
+        if let Some((keep, max_bytes)) = prune_reports {
+            self.prune_agent_reports(&report.agent_id, keep)?;
+            self.prune_agent_reports_to_bytes(&report.agent_id, max_bytes)?;
+        }
+        Ok(())
+    }
+
     /// 列出全部 agent，按最近入库时间倒序
     /// List all agents, most recently stored first
     fn list_agents(&self) -> Result<Vec<AgentSummary>>;
@@ -337,6 +363,24 @@ pub trait Store: Send + Sync {
     /// Keep the newest reports of one agent within a byte budget, returning the deleted row count
     /// Delete from the oldest rows until the kept `report_json` byte sum is at most `max_bytes` or the history is empty; `max_bytes = 0` deletes all history, and an unknown agent returns 0
     fn prune_agent_reports_to_bytes(&self, agent_id: &str, max_bytes: usize) -> Result<u64>;
+
+    /// 删除接收时间早于 `before_ms` 的上报历史，返回删除行数
+    /// 默认实现不删除任何行并返回 0，供不存储历史时间的测试 mock 使用
+    ///
+    /// Delete report history received before `before_ms`, returning the deleted row count
+    /// The default implementation deletes nothing and returns 0 for test mocks that do not store report timestamps
+    fn prune_reports_before(&self, _before_ms: u64) -> Result<u64> {
+        Ok(0)
+    }
+
+    /// 手动清除服务器监测历史；`agent_id` 为 None 时清空全部，返回删除行数
+    /// 默认实现不删除任何行并返回 0
+    ///
+    /// Manually clear server monitoring history; clears all when `agent_id` is None and returns the deleted row count
+    /// The default implementation deletes nothing and returns 0
+    fn clear_reports(&self, _agent_id: Option<&str>) -> Result<u64> {
+        Ok(0)
+    }
 
     /// 查询某个 agent 在日期区间内的按日流量，区间两端都包含
     /// 日期为 `YYYY-MM-DD` 字符串并按字典序比较；`interface` 为 Some 时只统计该接口，为 None 时按日汇总全部接口，结果按 day 升序
@@ -560,6 +604,28 @@ pub trait Store: Send + Sync {
     /// The default implementation deletes nothing and returns 0 for test mocks that do not save service results
     fn prune_service_results_before(&self, _before_ms: u64) -> Result<u64> {
         Ok(0)
+    }
+
+    /// 手动清除探测目标监测历史；`service_id` 为 None 时清空全部，返回删除行数
+    /// 默认实现不删除任何行并返回 0
+    ///
+    /// Manually clear probe target monitoring history; clears all when `service_id` is None and returns the deleted row count
+    /// The default implementation deletes nothing and returns 0
+    fn clear_service_results(&self, _service_id: Option<&str>) -> Result<u64> {
+        Ok(0)
+    }
+
+    /// 查询单个 agent 的元数据，不存在时返回 None
+    /// 默认实现回退到 `list_agent_metadata`，具体后端应覆写为按主键点查
+    ///
+    /// Fetch metadata for one agent, returning None when absent
+    /// The default implementation falls back to `list_agent_metadata`; backends should override it with a primary-key lookup
+    fn agent_metadata(&self, agent_id: &str) -> Result<Option<AgentMetadata>> {
+        Ok(self
+            .list_agent_metadata()?
+            .into_iter()
+            .find(|(id, _)| id == agent_id)
+            .map(|(_, metadata)| metadata))
     }
 
     /// 列出全部 agent 元数据，按 agent_id 升序

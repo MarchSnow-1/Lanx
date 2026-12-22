@@ -1,9 +1,14 @@
 // 服务监控管理页：服务列表布局，接入 Lanx 的服务目标增删改接口
 // Service monitoring management page: service list layout wired to Lanx service target create/update/delete
 
+import { Eraser } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { deleteAdminService, fetchAdminServices } from "@/admin/api/services";
+import {
+	clearServiceHistory,
+	deleteAdminService,
+	fetchAdminServices,
+} from "@/admin/api/services";
 import { ServiceDialog } from "@/admin/components/service-dialog";
 import {
 	AlertDialog,
@@ -15,7 +20,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/admin/components/ui/alert-dialog";
-import { buttonVariants } from "@/admin/components/ui/button";
+import { Button, buttonVariants } from "@/admin/components/ui/button";
 import { Checkbox } from "@/admin/components/ui/checkbox";
 import {
 	Table,
@@ -49,6 +54,8 @@ export default function ServicePage() {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [deleteTargets, setDeleteTargets] = useState<string[] | null>(null);
 	const [deleting, setDeleting] = useState(false);
+	const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
+	const [clearingHistory, setClearingHistory] = useState(false);
 
 	useEffect(() => {
 		if (!error) return;
@@ -98,6 +105,22 @@ export default function ServicePage() {
 		setDeleteTargets([...selected]);
 	};
 
+	const handleClearHistory = async () => {
+		if (clearingHistory) return;
+		setClearingHistory(true);
+		try {
+			const deleted = await clearServiceHistory();
+			toast(t("Admin.ServiceHistoryCleared", { count: deleted }));
+		} catch (caught) {
+			toast(t("Error"), {
+				description: adminErrorMessage(caught),
+			});
+		} finally {
+			setClearingHistory(false);
+			setClearHistoryOpen(false);
+		}
+	};
+
 	const handleDelete = async () => {
 		if (!deleteTargets || deleting) return;
 		setDeleting(true);
@@ -128,6 +151,17 @@ export default function ServicePage() {
 			<div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3 mt-6 mb-4">
 				<h1 className="text-3xl font-bold tracking-tight">{t("Service")}</h1>
 				<div className="flex gap-2 flex-wrap shrink-0">
+					<Button
+						type="button"
+						variant="outline"
+						data-testid="admin-clear-service-history"
+						disabled={clearingHistory}
+						onClick={() => setClearHistoryOpen(true)}
+						className="h-10 rounded-lg"
+					>
+						<Eraser aria-hidden="true" />
+						<span>{t("Admin.ClearServiceHistory")}</span>
+					</Button>
 					<IconButton
 						variant="destructive"
 						icon="trash"
@@ -251,6 +285,34 @@ export default function ServicePage() {
 							onClick={(event) => {
 								event.preventDefault();
 								void handleDelete();
+							}}
+						>
+							{t("Confirm")}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+			<AlertDialog open={clearHistoryOpen} onOpenChange={setClearHistoryOpen}>
+				<AlertDialogContent className="sm:max-w-lg">
+					<AlertDialogHeader>
+						<AlertDialogTitle>
+							{t("Admin.ClearServiceHistory")}
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							{t("Admin.ConfirmClearServiceHistory")}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>{t("Close")}</AlertDialogCancel>
+						<AlertDialogAction
+							data-testid="admin-clear-service-history-confirm"
+							className={buttonVariants({
+								variant: "destructive",
+								className: "text-white",
+							})}
+							onClick={(event) => {
+								event.preventDefault();
+								void handleClearHistory();
 							}}
 						>
 							{t("Confirm")}

@@ -760,6 +760,11 @@ pub(super) struct PublicServicesCache {
     pub(super) services: Vec<ServiceStatusView>,
 }
 
+pub(super) struct PublicAgentsCache {
+    pub(super) expires_ms: u64,
+    pub(super) body: Vec<u8>,
+}
+
 #[derive(Serialize)]
 pub(super) struct PublicServicesBody {
     pub(super) ok: bool,
