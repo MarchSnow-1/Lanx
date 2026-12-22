@@ -461,21 +461,20 @@ pub(crate) fn status_text(status: u16) -> &'static str {
     }
 }
 
-/// 写出一条带 JSON 正文的 HTTP 响应，固定 `Connection: close` 并刷新
-/// Write an HTTP response with a JSON body and a fixed `Connection: close`, then flush
-pub(crate) fn write_http_response<W: Write>(
-    writer: &mut W,
+/// 格式化带 JSON 正文与固定 `Connection: close` 的 HTTP 响应头
+/// Format an HTTP response head with JSON content type and a fixed `Connection: close`
+pub(crate) fn format_http_response_head(
     status: u16,
-    body: &[u8],
+    body_len: usize,
     extra_headers: &[(&str, &str)],
-) -> io::Result<()> {
+) -> String {
     let mut head = String::with_capacity(160);
     head.push_str("HTTP/1.1 ");
     head.push_str(&status.to_string());
     head.push(' ');
     head.push_str(status_text(status));
     head.push_str("\r\nContent-Type: application/json\r\nContent-Length: ");
-    head.push_str(&body.len().to_string());
+    head.push_str(&body_len.to_string());
     head.push_str("\r\nConnection: close\r\n");
     for (name, value) in extra_headers {
         head.push_str(name);
@@ -484,6 +483,18 @@ pub(crate) fn write_http_response<W: Write>(
         head.push_str("\r\n");
     }
     head.push_str("\r\n");
+    head
+}
+
+/// 写出一条带 JSON 正文的 HTTP 响应，固定 `Connection: close` 并刷新
+/// Write an HTTP response with a JSON body and a fixed `Connection: close`, then flush
+pub(crate) fn write_http_response<W: Write>(
+    writer: &mut W,
+    status: u16,
+    body: &[u8],
+    extra_headers: &[(&str, &str)],
+) -> io::Result<()> {
+    let head = format_http_response_head(status, body.len(), extra_headers);
     writer.write_all(head.as_bytes())?;
     writer.write_all(body)?;
     writer.flush()
@@ -512,6 +523,65 @@ impl Drop for ReleaseOnDrop {
 
 /// 写出 HTTP App 的响应：状态行、受校验的额外头、固定连接头与正文，写完后释放响应持有的回调
 /// Write an HTTP app response: the status line, validated extra headers, fixed connection headers and the body, releasing the callback held by the response once writing ends
+/// 格式化 HTTP App 响应头，保留并统一写出 `Content-Type` / `Content-Length` / `Connection: close`
+/// Format an HTTP app response head, normalizing reserved headers and writing `Connection: close`
+pub(crate) fn format_app_response_head(
+    status: u16,
+    content_type: &str,
+    headers: &[(String, String)],
+    body_len: usize,
+) -> String {
+    let content_type = if is_valid_header_value(content_type) {
+        content_type
+    } else {
+        "application/octet-stream"
+    };
+    let mut head = String::with_capacity(160);
+    head.push_str("HTTP/1.1 ");
+    head.push_str(&status.to_string());
+    head.push(' ');
+    head.push_str(status_text(status));
+    head.push_str("\r\nContent-Type: ");
+    head.push_str(content_type);
+    head.push_str("\r\nContent-Length: ");
+    head.push_str(&body_len.to_string());
+    head.push_str("\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        if !is_valid_header_name(name) || !is_valid_header_value(value) {
+            continue;
+        }
+        if is_reserved_response_header(name) {
+            continue;
+        }
+        head.push_str(name);
+        head.push_str(": ");
+        head.push_str(value);
+        head.push_str("\r\n");
+    }
+    head.push_str("\r\n");
+    head
+}
+
+impl HttpResponse {
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        u16,
+        String,
+        Vec<(String, String)>,
+        Vec<u8>,
+        Option<Box<dyn FnOnce() + Send>>,
+    ) {
+        (
+            self.status,
+            self.content_type,
+            self.headers,
+            self.body,
+            self.release,
+        )
+    }
+}
+
 pub(crate) fn write_app_response<W: Write>(
     writer: &mut W,
     response: HttpResponse,
@@ -526,34 +596,7 @@ pub(crate) fn write_app_response<W: Write>(
     // 守卫在函数返回或提前出错时释放，成功路径上位于所有写入与刷新之后
     // The guard drops when the function returns or exits early on an error; on success it runs after every write and flush
     let _release = ReleaseOnDrop(release);
-    let content_type = if is_valid_header_value(&content_type) {
-        content_type.as_str()
-    } else {
-        "application/octet-stream"
-    };
-    let mut head = String::with_capacity(160);
-    head.push_str("HTTP/1.1 ");
-    head.push_str(&status.to_string());
-    head.push(' ');
-    head.push_str(status_text(status));
-    head.push_str("\r\nContent-Type: ");
-    head.push_str(content_type);
-    head.push_str("\r\nContent-Length: ");
-    head.push_str(&body.len().to_string());
-    head.push_str("\r\nConnection: close\r\n");
-    for (name, value) in &headers {
-        if !is_valid_header_name(name) || !is_valid_header_value(value) {
-            continue;
-        }
-        if is_reserved_response_header(name) {
-            continue;
-        }
-        head.push_str(name);
-        head.push_str(": ");
-        head.push_str(value);
-        head.push_str("\r\n");
-    }
-    head.push_str("\r\n");
+    let head = format_app_response_head(status, &content_type, &headers, body.len());
     writer.write_all(head.as_bytes())?;
     writer.write_all(&body)?;
     writer.flush()?;
