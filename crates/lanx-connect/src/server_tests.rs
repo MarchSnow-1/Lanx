@@ -1510,6 +1510,48 @@ fn failure_limiter_is_atomic_under_concurrent_attempts() {
 }
 
 #[test]
+fn failure_limiter_authenticates_distinct_keys_concurrently() {
+    let limiter = Arc::new(FailureLimiter {
+        window: Duration::from_secs(60),
+        max_failures: 3,
+        max_keys: 128,
+        failures: Mutex::new(HashMap::new()),
+    });
+    let ip: IpAddr = "127.0.0.1".parse().expect("loopback address");
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Mutex::new(release_rx);
+
+    let slow_limiter = Arc::clone(&limiter);
+    let slow_auth: AuthFn = Arc::new(move |_, _| {
+        started_tx.send(()).expect("notify slow auth started");
+        release_rx
+            .lock()
+            .expect("lock release receiver")
+            .recv()
+            .expect("wait for slow auth release");
+        true
+    });
+    let slow_handle = thread::spawn(move || {
+        slow_limiter.attempt(ip, "example-agent-slow", "example-token", &slow_auth)
+    });
+
+    started_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("slow auth should start");
+    let fast_auth: AuthFn = Arc::new(|_, _| true);
+    assert!(
+        limiter.attempt(ip, "example-agent-fast", "example-token", &fast_auth),
+        "another key must authenticate while the slow key's callback is in flight"
+    );
+    release_tx.send(()).expect("release slow auth");
+    assert!(
+        slow_handle.join().expect("join slow auth thread"),
+        "slow auth should finish successfully"
+    );
+}
+
+#[test]
 fn server_options_are_validated_and_clamped_to_hard_limits() {
     assert_eq!(DEFAULT_MAX_MESSAGE_BYTES, 1024 * 1024);
     assert_eq!(DEFAULT_MAX_INFLIGHT_BYTES, 64 * 1024 * 1024);

@@ -138,13 +138,17 @@ impl Default for ServerOptions {
 /// Rate limiting key for authentication failures: peer IP and agent_id
 type FailureKey = (IpAddr, String);
 
+/// 每个鉴权键独立的失败队列；不同键只在短暂查表时共享全局锁，鉴权回调在各自键锁内执行
+/// Per-key failure queue type; distinct keys share the global map lock only briefly and run auth under their own key lock
+type FailureQueue = Arc<Mutex<VecDeque<Instant>>>;
+
 /// 认证失败限速表，按 (对端 IP, agent_id) 使用 60 秒滑动窗口并限制总键数
 /// Authentication failure limiter using a 60-second sliding window per (peer IP, agent_id) and bounded total keys
 struct FailureLimiter {
     window: Duration,
     max_failures: usize,
     max_keys: usize,
-    failures: Mutex<HashMap<FailureKey, VecDeque<Instant>>>,
+    failures: Mutex<HashMap<FailureKey, FailureQueue>>,
 }
 
 impl FailureLimiter {
@@ -161,7 +165,7 @@ impl FailureLimiter {
 
     /// 取得限速表锁，锁中毒时继续使用内部数据
     /// Acquire the limiter lock, continuing with the inner data if the lock was poisoned
-    fn lock(&self) -> MutexGuard<'_, HashMap<FailureKey, VecDeque<Instant>>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<FailureKey, FailureQueue>> {
         self.failures
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -179,106 +183,93 @@ impl FailureLimiter {
         }
     }
 
-    /// 清理单个键的过期记录，结束后该键不存在或队列非空
-    /// Prune expired records of one key so that afterwards the key is either absent or its queue is non-empty
-    fn prune_key(
-        failures: &mut HashMap<FailureKey, VecDeque<Instant>>,
-        key: &FailureKey,
-        now: Instant,
-        window: Duration,
-    ) {
-        if let Some(queue) = failures.get_mut(key) {
-            Self::prune(queue, now, window);
-            if queue.is_empty() {
-                failures.remove(key);
-            }
-        }
-    }
-
-    /// 在持有锁的前提下记录一次失败；键表满且无过期项时不为新键建立记录，也不淘汰旧键
-    /// Record one failure while holding the lock; when the key table is full with no expired entries, no record is created for a new key and no old key is evicted
-    fn record_locked(
+    /// 清理键表中已空且过期的条目（仅清理可立即取锁的队列，避免阻塞正在进行的鉴权）
+    /// Prune empty expired entries from the key map without blocking on queues currently held by in-flight auth
+    fn prune_table(
         &self,
-        failures: &mut HashMap<FailureKey, VecDeque<Instant>>,
-        key: FailureKey,
+        failures: &mut HashMap<FailureKey, FailureQueue>,
         now: Instant,
     ) {
-        if !failures.contains_key(&key) && failures.len() >= self.max_keys {
-            failures.retain(|_, queue| {
-                Self::prune(queue, now, self.window);
-                !queue.is_empty()
-            });
-            if failures.len() >= self.max_keys {
-                return;
-            }
-        }
-        let queue = failures.entry(key).or_default();
-        Self::prune(queue, now, self.window);
-        queue.push_back(now);
-        while queue.len() > self.max_failures {
-            queue.pop_front();
-        }
-    }
-
-    /// 检查新键是否有可用表项；键表已满时只清理过期键，不为新键淘汰未过期键
-    /// Check whether a new key has a free table slot; when the table is full only expired keys are pruned and no unexpired key is evicted for a new key
-    fn has_room_for(
-        &self,
-        failures: &mut HashMap<FailureKey, VecDeque<Instant>>,
-        key: &FailureKey,
-        now: Instant,
-    ) -> bool {
-        if failures.contains_key(key) || failures.len() < self.max_keys {
-            return true;
-        }
         failures.retain(|_, queue| {
-            Self::prune(queue, now, self.window);
-            !queue.is_empty()
+            let Ok(mut guard) = queue.try_lock() else {
+                return true;
+            };
+            Self::prune(&mut guard, now, self.window);
+            !guard.is_empty()
         });
-        failures.len() < self.max_keys
     }
 
-    /// 在同一个临界区内完成封禁检查、鉴权调用与失败记录或成功重置，使并发尝试无法越过阈值
-    /// Perform the block check, the authentication call and failure recording or success reset inside one critical section so concurrent attempts cannot pass the threshold
+    /// 获取（必要时创建）某个键的独立失败队列；键表已满且无过期项时返回 None
+    /// Obtain (creating if needed) the per-key failure queue; return None when the table is full with no expired entries
+    fn queue_for(&self, key: &FailureKey, now: Instant) -> Option<FailureQueue> {
+        let mut failures = self.lock();
+        if let Some(queue) = failures.get(key) {
+            return Some(Arc::clone(queue));
+        }
+        if failures.len() >= self.max_keys {
+            self.prune_table(&mut failures, now);
+            if failures.len() >= self.max_keys {
+                return None;
+            }
+        }
+        let queue: FailureQueue = Arc::new(Mutex::new(VecDeque::new()));
+        failures.insert(key.clone(), Arc::clone(&queue));
+        Some(queue)
+    }
+
+    /// 在仅针对当前键的锁内完成封禁检查、鉴权调用与失败记录或成功重置，不同键可并发鉴权
+    /// Perform the block check, authentication call and failure recording or success reset under this key's lock only, so distinct keys authenticate concurrently
     fn attempt(&self, ip: IpAddr, agent_id: &str, token: &str, auth: &AuthFn) -> bool {
         let now = Instant::now();
         let key = (ip, agent_id.to_owned());
-        let mut failures = self.lock();
-        Self::prune_key(&mut failures, &key, now, self.window);
-        if failures
-            .get(&key)
-            .is_some_and(|queue| queue.len() >= self.max_failures)
-        {
+        let Some(queue_arc) = self.queue_for(&key, now) else {
             return false;
-        }
-        if !self.has_room_for(&mut failures, &key, now) {
+        };
+        let mut queue = queue_arc
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::prune(&mut queue, Instant::now(), self.window);
+        if queue.len() >= self.max_failures {
             return false;
         }
         if (auth)(agent_id, token) {
-            failures.remove(&key);
+            queue.clear();
+            drop(queue);
+            let mut failures = self.lock();
+            if failures
+                .get(&key)
+                .is_some_and(|existing| Arc::ptr_eq(existing, &queue_arc))
+            {
+                failures.remove(&key);
+            }
             return true;
         }
-        self.record_locked(&mut failures, key, now);
+        queue.push_back(Instant::now());
+        while queue.len() > self.max_failures {
+            queue.pop_front();
+        }
         false
     }
 
-    /// 在同一个临界区内完成封禁检查与一次不调用鉴权回调的失败记录，用于鉴权头缺失或格式非法
-    /// Perform the block check and one failure record without invoking the authentication callback inside one critical section, used when auth headers are missing or malformed
+    /// 在仅针对当前键的锁内检查封禁并记录一次不调用鉴权回调的失败，用于鉴权头缺失或格式非法
+    /// Check the block and record one failure without invoking auth under this key's lock only, used when auth headers are missing or malformed
     fn reject(&self, ip: IpAddr, agent_id: &str) {
         let now = Instant::now();
         let key = (ip, agent_id.to_owned());
-        let mut failures = self.lock();
-        Self::prune_key(&mut failures, &key, now, self.window);
-        if failures
-            .get(&key)
-            .is_some_and(|queue| queue.len() >= self.max_failures)
-        {
+        let Some(queue_arc) = self.queue_for(&key, now) else {
+            return;
+        };
+        let mut queue = queue_arc
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::prune(&mut queue, Instant::now(), self.window);
+        if queue.len() >= self.max_failures {
             return;
         }
-        if !self.has_room_for(&mut failures, &key, now) {
-            return;
+        queue.push_back(Instant::now());
+        while queue.len() > self.max_failures {
+            queue.pop_front();
         }
-        self.record_locked(&mut failures, key, now);
     }
 }
 
