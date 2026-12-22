@@ -1,12 +1,18 @@
-// 管理后台独立 i18n 实例：沿用 Lanx 的 zh-Hans、zh-Hant、en-US 三语资源与 language 存储键
-// Standalone admin i18n instance: keeps Lanx's zh-Hans, zh-Hant and en-US resources and the language storage key
+// 管理后台独立 i18n 实例：沿用 Lanx 的 zh-Hans、zh-Hant、en-US、ja-JP 四语资源与 language 存储键
+// Standalone admin i18n instance: keeps Lanx's zh-Hans, zh-Hant, en-US and ja-JP resources and the language storage key
 
 import { createInstance } from "i18next";
 import enUSTranslation from "../locales/en-US/translation.json";
+import jaJPTranslation from "../locales/ja-JP/translation.json";
 import zhHansTranslation from "../locales/zh-Hans/translation.json";
 import zhHantTranslation from "../locales/zh-Hant/translation.json";
 
-export const ADMIN_LANGUAGES = ["zh-Hans", "zh-Hant", "en-US"] as const;
+export const ADMIN_LANGUAGES = [
+	"zh-Hans",
+	"zh-Hant",
+	"en-US",
+	"ja-JP",
+] as const;
 export type AdminLanguage = (typeof ADMIN_LANGUAGES)[number];
 export const ADMIN_DEFAULT_LANGUAGE: AdminLanguage = "zh-Hans";
 
@@ -14,6 +20,7 @@ const LEGACY_LANGUAGE_CODES: Readonly<Record<string, AdminLanguage>> = {
 	"zh-CN": "zh-Hans",
 	"zh-TW": "zh-Hant",
 	en: "en-US",
+	ja: "ja-JP",
 };
 
 export function resolveAdminLanguage(
@@ -58,6 +65,9 @@ export function detectBrowserAdminLanguage(): AdminLanguage {
 		if (lower.startsWith("en")) {
 			return "en-US";
 		}
+		if (lower.startsWith("ja")) {
+			return "ja-JP";
+		}
 	}
 	return ADMIN_DEFAULT_LANGUAGE;
 }
@@ -79,6 +89,7 @@ void adminI18n.init({
 		"zh-Hans": { translation: zhHansTranslation },
 		"zh-Hant": { translation: zhHantTranslation },
 		"en-US": { translation: enUSTranslation },
+		"ja-JP": { translation: jaJPTranslation },
 	},
 	lng: readStoredLanguage() ?? detectBrowserAdminLanguage(),
 	fallbackLng: "en-US",
@@ -105,6 +116,39 @@ export function applyAdminLanguage(
 		}
 	}
 	return resolved;
+}
+
+const LANGUAGE_SYNC_EVENT = "lanx:language-changed";
+
+function broadcastLanguageChange(language: AdminLanguage): void {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(
+		new CustomEvent(LANGUAGE_SYNC_EVENT, { detail: language }),
+	);
+}
+
+adminI18n.on("languageChanged", (lng) => {
+	const resolved = resolveAdminLanguage(lng);
+	if (!resolved) return;
+	syncDocumentLanguage(resolved);
+	broadcastLanguageChange(resolved);
+});
+
+if (typeof window !== "undefined") {
+	window.addEventListener(LANGUAGE_SYNC_EVENT, (event) => {
+		const detail = (event as CustomEvent<string>).detail;
+		const resolved = resolveAdminLanguage(detail);
+		if (resolved && adminI18n.resolvedLanguage !== resolved) {
+			void adminI18n.changeLanguage(resolved);
+		}
+	});
+	window.addEventListener("storage", (event) => {
+		if (event.key !== "language") return;
+		const resolved = resolveAdminLanguage(event.newValue);
+		if (resolved && adminI18n.resolvedLanguage !== resolved) {
+			void adminI18n.changeLanguage(resolved);
+		}
+	});
 }
 
 syncDocumentLanguage(readStoredLanguage() ?? detectBrowserAdminLanguage());

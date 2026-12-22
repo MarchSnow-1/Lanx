@@ -1,0 +1,258 @@
+{
+	"AggregatedNetworkCharts": {
+		"error": "サービス監視データの読み込みに失敗しました",
+		"loading": "読み込み中...",
+		"multi_select_mode": "複数選択モード",
+		"no_data": "利用可能なサービス監視データがありません",
+		"no_online_servers": "オンラインのサーバーがありません",
+		"no_servers_selected": "サーバーが選択されていません。チャートを表示するには少なくとも1台選択してください。",
+		"select_server_single": "監視するサーバーを1台選択",
+		"select_servers_multi": "比較するサーバーを複数選択",
+		"server_selection": "サーバー選択",
+		"single_select_mode": "単一選択モード"
+	},
+	"Common": {
+		"backIcon": "戻る",
+		"changeLanguage": "言語を切り替え",
+		"circularProgressBar": "円形プログレスバー",
+		"close": "閉じる",
+		"githubIcon": "GitHub アイコン",
+		"interactiveMap": "インタラクティブマップ",
+		"networkCharts": "ネットワークチャート",
+		"overviewIllustrationAlt": "ダッシュボードイラスト",
+		"radioIndicator": "ラジオインジケーター",
+		"search": "検索",
+		"serverUsageBar": "サーバー使用率",
+		"services": "サービス",
+		"siteLogoAlt": "サイトロゴ",
+		"toggleTheme": "テーマを切り替え",
+		"windowsLogoTitle": "Mage Microsoft Windows"
+	},
+	"DashCommand": {
+		"Home": "ホーム",
+		"NetworkCharts": "ネットワークチャート",
+		"NoResults": "結果がありません",
+		"Servers": "サーバー",
+		"Shortcuts": "ショートカット",
+		"ToggleDarkMode": "ダークモードに切り替え",
+		"ToggleLightMode": "ライトモードに切り替え",
+		"ToggleSystemMode": "システムモードに切り替え",
+		"TypeCommand": "コマンドまたは検索キーワードを入力"
+	},
+	"error": {
+		"backendUnavailableDescription": "ページは表示されますが、一時的に監視データを読み込めません。",
+		"backendUnavailableTitle": "バックエンド API にアクセスできません",
+		"retry": "再試行"
+	},
+	"errors": {
+		"generic": "読み込みに失敗しました。しばらくしてから再試行してください",
+		"invalidResponse": "サーバーから異常なデータ形式が返されました",
+		"network": "ネットワーク接続に失敗しました。しばらくしてから再試行してください",
+		"notFound": "リクエストされたデータが見つかりません",
+		"payloadTooLarge": "リクエストデータが大きすぎます",
+		"rateLimited": "リクエストが多すぎます。しばらくしてから再試行してください",
+		"unauthorized": "ログイン状態の有効期限が切れました。再度ログインしてください",
+		"unavailable": "サービスは一時的に利用できません。しばらくしてから再試行してください"
+	},
+	"Footer": {
+		"a_303-585_GitHub": "GitHub",
+		"p_146-598_Findthecodeon": "ソースコードは"
+	},
+	"Global": {
+		"Distributions": "サーバー配置：",
+		"Loading": "読み込み中...",
+		"Regions": "リージョン",
+		"Servers": "台のサーバー"
+	},
+	"Header": {
+		"p_1079-1199_Simpleandbeautifuldashbo": "シンプルで美しいダッシュボード"
+	},
+	"IPInfo": {
+		"analysing": "IP 情報を解析中...",
+		"asn_number": "ASN 番号",
+		"city": "都市",
+		"latitude": "緯度",
+		"longitude": "経度",
+		"postal_code": "郵便番号",
+		"registered_country": "登録国",
+		"time_zone": "タイムゾーン",
+		"unavailable": "Lanx バックエンドから IP 情報が提供されていません"
+	},
+	"lanx": {
+		"admin": {
+			"entry": "管理画面"
+		},
+		"brand": "Lanx",
+		"login": {
+			"checking": "ログイン状態を確認中…",
+			"errors": {
+				"generic": "ログインに失敗しました。しばらくしてから再試行してください。",
+				"invalidCredentials": "ユーザー名またはパスワードが正しくありません。確認して再試行してください。",
+				"invalidTotp": "ワンタイムコードが正しくありません。確認して再試行してください。",
+				"loginExpired": "ログイン手順の有効期限が切れました。最初からやり直してください。",
+				"network": "サーバーに接続できません。ネットワークを確認して再試行してください。",
+				"notConfigured": "サーバーに管理者資格情報が未設定のため、ログインできません。",
+				"passkeyFailed": "パスキー認証に失敗しました。再試行してください。",
+				"passkeyRequired": "先にパスキー認証を完了してください。",
+				"passkeyUnsupported": "現在のブラウザはパスキーに対応していません。",
+				"rateLimited": "試行回数が多すぎます。しばらくしてから再試行してください。",
+				"totpRequired": "6 桁のワンタイムコードを入力してください。"
+			},
+			"hidePassword": "パスワードを隠す",
+			"next": "次へ",
+			"passkeyButton": "パスキーで認証",
+			"passkeyLabel": "パスキー",
+			"passkeyVerified": "パスキー認証済み",
+			"passkeyVerifying": "パスキーを認証中…",
+			"passwordLabel": "パスワード",
+			"passwordPlaceholder": "パスワードを入力",
+			"sessionErrorDesc": "ログイン状態の確認に失敗しました。サーバーが稼働していることを確認して再試行してください。",
+			"sessionErrorTitle": "サーバーに接続できません",
+			"showPassword": "パスワードを表示",
+			"stepProgress": "ステップ {{current}} / {{total}}",
+			"submit": "ログイン",
+			"submitting": "ログイン中…",
+			"subtitle": "Lanx 管理画面にログインしてホストを管理します",
+			"title": "Lanx コンソールにログイン",
+			"totpLabel": "ワンタイムコード",
+			"totpPlaceholder": "6 桁のコードを入力",
+			"usernameLabel": "ユーザー名",
+			"usernamePlaceholder": "ユーザー名を入力",
+			"verifying": "認証中…"
+		},
+		"trafficDays30": "過去 30 日",
+		"trafficDays7": "過去 7 日",
+		"trafficError": "トラフィックデータの読み込みに失敗しました。しばらくしてから再試行してください",
+		"trafficRange": "{{from}} から {{to}}（UTC）",
+		"trafficRx": "受信 (RX)",
+		"trafficTitle": "トラフィック統計",
+		"trafficTx": "送信 (TX)"
+	},
+	"login": "ログイン",
+	"logout": "ログアウト",
+	"NetworkChart": {
+		"avg_delay": "遅延",
+		"failure_rate": "失敗率",
+		"peak_cut": "ピークカット",
+		"ServerMonitorCount": "件の監視サービス"
+	},
+	"NetworkPage": {
+		"description": "各サーバーのネットワーク遅延チャートを確認・比較できます",
+		"title": "ネットワーク遅延チャート"
+	},
+	"NotFoundPage": {
+		"h1_490-590_404NotFound": "サーバーが見つかりません",
+		"h1_490-590_404NotFoundBack": "戻る"
+	},
+	"offline": "オフライン",
+	"online": "オンライン",
+	"Overview": {
+		"p_2277-2331_Overview": "概要",
+		"p_2390-2457_wherethetimeis": "現在時刻"
+	},
+	"ServerCard": {
+		"CPU": "CPU",
+		"Download": "下り",
+		"Mem": "メモリ",
+		"STG": "容量",
+		"System": "システム",
+		"TotalDownload": "総下り",
+		"TotalUpload": "総上り",
+		"Upload": "上り",
+		"Uptime": "稼働時間"
+	},
+	"ServerDetailChartClient": {
+		"chart_fetch_error_message": "サーバー詳細の取得に失敗しました。環境変数とサーバーコンソールを確認してください",
+		"Disk": "ディスク",
+		"Download": "ダウンロード",
+		"Mem": "メモリ",
+		"Process": "プロセス",
+		"Swap": "スワップ",
+		"Upload": "アップロード"
+	},
+	"ServerDetailClient": {
+		"Arch": "アーキテクチャ",
+		"BootTime": "起動時刻",
+		"CPU": "CPU",
+		"Days": "日",
+		"detail_fetch_error_message": "サーバー詳細の取得に失敗しました。環境変数とサーバーコンソールを確認してください",
+		"Disk": "ディスク",
+		"Download": "総ダウンロード",
+		"Hours": "時間",
+		"LastActive": "最終報告時刻",
+		"Load": "負荷",
+		"Mem": "メモリ",
+		"Note": "メモ",
+		"Offline": "オフライン",
+		"Online": "オンライン",
+		"PrivateNote": "非公開メモ",
+		"PublicNote": "公開メモ",
+		"Region": "リージョン",
+		"status": "ステータス",
+		"System": "システム",
+		"Unknown": "不明",
+		"Upload": "総アップロード",
+		"Uptime": "稼働時間",
+		"Version": "バージョン"
+	},
+	"ServerListClient": {
+		"connecting": "接続中",
+		"defaultTag": "すべて",
+		"error_message": "環境変数とサーバーコンソールを確認してください"
+	},
+	"serverOnlineHistory": {
+		"dailyOnline": "日別オンライン時間",
+		"dataCutoff": "データ締切",
+		"dataCutoffHint": "縦線：データ締切",
+		"days1": "1 日",
+		"days30": "30 日",
+		"days7": "7 日",
+		"expandMore": "さらに表示",
+		"lastActive": "最終アクティブ",
+		"loading": "オンライン履歴を読み込み中",
+		"loginRequired": "この期間の閲覧にはログインが必要です。ゲストは 1 日に切り替えられます",
+		"noData": "オンライン履歴がありません",
+		"noDataPeriods": "データなし期間（Lanx サーバー停止・再起動）",
+		"notYetRecorded": "未集計",
+		"observedSince": "{{time}} UTC から集計（それ以前はデータなし）",
+		"offlinePeriods": "オフライン期間",
+		"ongoing": "継続中",
+		"onlineRate": "稼働率",
+		"originalSession": "元のセッション",
+		"outsideWindow": "集計対象外",
+		"periods": "オンライン期間",
+		"periodsOffline": "オフライン",
+		"periodsOnline": "オンライン",
+		"today": "今日",
+		"totalNoData": "データなし",
+		"totalOffline": "累計オフライン",
+		"totalOnline": "累計オンライン"
+	},
+	"ServerOverviewClient": {
+		"error_message": "環境変数とサーバーコンソールを確認してください",
+		"network": "ネットワーク",
+		"p_1610-1676_Onlineservers": "オンライン",
+		"p_2532-2599_Offlineservers": "オフライン",
+		"p_816-881_Totalservers": "サーバー総数"
+	},
+	"serviceTracker": {
+		"daysAgo": "日前",
+		"delay": "遅延",
+		"loading": "読み込み中...",
+		"noService": "サービスデータがありません",
+		"today": "今日",
+		"uptime": "稼働率"
+	},
+	"TabSwitch": {
+		"Detail": "詳細",
+		"disabled_tooltip": "現在のモードではこの機能は利用できません",
+		"Network": "ネットワーク",
+		"Online": "オンライン",
+		"Services": "サービス"
+	},
+	"ThemeSwitcher": {
+		"Dark": "ダーク",
+		"Light": "ライト",
+		"System": "システム"
+	}
+}

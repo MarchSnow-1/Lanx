@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import enUS from "@/admin/locales/en-US/translation.json";
+import jaJP from "@/admin/locales/ja-JP/translation.json";
 import zhHans from "@/admin/locales/zh-Hans/translation.json";
 import zhHant from "@/admin/locales/zh-Hant/translation.json";
 
@@ -56,12 +57,13 @@ describe("admin i18n key coverage", () => {
 		expect(keys.length).toBeGreaterThan(100);
 	});
 
-	it("defines every static Admin.* key in zh-Hans, zh-Hant and en-US", () => {
+	it("defines every static Admin.* key in zh-Hans, zh-Hant, en-US and ja-JP", () => {
 		const missing: string[] = [];
 		for (const [language, locale] of [
 			["zh-Hans", zhHans],
 			["zh-Hant", zhHant],
 			["en-US", enUS],
+			["ja-JP", jaJP],
 		] as const) {
 			for (const key of keys) {
 				const value = resolveKey(locale, key);

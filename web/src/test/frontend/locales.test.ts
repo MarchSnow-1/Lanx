@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveSupportedLanguage, SUPPORTED_LANGUAGES } from "@/i18n";
 import enUS from "@/locales/en-US/translation.json";
+import jaJP from "@/locales/ja-JP/translation.json";
 import zhHans from "@/locales/zh-Hans/translation.json";
 import zhHant from "@/locales/zh-Hant/translation.json";
 
@@ -36,8 +37,10 @@ describe("多语言资源", () => {
 		const zhHansKeys = flattenKeys(zhHans).sort();
 		const zhHantKeys = flattenKeys(zhHant).sort();
 		const enUSKeys = flattenKeys(enUS).sort();
+		const jaJPKeys = flattenKeys(jaJP).sort();
 		expect(zhHansKeys).toEqual(enUSKeys);
 		expect(zhHansKeys).toEqual(zhHantKeys);
+		expect(zhHansKeys).toEqual(jaJPKeys);
 		for (const key of [
 			"DashCommand.Home",
 			"Global.Loading",
@@ -87,7 +90,7 @@ describe("多语言资源", () => {
 			].join("|"),
 			"i",
 		);
-		for (const locale of [zhHans, zhHant, enUS]) {
+		for (const locale of [zhHans, zhHant, enUS, jaJP]) {
 			const keys = flattenKeys(locale);
 			expect(keys.filter((key) => forbiddenKey.test(key))).toEqual([]);
 			expect(
@@ -96,13 +99,20 @@ describe("多语言资源", () => {
 		}
 	});
 
-	it("语言代码只提供三套资源并兼容旧存储代码", () => {
-		expect(SUPPORTED_LANGUAGES).toEqual(["zh-Hans", "zh-Hant", "en-US"]);
+	it("语言代码提供四套资源并兼容旧存储代码", () => {
+		expect(SUPPORTED_LANGUAGES).toEqual([
+			"zh-Hans",
+			"zh-Hant",
+			"en-US",
+			"ja-JP",
+		]);
 		expect(resolveSupportedLanguage("zh-CN")).toBe("zh-Hans");
 		expect(resolveSupportedLanguage("zh-TW")).toBe("zh-Hant");
 		expect(resolveSupportedLanguage("en")).toBe("en-US");
+		expect(resolveSupportedLanguage("ja")).toBe("ja-JP");
+		expect(resolveSupportedLanguage("ja-JP")).toBe("ja-JP");
 		expect(resolveSupportedLanguage("zh-Hans")).toBe("zh-Hans");
-		expect(resolveSupportedLanguage("ja")).toBeNull();
+		expect(resolveSupportedLanguage("fr")).toBeNull();
 		expect(resolveSupportedLanguage("")).toBeNull();
 	});
 

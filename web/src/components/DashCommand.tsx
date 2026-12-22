@@ -18,6 +18,7 @@ import {
 	CommandList,
 	CommandSeparator,
 } from "@/components/ui/command";
+import { safeLocalStorage } from "@/lib/storage";
 import { LANGUAGE_ITEMS, useTranslations } from "@/lib/use-translations";
 
 export function DashCommand() {
@@ -53,7 +54,10 @@ export function DashCommand() {
 		keywords: ["language", "locale", item.code.toLowerCase()],
 		icon: <Languages />,
 		label: item.name,
-		action: () => void i18n.changeLanguage(item.code),
+		action: () => {
+			safeLocalStorage.setItem("language", item.code);
+			void i18n.changeLanguage(item.code);
+		},
 		value: `language ${item.name.toLowerCase()} ${item.code}`,
 	}));
 

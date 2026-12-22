@@ -7,12 +7,18 @@ import { initReactI18next } from "react-i18next";
 import { safeLocalStorage } from "@/lib/storage";
 
 import enUSTranslation from "./locales/en-US/translation.json";
+import jaJPTranslation from "./locales/ja-JP/translation.json";
 import zhHansTranslation from "./locales/zh-Hans/translation.json";
 import zhHantTranslation from "./locales/zh-Hant/translation.json";
 
-// 只提供简体中文、繁体中文与英文三套本地资源，语言代码统一采用 BCP-47 风格；默认 zh-Hans，fallback en-US
-// Only Simplified Chinese, Traditional Chinese and English resources are bundled, using BCP-47 style codes; default zh-Hans, fallback en-US
-export const SUPPORTED_LANGUAGES = ["zh-Hans", "zh-Hant", "en-US"] as const;
+// 提供简体中文、繁体中文、英文与日文四套本地资源，语言代码统一采用 BCP-47 风格；默认 zh-Hans，fallback en-US
+// Simplified Chinese, Traditional Chinese, English and Japanese resources are bundled using BCP-47 codes; default zh-Hans, fallback en-US
+export const SUPPORTED_LANGUAGES = [
+	"zh-Hans",
+	"zh-Hant",
+	"en-US",
+	"ja-JP",
+] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: SupportedLanguage = "zh-Hans";
 
@@ -24,6 +30,7 @@ export const LEGACY_LANGUAGE_CODES: Readonly<
 	"zh-CN": "zh-Hans",
 	"zh-TW": "zh-Hant",
 	en: "en-US",
+	ja: "ja-JP",
 };
 
 // 解析任意存储值：旧代码先映射，新代码或未知值返回规范代码；无法识别时返回 null
@@ -51,6 +58,9 @@ const resources: Resource = {
 	"en-US": {
 		translation: enUSTranslation,
 	},
+	"ja-JP": {
+		translation: jaJPTranslation,
+	},
 };
 
 // 将浏览器语言标签映射到受支持的语言代码，未命中时返回 null
@@ -74,6 +84,9 @@ function mapBrowserLocale(
 	}
 	if (lower.startsWith("en")) {
 		return "en-US";
+	}
+	if (lower.startsWith("ja")) {
+		return "ja-JP";
 	}
 	return null;
 }
@@ -132,10 +145,37 @@ syncDocumentLanguage(i18n.resolvedLanguage ?? i18n.language);
 
 // 语言切换时同步 <html lang>；仅在用户手动切换时由调用方写入 localStorage
 // Sync <html lang> on language change; localStorage persistence happens on explicit user selection
+const LANGUAGE_SYNC_EVENT = "lanx:language-changed";
+
+const broadcastLanguageChange = (language: SupportedLanguage) => {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(
+		new CustomEvent(LANGUAGE_SYNC_EVENT, { detail: language }),
+	);
+};
+
 i18n.on("languageChanged", (lng) => {
 	const resolved = resolveSupportedLanguage(lng);
 	if (!resolved) return;
 	syncDocumentLanguage(resolved);
+	broadcastLanguageChange(resolved);
 });
+
+if (typeof window !== "undefined") {
+	window.addEventListener(LANGUAGE_SYNC_EVENT, (event) => {
+		const detail = (event as CustomEvent<string>).detail;
+		const resolved = resolveSupportedLanguage(detail);
+		if (resolved && i18n.resolvedLanguage !== resolved) {
+			void i18n.changeLanguage(resolved);
+		}
+	});
+	window.addEventListener("storage", (event) => {
+		if (event.key !== "language") return;
+		const resolved = resolveSupportedLanguage(event.newValue);
+		if (resolved && i18n.resolvedLanguage !== resolved) {
+			void i18n.changeLanguage(resolved);
+		}
+	});
+}
 
 export default i18n;
