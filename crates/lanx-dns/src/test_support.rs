@@ -102,11 +102,10 @@ impl TestCa {
     }
 }
 
-/// 固定使用 ring 密码提供者
-/// Use the ring crypto provider
-#[allow(deprecated)]
+/// 使用 aws-lc-rs 密码提供者
+/// Use the aws-lc-rs crypto provider
 fn provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 /// 各测试服务器共享的可调状态

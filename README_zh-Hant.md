@@ -150,15 +150,15 @@ npm run build
 
 | 元件 | 平台 | 體積 | 空載記憶體 | 活躍記憶體 | 峰值記憶體 | 控制代碼 / FD |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `lanx-server` | WSL2 (`x86_64-musl`) | 14.0 MiB | 5.9 MiB RSS | 6.5 MiB RSS | 24.5 MiB | 8–9 |
-| `lanx-agent` | WSL2 (`x86_64-musl`) | 3.4 MiB | 4.2 MiB RSS | 4.4 MiB RSS | 9.5 MiB | 4 |
-| `lanx-server` | Windows 11 (`msvc`) | 13.6 MiB | 8.9 MiB WS（私有 1.6 MiB） | 9.6 MiB WS（私有 1.9 MiB） | 28.0 MiB | 95–98 |
-| `lanx-agent` | Windows 11 (`msvc`) | 3.0 MiB | 18.5 MiB WS（私有 8.3 MiB） | 19.1 MiB WS（私有 8.8 MiB） | 20.4 MiB | 247–255 |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 16.5 MiB | 5.4 MiB RSS | 6.5 MiB RSS | 24.2 MiB | 7 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.0 MiB | 6.0 MiB RSS | 6.3 MiB RSS | 11.3 MiB | 3 |
+| `lanx-server` | Windows 11 (`msvc`) | 14.9 MiB | 7.8 MiB WS（私有 1.4 MiB） | 8.6 MiB WS（私有 1.6 MiB） | 26.9 MiB | 77 |
+| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS（私有 8.2 MiB） | 19.6 MiB WS（私有 8.6 MiB） | 20.1 MiB | 244–246 |
 
-測試條件（Release 建置，嚴格 TLS `wss://` CA 驗證）：
+測試條件（Release 建置，啟用 `aws-lc-rs` / `prefer-post-quantum`，本機迴路 HTTP）：
 
 - **空載**：`lanx-server` 啟動待機，無 Agent 連線且未登入；`lanx-agent` 已連上伺服器，0 個服務探測、30s 回報間隔
-- **活躍**：1 個線上 Agent，5s 回報間隔 + 3 個本機服務探測（HTTP、TCP、TLS 連接埠 TCP，間隔 5s）
+- **活躍**：1 個線上 Agent，5s 回報間隔 + 3 個本機服務探測（HTTP 與 TCP，間隔 5s）
 - **峰值**：從啟動到活躍階段的處理程序全程峰值（Linux `VmHWM` / Windows `PeakWorkingSet64`）；伺服器端峰值含後台登入 Argon2id（`m=19 MiB`，併發上限 2）驗證的瞬時配置，完成後立即釋放
 
 ## 相容平台
@@ -198,4 +198,4 @@ npm run build
 
 ## 授權條款
 
-Lanx 專案本體程式碼採用 Apache License 2.0 授權，詳見 [LICENSE](LICENSE)
+Lanx 採用 Apache License 2.0 授權，詳見 [LICENSE](LICENSE)

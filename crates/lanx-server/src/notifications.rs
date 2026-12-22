@@ -531,19 +531,27 @@ fn send_over_plain(mut stream: TcpStream, req: &[u8]) -> Result<Vec<u8>, String>
 }
 
 #[cfg(feature = "tls")]
-#[allow(deprecated)]
 fn send_over_tls(mut stream: TcpStream, host: &str, req: &[u8]) -> Result<Vec<u8>, String> {
-    let mut root_store = rustls::RootCertStore::empty();
-    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = Arc::new(
-        rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| format!("tls_init_failed: {e}"))?
-        .with_root_certificates(root_store)
-        .with_no_client_auth(),
-    );
+    use std::sync::OnceLock;
+    static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
+    let config = CONFIG
+        .get_or_init(|| {
+            let mut root_store = rustls::RootCertStore::empty();
+            root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| format!("tls_init_failed: {e}"))
+            .map(|builder| {
+                Arc::new(
+                    builder
+                        .with_root_certificates(root_store)
+                        .with_no_client_auth(),
+                )
+            })
+        })
+        .clone()?;
     let server_name = rustls::pki_types::ServerName::try_from(host.to_owned())
         .map_err(|_| "invalid_tls_server_name".to_owned())?;
     let mut conn = rustls::ClientConnection::new(config, server_name)

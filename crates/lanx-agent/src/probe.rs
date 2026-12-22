@@ -19,15 +19,15 @@ use lanx_proto::{
 /// 同时运行的服务探测线程上限
 /// Upper bound on concurrently running service probe threads
 const MAX_IN_FLIGHT_PROBES: usize = 8;
-/// 常驻探测工作线程数量，复用线程避免每次探测创建与销毁线程栈
-/// Number of persistent probe worker threads reused to avoid spawning and tearing down thread stacks on every probe
-const PROBE_WORKER_THREADS: usize = 4;
-/// 探测工作线程的栈大小
-/// Stack size of the probe worker thread
-const PROBE_WORKER_STACK_BYTES: usize = 1024 * 1024;
-/// 单个探测线程的栈大小
-/// Stack size of one probe thread
-const PROBE_THREAD_STACK_BYTES: usize = 1024 * 1024;
+/// 常驻探测工作线程数量，按需启动并复用线程避免每次探测创建与销毁线程栈
+/// Number of persistent probe worker threads started on demand and reused to avoid spawning and tearing down thread stacks on every probe
+const PROBE_WORKER_THREADS: usize = 2;
+/// 探测调度线程的栈大小
+/// Stack size of the probe scheduler thread
+const PROBE_WORKER_STACK_BYTES: usize = 256 * 1024;
+/// 单个探测工作线程的栈大小，保留充足余量以兼容 HTTPS/TLS 握手与较大证书链
+/// Stack size of one probe worker thread, keeping headroom for HTTPS/TLS handshakes and larger certificate chains
+const PROBE_THREAD_STACK_BYTES: usize = 512 * 1024;
 /// 一次主机名解析最多尝试的地址数量
 /// Maximum number of addresses tried from one hostname resolution
 const MAX_RESOLVED_ADDRESSES: usize = 8;
@@ -600,7 +600,7 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
     let mut plan = ProbePlan::new();
     let mut generation: u64 = 0;
     let in_flight = Arc::new(AtomicUsize::new(0));
-    let pool = ProbePool::new(PROBE_WORKER_THREADS);
+    let mut pool: Option<ProbePool> = None;
     loop {
         let now = Instant::now();
         let running = in_flight.load(Ordering::Relaxed);
@@ -621,7 +621,16 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
                 actions,
             }) => {
                 generation = new_generation;
+                let has_actions = !actions.is_empty();
                 plan.replace(actions);
+                // 动作列表为空且无在途任务时释放工作线程池，减少空载常驻内存
+                // Release the worker pool when no actions remain and nothing is in flight to cut idle resident memory
+                if !has_actions
+                    && in_flight.load(Ordering::Relaxed) == 0
+                    && let Some(active) = pool.take()
+                {
+                    active.shutdown();
+                }
                 continue;
             }
             Ok(ProbeCommand::ForceRefresh {
@@ -639,12 +648,17 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
         if available == 0 {
             continue;
         }
-        for (action, fingerprint) in plan.due(now, available) {
+        let due = plan.due(now, available);
+        if due.is_empty() {
+            continue;
+        }
+        let active_pool = pool.get_or_insert_with(|| ProbePool::new(PROBE_WORKER_THREADS));
+        for (action, fingerprint) in due {
             let outcome_generation = generation;
             let outcome_sender = outcomes.clone();
             let in_flight_counter = Arc::clone(&in_flight);
             in_flight.fetch_add(1, Ordering::Relaxed);
-            if !pool.submit(ProbeTask {
+            if !active_pool.submit(ProbeTask {
                 action,
                 fingerprint,
                 generation: outcome_generation,
@@ -655,7 +669,9 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
             }
         }
     }
-    pool.shutdown();
+    if let Some(active) = pool.take() {
+        active.shutdown();
+    }
 }
 
 struct ProbeTask {
@@ -671,8 +687,8 @@ struct ProbeQueue {
     closed: bool,
 }
 
-// 固定大小的服务探测线程池，避免每个探测周期反复创建线程和 1 MiB 线程栈
-// Fixed-size service probe thread pool that avoids creating a thread and 1 MiB stack on every probe cycle
+// 固定大小的服务探测线程池，按需启动并避免每个探测周期反复创建线程和 512 KiB 线程栈
+// Fixed-size service probe thread pool started on demand to avoid creating a thread and 512 KiB stack on every probe cycle
 struct ProbePool {
     shared: Arc<(Mutex<ProbeQueue>, Condvar)>,
     workers: Vec<thread::JoinHandle<()>>,

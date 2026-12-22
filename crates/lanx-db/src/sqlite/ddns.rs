@@ -10,7 +10,7 @@ use crate::store::DdnsProfile;
 /// 按创建时间升序列出全部 DDNS 配置
 /// List all DDNS profiles in ascending creation order
 pub(super) fn list_profiles(connection: &Connection) -> Result<Vec<DdnsProfile>> {
-    let mut statement = connection.prepare(schema::LIST_DDNS_PROFILES)?;
+    let mut statement = connection.prepare_cached(schema::LIST_DDNS_PROFILES)?;
     let mut rows = statement.query([])?;
     let mut profiles = Vec::new();
     while let Some(row) = rows.next()? {
@@ -30,7 +30,7 @@ pub(super) fn upsert_profile(connection: &Connection, profile: &DdnsProfile) -> 
     let webhook_request_type = i64::from(profile.webhook_request_type);
     let created_ms = super::to_i64(profile.created_ms, "created_ms")?;
     let updated_ms = super::to_i64(profile.updated_ms, "updated_ms")?;
-    let mut statement = connection.prepare(schema::UPSERT_DDNS_PROFILE)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_DDNS_PROFILE)?;
     statement.execute(params![
         profile.id,
         profile.name,
@@ -69,7 +69,7 @@ pub(super) fn delete_profiles(connection: &mut Connection, ids: &[String]) -> Re
     let transaction = connection.transaction()?;
     let mut deleted = 0_u64;
     {
-        let mut statement = transaction.prepare(schema::DELETE_DDNS_PROFILE)?;
+        let mut statement = transaction.prepare_cached(schema::DELETE_DDNS_PROFILE)?;
         for id in ids {
             deleted = deleted.saturating_add(u64::try_from(statement.execute([id])?).unwrap_or(0));
         }

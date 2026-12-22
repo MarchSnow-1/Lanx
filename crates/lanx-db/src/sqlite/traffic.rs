@@ -97,7 +97,7 @@ fn read_state(
     interface: &str,
 ) -> Result<Option<TrafficState>> {
     let stored: Option<(i64, i64, i64, i64)> = {
-        let mut statement = transaction.prepare(schema::SELECT_TRAFFIC_STATE)?;
+        let mut statement = transaction.prepare_cached(schema::SELECT_TRAFFIC_STATE)?;
         statement
             .query_row(params![agent_id, interface], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
@@ -126,7 +126,7 @@ fn write_state(
     interface: &str,
     state: &TrafficState,
 ) -> Result<()> {
-    let mut statement = transaction.prepare(schema::UPSERT_TRAFFIC_STATE)?;
+    let mut statement = transaction.prepare_cached(schema::UPSERT_TRAFFIC_STATE)?;
     statement.execute(params![
         agent_id,
         interface,
@@ -149,7 +149,7 @@ fn add_daily(
     delta_tx: u64,
 ) -> Result<()> {
     let stored: Option<(i64, i64)> = {
-        let mut statement = transaction.prepare(schema::SELECT_TRAFFIC_DAY)?;
+        let mut statement = transaction.prepare_cached(schema::SELECT_TRAFFIC_DAY)?;
         statement
             .query_row(params![agent_id, day, interface], |row| {
                 Ok((row.get(0)?, row.get(1)?))
@@ -163,7 +163,7 @@ fn add_daily(
         ),
         None => (delta_rx, delta_tx),
     };
-    let mut statement = transaction.prepare(schema::UPSERT_TRAFFIC_DAY)?;
+    let mut statement = transaction.prepare_cached(schema::UPSERT_TRAFFIC_DAY)?;
     statement.execute(params![
         agent_id,
         day,
@@ -182,7 +182,7 @@ fn remove_missing_states(
     seen: &[&str],
 ) -> Result<()> {
     let interfaces: Vec<String> = {
-        let mut statement = transaction.prepare(schema::LIST_TRAFFIC_STATE_INTERFACES)?;
+        let mut statement = transaction.prepare_cached(schema::LIST_TRAFFIC_STATE_INTERFACES)?;
         let rows = statement.query_map([agent_id], |row| row.get(0))?;
         let mut interfaces = Vec::new();
         for interface in rows {
@@ -194,7 +194,7 @@ fn remove_missing_states(
         if seen.contains(&interface.as_str()) {
             continue;
         }
-        let mut statement = transaction.prepare(schema::DELETE_TRAFFIC_STATE)?;
+        let mut statement = transaction.prepare_cached(schema::DELETE_TRAFFIC_STATE)?;
         statement.execute(params![agent_id, interface])?;
     }
     Ok(())

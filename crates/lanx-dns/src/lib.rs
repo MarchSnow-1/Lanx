@@ -96,14 +96,14 @@ const MAX_TRACE_ATTEMPT: Duration = Duration::from_secs(4);
 /// 一次 fetch 探测中最多发起的 trace 地址尝试数，限制单个应答包含大量地址时的线程总数
 /// Maximum number of trace address attempts started in one fetch probe, bounding total threads when one answer carries many addresses
 const MAX_TRACE_ATTEMPTS: usize = 32;
-/// 同时在飞的加密 DNS 解析线程上限，避免启动时对全部默认解析器一次性拉起数十条线程
-/// Upper bound of concurrent encrypted DNS resolver threads so startup does not spawn dozens of threads across every default resolver at once
-const MAX_CONCURRENT_RESOLVERS: usize = 8;
+/// 同时在飞的加密 DNS 解析线程上限，保留双解析器并发余量（每个端点含 A/AAAA 两条查询）同时避免启动期拉起过多线程
+/// Upper bound of concurrent encrypted DNS resolver threads, keeping room for two resolvers (A/AAAA each) while avoiding excessive startup threads
+const MAX_CONCURRENT_RESOLVERS: usize = 4;
 /// 同时在飞的 trace 探测线程上限
 /// Upper bound of concurrent trace probe threads
-const MAX_CONCURRENT_TRACES: usize = 4;
-/// DNS 解析与 trace 工作线程显式栈大小，避免继承 Linux 默认 2 MiB 线程栈
-/// Explicit stack size for DNS resolution and trace worker threads instead of inheriting the Linux default 2 MiB stack
+const MAX_CONCURRENT_TRACES: usize = 2;
+/// DNS 解析与 trace 工作线程显式栈大小，保留充足余量以兼容 TLS 1.3、后量子密钥交换及较大证书链
+/// Explicit stack size for DNS resolution and trace worker threads, keeping headroom for TLS 1.3, post-quantum key exchange and larger certificate chains
 const DNS_WORKER_STACK_BYTES: usize = 512 * 1024;
 
 /// 探测返回时置位共享取消标志，让其余并发尝试在下一个连接或协议步骤前看到取消

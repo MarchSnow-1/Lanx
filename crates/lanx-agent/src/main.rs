@@ -195,21 +195,22 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
     let mut interval = Duration::from_secs(config.interval_seconds);
     let mut collector = Collector::new();
     let host_details = collector.host_details();
+    let hostname = lanx_collect::hostname();
     let mut failover = FailoverState::new(server_urls);
     let mut client: Option<Client> = None;
     let mut backoff_seconds = config.backoff_initial_seconds;
-    // 容器中作为 PID 1 运行时内核会忽略未安装处理函数的 SIGTERM，这里显式注册退出标记
-    // The kernel ignores SIGTERM without an installed handler when running as PID 1 in a container, so register an explicit shutdown flag
-    let shutdown = Arc::new(AtomicBool::new(false));
+    // 容器中作为 PID 1 运行时内核会忽略未安装处理函数的 SIGTERM，这里显式注册退出信号量
+    // The kernel ignores SIGTERM without an installed handler when running as PID 1 in a container, so register an explicit shutdown signal
+    let shutdown = Arc::new(ShutdownSignal::new());
     let signal_flag = Arc::clone(&shutdown);
     if let Err(error) = ctrlc::set_handler(move || {
-        signal_flag.store(true, Ordering::SeqCst);
+        signal_flag.trigger();
     }) {
         eprintln!("lanx-agent: failed to install the shutdown signal handler: {error}");
     }
 
     loop {
-        if shutdown.load(Ordering::Relaxed) {
+        if shutdown.is_set() {
             break;
         }
         apply_region_updates(&region_updates, &mut region_cache);
@@ -217,7 +218,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
             let previous_index = failover.active_index;
             let mut last_error = None;
             for (idx, url) in failover.ordered_candidates() {
-                if shutdown.load(Ordering::Relaxed) {
+                if shutdown.is_set() {
                     break;
                 }
                 match Client::connect(url, &options) {
@@ -250,7 +251,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                         "lanx-agent: all servers failed (last: {error}); retrying in {backoff_seconds}s"
                     );
                 }
-                if !sleep_interruptible(Duration::from_secs(backoff_seconds), &shutdown) {
+                if !shutdown.wait_timeout(Duration::from_secs(backoff_seconds)) {
                     break;
                 }
                 backoff_seconds = next_backoff(
@@ -263,7 +264,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
         } else if failover.should_probe_failback() {
             failover.reset_failback_counter();
             for (idx, url) in failover.higher_priority_candidates() {
-                if shutdown.load(Ordering::Relaxed) {
+                if shutdown.is_set() {
                     break;
                 }
                 if let Ok(connected) = Client::connect(url, &options) {
@@ -278,7 +279,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
             }
         }
 
-        if !sleep_interruptible(interval, &shutdown) {
+        if !shutdown.wait_timeout(interval) {
             break;
         }
         apply_region_updates(&region_updates, &mut region_cache);
@@ -294,6 +295,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
         };
         let report = build_report(
             &config.agent_id,
+            &hostname,
             &host_details,
             RegionSnapshot {
                 region: region_cache.region(),
@@ -355,7 +357,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                 // After a failed report, discard existing probe results and force fresh probes so retries only carry newly collected data
                 let generation = result_buffer.force_refresh();
                 probe_engine.force_refresh(generation);
-                if !sleep_interruptible(Duration::from_secs(backoff_seconds), &shutdown) {
+                if !shutdown.wait_timeout(Duration::from_secs(backoff_seconds)) {
                     break;
                 }
                 backoff_seconds = next_backoff(
@@ -370,20 +372,43 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-// 分片休眠并在每片之间检查退出标志，收到退出信号时返回 false
-// Sleep in slices and check the shutdown flag between slices, returning false after a shutdown signal
-fn sleep_interruptible(duration: Duration, shutdown: &AtomicBool) -> bool {
-    const SLICE: Duration = Duration::from_millis(100);
-    let mut remaining = duration;
-    while !remaining.is_zero() {
-        if shutdown.load(Ordering::Relaxed) {
-            return false;
+/// 可立即唤醒的无锁退出信号，避免主循环定期轮询休眠带来的无效唤醒，同时保持信号处理器无锁
+/// Lock-free wakeable shutdown signal avoiding wasted polling wakeups while keeping the signal handler lock-free
+struct ShutdownSignal {
+    stopped: AtomicBool,
+    thread: thread::Thread,
+}
+
+impl ShutdownSignal {
+    fn new() -> Self {
+        Self {
+            stopped: AtomicBool::new(false),
+            thread: thread::current(),
         }
-        let slice = remaining.min(SLICE);
-        thread::sleep(slice);
-        remaining = remaining.saturating_sub(slice);
     }
-    !shutdown.load(Ordering::Relaxed)
+
+    fn trigger(&self) {
+        self.stopped.store(true, Ordering::Release);
+        self.thread.unpark();
+    }
+
+    fn is_set(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    /// 休眠最多 duration，收到退出信号时立即返回 false
+    /// Park up to duration, returning false immediately once shutdown is triggered
+    fn wait_timeout(&self, duration: Duration) -> bool {
+        let deadline = std::time::Instant::now() + duration;
+        while !self.is_set() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return true;
+            }
+            thread::park_timeout(remaining);
+        }
+        false
+    }
 }
 
 /// 按配置系数计算下一次退避等待秒数并封顶在 max_seconds
@@ -426,6 +451,7 @@ struct RegionSnapshot {
 
 fn build_report(
     agent_id: &str,
+    hostname: &str,
     host: &HostDetails,
     location: RegionSnapshot,
     timestamp_ms: u64,
@@ -435,7 +461,7 @@ fn build_report(
     AgentReport {
         schema_version: SCHEMA_VERSION,
         agent_id: agent_id.to_owned(),
-        hostname: lanx_collect::hostname(),
+        hostname: hostname.to_owned(),
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
         agent_version: agent_version().to_owned(),
@@ -516,6 +542,7 @@ mod tests {
         }];
         let report = build_report(
             "example-agent-01",
+            "example-host",
             &example_host_details(),
             RegionSnapshot {
                 region: Some("US".to_owned()),
@@ -610,10 +637,11 @@ mod tests {
     }
 
     #[test]
-    fn sleep_interruptible_stops_when_shutdown_is_already_set() {
-        let shutdown = AtomicBool::new(true);
+    fn shutdown_signal_stops_immediately_when_already_set() {
+        let shutdown = ShutdownSignal::new();
+        shutdown.trigger();
         let started = std::time::Instant::now();
-        assert!(!sleep_interruptible(Duration::from_secs(5), &shutdown));
+        assert!(!shutdown.wait_timeout(Duration::from_secs(5)));
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

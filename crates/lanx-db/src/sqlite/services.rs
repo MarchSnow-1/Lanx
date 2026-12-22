@@ -10,7 +10,7 @@ use crate::store::{ServiceResultBucket, ServiceResultRow, ServiceTarget};
 /// 按 id 升序列出全部服务目标
 /// List all service targets in ascending id order
 pub(super) fn list_targets(connection: &Connection) -> Result<Vec<ServiceTarget>> {
-    let mut statement = connection.prepare(schema::LIST_SERVICE_TARGETS)?;
+    let mut statement = connection.prepare_cached(schema::LIST_SERVICE_TARGETS)?;
     let mut rows = statement.query([])?;
     let mut targets = Vec::new();
     while let Some(row) = rows.next()? {
@@ -27,7 +27,7 @@ pub(super) fn upsert_target(connection: &Connection, target: &ServiceTarget) -> 
     let enabled = if target.enabled { 1_i64 } else { 0 };
     let groups_json = serde_json::to_string(&target.groups)?;
     let agents_json = serde_json::to_string(&target.agents)?;
-    let mut statement = connection.prepare(schema::UPSERT_SERVICE_TARGET)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_SERVICE_TARGET)?;
     statement.execute(params![
         target.id,
         target.name,
@@ -47,7 +47,7 @@ pub(super) fn upsert_target(connection: &Connection, target: &ServiceTarget) -> 
 /// 删除一个服务目标，返回是否删除了行
 /// Delete one service target, returning whether a row was removed
 pub(super) fn delete_target(connection: &Connection, id: &str) -> Result<bool> {
-    let mut statement = connection.prepare(schema::DELETE_SERVICE_TARGET)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_SERVICE_TARGET)?;
     Ok(statement.execute([id])? > 0)
 }
 
@@ -64,7 +64,7 @@ pub(super) fn save_results(
     let received_ms = super::to_i64(super::current_time_ms(), "received_ms")?;
     let transaction = connection.transaction()?;
     {
-        let mut statement = transaction.prepare(schema::INSERT_SERVICE_RESULT)?;
+        let mut statement = transaction.prepare_cached(schema::INSERT_SERVICE_RESULT)?;
         for result in results {
             let latency_ms = match result.latency_ms {
                 Some(value) => Some(super::to_i64(value, "latency_ms")?),
@@ -98,7 +98,7 @@ pub(super) fn results_since(
         return Ok(Vec::new());
     }
     let since_value = i64::try_from(since_ms).unwrap_or(i64::MAX);
-    let mut statement = connection.prepare(schema::SELECT_SERVICE_RESULTS_SINCE)?;
+    let mut statement = connection.prepare_cached(schema::SELECT_SERVICE_RESULTS_SINCE)?;
     let mut rows = statement.query(params![since_value, limit_value])?;
     let mut results = Vec::new();
     while let Some(row) = rows.next()? {
@@ -132,7 +132,8 @@ pub(super) fn result_buckets_for_agent(
     }
     let since_value = super::to_i64(since_ms, "since_ms")?;
     let bucket_value = super::to_i64(bucket_ms, "bucket_ms")?;
-    let mut statement = connection.prepare(schema::SELECT_SERVICE_RESULT_BUCKETS_FOR_AGENT)?;
+    let mut statement =
+        connection.prepare_cached(schema::SELECT_SERVICE_RESULT_BUCKETS_FOR_AGENT)?;
     let mut rows = statement.query(params![agent_id, since_value, bucket_value])?;
     let mut results = Vec::new();
     while let Some(row) = rows.next()? {
@@ -153,7 +154,7 @@ pub(super) fn result_buckets_for_agent(
 /// Prune service results by receipt time, returning the deleted row count
 pub(super) fn prune_results(connection: &Connection, before_ms: u64) -> Result<u64> {
     let before_value = i64::try_from(before_ms).unwrap_or(i64::MAX);
-    let mut statement = connection.prepare(schema::PRUNE_SERVICE_RESULTS)?;
+    let mut statement = connection.prepare_cached(schema::PRUNE_SERVICE_RESULTS)?;
     let deleted = statement.execute([before_value])?;
     Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
 }

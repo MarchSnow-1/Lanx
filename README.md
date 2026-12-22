@@ -150,15 +150,15 @@ When building `lanx-server` manually, `web/dist` must be built beforehand; using
 
 | Component | Platform | Binary | Idle Memory | Active Memory | Peak Memory | Handles / FDs |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `lanx-server` | WSL2 (`x86_64-musl`) | 14.0 MiB | 5.9 MiB RSS | 6.5 MiB RSS | 24.5 MiB | 8–9 |
-| `lanx-agent` | WSL2 (`x86_64-musl`) | 3.4 MiB | 4.2 MiB RSS | 4.4 MiB RSS | 9.5 MiB | 4 |
-| `lanx-server` | Windows 11 (`msvc`) | 13.6 MiB | 8.9 MiB WS (1.6 MiB Private) | 9.6 MiB WS (1.9 MiB Private) | 28.0 MiB | 95–98 |
-| `lanx-agent` | Windows 11 (`msvc`) | 3.0 MiB | 18.5 MiB WS (8.3 MiB Private) | 19.1 MiB WS (8.8 MiB Private) | 20.4 MiB | 247–255 |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 16.5 MiB | 5.4 MiB RSS | 6.5 MiB RSS | 24.2 MiB | 7 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.0 MiB | 6.0 MiB RSS | 6.3 MiB RSS | 11.3 MiB | 3 |
+| `lanx-server` | Windows 11 (`msvc`) | 14.9 MiB | 7.8 MiB WS (1.4 MiB Private) | 8.6 MiB WS (1.6 MiB Private) | 26.9 MiB | 77 |
+| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS (8.2 MiB Private) | 19.6 MiB WS (8.6 MiB Private) | 20.1 MiB | 244–246 |
 
-Test conditions (Release builds, strict TLS `wss://` with CA verification):
+Test conditions (Release builds with `aws-lc-rs` / `prefer-post-quantum`, loopback HTTP):
 
 - **Idle**: `lanx-server` listening with no connected Agent and no login; `lanx-agent` connected with 0 service probes and a 30s report interval
-- **Active**: 1 online Agent reporting every 5s with 3 local service probes (HTTP, TCP, TCP on TLS port) on a 5s interval
+- **Active**: 1 online Agent reporting every 5s with 3 local service probes (HTTP and TCP) on a 5s interval
 - **Peak**: process lifetime peak (`VmHWM` on Linux, `PeakWorkingSet64` on Windows) from startup through active load; the server peak reflects the transient Argon2id allocation during dashboard login (`m=19 MiB`, concurrency capped at 2), immediately released afterward
 
 ## Supported Platforms
@@ -198,4 +198,4 @@ Before posting, please remove tokens, admin credentials, private keys, and other
 
 ## License
 
-The Lanx project itself is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.
+Lanx is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.

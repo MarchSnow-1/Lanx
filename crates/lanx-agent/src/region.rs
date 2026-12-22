@@ -12,8 +12,8 @@ pub const REGION_REFRESH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// trace 失败后的重试间隔，期间保留上次成功缓存
 /// Retry interval after a failed trace fetch, keeping the last successful cache in the meantime
 pub const REGION_RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
-/// 后台 DNS 线程的栈大小
-/// Stack size of the background DNS thread
+/// 后台 DNS 线程的栈大小，保留充足余量以兼容 TLS 与较大证书链
+/// Stack size of the background DNS thread, keeping headroom for TLS and larger certificate chains
 const REGION_THREAD_STACK_BYTES: usize = 512 * 1024;
 
 /// 判断地区代码是否为 2 到 8 位大写 ASCII 字母或数字

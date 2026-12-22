@@ -25,7 +25,7 @@ pub(super) fn record(
     let now_value = super::to_i64(now_ms, "now_ms")?;
     let transaction = connection.transaction()?;
     let ongoing: Option<(i64, i64)> = {
-        let mut statement = transaction.prepare(schema::SELECT_ONGOING_ONLINE_SESSION)?;
+        let mut statement = transaction.prepare_cached(schema::SELECT_ONGOING_ONLINE_SESSION)?;
         statement
             .query_row([agent_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
@@ -39,13 +39,14 @@ pub(super) fn record(
     };
     match (continues, ongoing) {
         (true, Some((id, _))) => {
-            let mut statement = transaction.prepare(schema::TOUCH_ONLINE_SESSION)?;
+            let mut statement = transaction.prepare_cached(schema::TOUCH_ONLINE_SESSION)?;
             statement.execute(params![now_value, id])?;
         }
         _ => {
-            let mut statement = transaction.prepare(schema::CLOSE_ONGOING_ONLINE_SESSIONS)?;
+            let mut statement =
+                transaction.prepare_cached(schema::CLOSE_ONGOING_ONLINE_SESSIONS)?;
             statement.execute([agent_id])?;
-            let mut statement = transaction.prepare(schema::INSERT_ONLINE_SESSION)?;
+            let mut statement = transaction.prepare_cached(schema::INSERT_ONLINE_SESSION)?;
             statement.execute(params![agent_id, now_value])?;
         }
     }
@@ -68,7 +69,7 @@ pub(super) fn history(
     }
     let from_value = i64::try_from(from_ms).unwrap_or(i64::MAX);
     let to_value = i64::try_from(to_ms).unwrap_or(i64::MAX);
-    let mut statement = connection.prepare(schema::SELECT_ONLINE_SESSIONS_FOR_HISTORY)?;
+    let mut statement = connection.prepare_cached(schema::SELECT_ONLINE_SESSIONS_FOR_HISTORY)?;
     let mut rows = statement.query(params![agent_id, to_value, from_value])?;
     let mut periods: Vec<OnlinePeriod> = Vec::new();
     while let Some(row) = rows.next()? {
@@ -157,7 +158,7 @@ fn add_daily(daily: &mut BTreeMap<String, u64>, start_ms: u64, end_ms: u64) {
 /// Prune expired online sessions, returning the deleted row count
 pub(super) fn prune(connection: &Connection, before_ms: u64) -> Result<u64> {
     let before_value = i64::try_from(before_ms).unwrap_or(i64::MAX);
-    let mut statement = connection.prepare(schema::PRUNE_ONLINE_SESSIONS)?;
+    let mut statement = connection.prepare_cached(schema::PRUNE_ONLINE_SESSIONS)?;
     let deleted = statement.execute([before_value])?;
     Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
 }
@@ -190,7 +191,7 @@ pub(super) fn list_server_downtime_periods(
     }
     let from_value = i64::try_from(from_ms).unwrap_or(i64::MAX);
     let to_value = i64::try_from(to_ms).unwrap_or(i64::MAX);
-    let mut statement = connection.prepare(schema::SELECT_SERVER_DOWNTIME_PERIODS)?;
+    let mut statement = connection.prepare_cached(schema::SELECT_SERVER_DOWNTIME_PERIODS)?;
     let mut rows = statement.query(params![from_value, to_value])?;
     let mut periods: Vec<(u64, u64)> = Vec::new();
     while let Some(row) = rows.next()? {

@@ -12,7 +12,7 @@ use crate::store::{AgentMetadata, AgentMetadataInput};
 /// 按 agent_id 升序列出全部元数据
 /// List all metadata in ascending agent_id order
 pub(super) fn list_metadata(connection: &Connection) -> Result<Vec<(String, AgentMetadata)>> {
-    let mut statement = connection.prepare(schema::LIST_AGENT_METADATA)?;
+    let mut statement = connection.prepare_cached(schema::LIST_AGENT_METADATA)?;
     let mut rows = statement.query([])?;
     let mut metadata = Vec::new();
     while let Some(row) = rows.next()? {
@@ -35,7 +35,7 @@ pub(super) fn upsert_metadata(
     let updated_value = super::to_i64(updated_ms, "updated_ms")?;
     let hide_for_guest = if metadata.hide_for_guest { 1_i64 } else { 0 };
     let enable_ddns = if metadata.enable_ddns { 1_i64 } else { 0 };
-    let mut statement = connection.prepare(schema::UPSERT_AGENT_METADATA)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_AGENT_METADATA)?;
     statement.execute(params![
         agent_id,
         metadata.display_name.as_deref(),
@@ -72,14 +72,14 @@ pub(super) fn upsert_metadata(
 /// 删除一个 agent 的元数据，返回是否删除了行
 /// Delete the metadata of one agent, returning whether a row was removed
 pub(super) fn delete_metadata(connection: &Connection, agent_id: &str) -> Result<bool> {
-    let mut statement = connection.prepare(schema::DELETE_AGENT_METADATA)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_AGENT_METADATA)?;
     Ok(statement.execute([agent_id])? > 0)
 }
 
 /// 按 name 升序列出全部分组
 /// List all groups in ascending name order
 pub(super) fn list_groups(connection: &Connection) -> Result<Vec<String>> {
-    let mut statement = connection.prepare(schema::LIST_AGENT_GROUPS)?;
+    let mut statement = connection.prepare_cached(schema::LIST_AGENT_GROUPS)?;
     let mut rows = statement.query([])?;
     let mut groups = Vec::new();
     while let Some(row) = rows.next()? {
@@ -92,7 +92,7 @@ pub(super) fn list_groups(connection: &Connection) -> Result<Vec<String>> {
 /// Insert or update one group, keeping the creation time when it exists
 pub(super) fn upsert_group(connection: &Connection, name: &str, now_ms: u64) -> Result<()> {
     let now_value = super::to_i64(now_ms, "now_ms")?;
-    let mut statement = connection.prepare(schema::UPSERT_AGENT_GROUP)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_AGENT_GROUP)?;
     statement.execute(params![name, now_value])?;
     Ok(())
 }
@@ -100,14 +100,14 @@ pub(super) fn upsert_group(connection: &Connection, name: &str, now_ms: u64) -> 
 /// 删除一个分组，返回是否删除了行
 /// Delete one group, returning whether a row was removed
 pub(super) fn delete_group(connection: &Connection, name: &str) -> Result<bool> {
-    let mut statement = connection.prepare(schema::DELETE_AGENT_GROUP)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_AGENT_GROUP)?;
     Ok(statement.execute([name])? > 0)
 }
 
 /// 按 key 升序读取全部设置项
 /// Read all settings in ascending key order
 pub(super) fn all_settings(connection: &Connection) -> Result<BTreeMap<String, String>> {
-    let mut statement = connection.prepare(schema::LIST_SETTINGS)?;
+    let mut statement = connection.prepare_cached(schema::LIST_SETTINGS)?;
     let mut rows = statement.query([])?;
     let mut settings = BTreeMap::new();
     while let Some(row) = rows.next()? {
@@ -129,7 +129,7 @@ pub(super) fn set_settings(
     let updated_value = super::to_i64(updated_ms, "updated_ms")?;
     let transaction = connection.transaction()?;
     {
-        let mut statement = transaction.prepare(schema::UPSERT_SETTING)?;
+        let mut statement = transaction.prepare_cached(schema::UPSERT_SETTING)?;
         for (key, value) in settings {
             statement.execute(params![key, value, updated_value])?;
         }
@@ -141,14 +141,14 @@ pub(super) fn set_settings(
 /// 删除一个设置项，返回是否删除了行
 /// Delete one setting, returning whether a row was removed
 pub(super) fn delete_setting(connection: &Connection, key: &str) -> Result<bool> {
-    let mut statement = connection.prepare(schema::DELETE_SETTING)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_SETTING)?;
     Ok(statement.execute([key])? > 0)
 }
 
 /// 读取一个设置项，不存在时返回 None
 /// Read one setting, returning None when it does not exist
 pub(super) fn setting(connection: &Connection, key: &str) -> Result<Option<String>> {
-    let mut statement = connection.prepare(schema::SELECT_SETTING)?;
+    let mut statement = connection.prepare_cached(schema::SELECT_SETTING)?;
     Ok(statement.query_row([key], |row| row.get(0)).optional()?)
 }
 

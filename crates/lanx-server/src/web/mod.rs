@@ -1010,10 +1010,62 @@ impl WebApp {
 fn public_agent_view<'a>(
     agent: &'a AgentSummary,
     online: bool,
-    metadata: Option<&AgentMetadata>,
+    metadata: Option<&'a AgentMetadata>,
     show_version: bool,
 ) -> PublicAgentView<'a> {
     let metrics = agent.latest.as_ref().map(|report| &report.metrics);
+    let (
+        disk_total_bytes,
+        disk_used_bytes,
+        net_rx_bytes,
+        net_tx_bytes,
+        net_rx_bytes_per_sec,
+        net_tx_bytes_per_sec,
+    ) = match metrics {
+        Some(metrics) => {
+            let (mut dt, mut du) = (0u64, 0u64);
+            for disk in &metrics.disks {
+                dt = dt.saturating_add(disk.total_bytes);
+                du = du.saturating_add(disk.used_bytes);
+            }
+            let nets = physical_networks(&metrics.networks);
+            let (mut rx, mut tx) = (0u64, 0u64);
+            let (mut rx_rate, mut tx_rate) = (0.0f64, 0.0f64);
+            let mut rx_ok = true;
+            let mut tx_ok = true;
+            for net in nets {
+                rx = rx.saturating_add(net.rx_bytes);
+                tx = tx.saturating_add(net.tx_bytes);
+                if net.rx_bytes_per_sec.is_finite() && net.rx_bytes_per_sec >= 0.0 {
+                    rx_rate += net.rx_bytes_per_sec;
+                } else {
+                    rx_ok = false;
+                }
+                if net.tx_bytes_per_sec.is_finite() && net.tx_bytes_per_sec >= 0.0 {
+                    tx_rate += net.tx_bytes_per_sec;
+                } else {
+                    tx_ok = false;
+                }
+            }
+            (
+                Some(dt),
+                Some(du),
+                Some(rx),
+                Some(tx),
+                Some(if rx_ok && rx_rate.is_finite() {
+                    rx_rate
+                } else {
+                    0.0
+                }),
+                Some(if tx_ok && tx_rate.is_finite() {
+                    tx_rate
+                } else {
+                    0.0
+                }),
+            )
+        }
+        None => (None, None, None, None, None, None),
+    };
     PublicAgentView {
         agent_id: &agent.agent_id,
         hostname: &agent.hostname,
@@ -1032,65 +1084,37 @@ fn public_agent_view<'a>(
             .latest
             .as_ref()
             .and_then(|report| report.cpu_model.as_deref()),
-        region: metadata.and_then(|entry| entry.region.clone()).or_else(|| {
-            agent
-                .latest
-                .as_ref()
-                .and_then(|report| report.region.clone())
-        }),
+        region: metadata
+            .and_then(|entry| entry.region.as_deref())
+            .or_else(|| {
+                agent
+                    .latest
+                    .as_ref()
+                    .and_then(|report| report.region.as_deref())
+            }),
         public_ip: agent
             .latest
             .as_ref()
             .and_then(|report| report.public_ip.as_deref()),
         last_seen_ms: agent.last_seen_ms,
         online,
-        display_name: metadata.and_then(|entry| entry.display_name.clone()),
-        tags: metadata.map(|entry| entry.tags.clone()).unwrap_or_default(),
-        group_name: metadata.and_then(|entry| entry.group_name.clone()),
+        display_name: metadata.and_then(|entry| entry.display_name.as_deref()),
+        tags: metadata.map(|entry| entry.tags.as_slice()).unwrap_or(&[]),
+        group_name: metadata.and_then(|entry| entry.group_name.as_deref()),
         display_index: metadata.map(|entry| entry.display_index).unwrap_or(0),
-        public_note: metadata.and_then(|entry| entry.public_note.clone()),
+        public_note: metadata.and_then(|entry| entry.public_note.as_deref()),
         uptime_seconds: metrics.map(|metrics| metrics.uptime_seconds),
         cpu_percent: metrics.map(|metrics| metrics.cpu.usage_percent),
         memory_total_bytes: metrics.map(|metrics| metrics.memory.total_bytes),
         memory_used_bytes: metrics.map(|metrics| metrics.memory.used_bytes),
         swap_total_bytes: metrics.map(|metrics| metrics.memory.swap_total_bytes),
         swap_used_bytes: metrics.map(|metrics| metrics.memory.swap_used_bytes),
-        disk_total_bytes: metrics.map(|metrics| {
-            metrics
-                .disks
-                .iter()
-                .fold(0u64, |sum, disk| sum.saturating_add(disk.total_bytes))
-        }),
-        disk_used_bytes: metrics.map(|metrics| {
-            metrics
-                .disks
-                .iter()
-                .fold(0u64, |sum, disk| sum.saturating_add(disk.used_bytes))
-        }),
-        net_rx_bytes: metrics.map(|metrics| {
-            physical_networks(&metrics.networks)
-                .into_iter()
-                .fold(0u64, |sum, network| sum.saturating_add(network.rx_bytes))
-        }),
-        net_tx_bytes: metrics.map(|metrics| {
-            physical_networks(&metrics.networks)
-                .into_iter()
-                .fold(0u64, |sum, network| sum.saturating_add(network.tx_bytes))
-        }),
-        net_rx_bytes_per_sec: metrics.map(|metrics| {
-            sum_rate(
-                physical_networks(&metrics.networks)
-                    .into_iter()
-                    .map(|network| network.rx_bytes_per_sec),
-            )
-        }),
-        net_tx_bytes_per_sec: metrics.map(|metrics| {
-            sum_rate(
-                physical_networks(&metrics.networks)
-                    .into_iter()
-                    .map(|network| network.tx_bytes_per_sec),
-            )
-        }),
+        disk_total_bytes,
+        disk_used_bytes,
+        net_rx_bytes,
+        net_tx_bytes,
+        net_rx_bytes_per_sec,
+        net_tx_bytes_per_sec,
         load: metrics
             .and_then(|metrics| metrics.load.as_ref())
             .map(|load| PublicLoad {
@@ -1147,11 +1171,6 @@ fn physical_networks(networks: &[lanx_proto::NetworkMetrics]) -> Vec<&lanx_proto
     } else {
         physical
     }
-}
-
-fn sum_rate(values: impl Iterator<Item = f64>) -> f64 {
-    let total = values.fold(0.0, |sum, value| sum + value);
-    if total.is_finite() { total } else { f64::MAX }
 }
 
 fn generate_agent_id() -> Option<String> {
