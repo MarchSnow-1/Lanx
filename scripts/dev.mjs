@@ -96,7 +96,7 @@ export function serverToml(port, username, hash, dbPath, agentPort = port, tls =
     'public_homepage = true',
   ];
   if (webDir) {
-    lines.push(`dir = ${tomlString(String(webDir).replace(/\\/gu, '/'))}`);
+    lines.push(`web_dir = ${tomlString(String(webDir).replace(/\\/gu, '/'))}`);
   }
   if (tls) {
     lines.push(
