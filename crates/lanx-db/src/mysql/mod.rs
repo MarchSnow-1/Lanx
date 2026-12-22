@@ -8,8 +8,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lanx_proto::AgentReport;
 use mysql::prelude::Queryable;
@@ -50,7 +49,6 @@ type AlertStateRow = (
 const DAY_MS: u64 = 86_400_000;
 const MYSQL_POOL_MIN: usize = 2;
 const MYSQL_POOL_MAX: usize = 32;
-const PRUNE_EVERY_REPORTS: u64 = 32;
 
 /// MySQL 驱动，处理 `mysql://...` DSN
 /// MySQL driver handling `mysql://...` DSNs
@@ -83,10 +81,7 @@ impl Driver for MysqlDriver {
             .prefer_socket(false)
             .pool_opts(pool_opts);
         let pool = Pool::new(builder)?;
-        let store = MysqlStore {
-            pool,
-            ingest_count: AtomicU64::new(0),
-        };
+        let store = MysqlStore { pool };
         store.migrate()?;
         Ok(Arc::new(store))
     }
@@ -96,7 +91,6 @@ impl Driver for MysqlDriver {
 /// Connection-pooled MySQL `Store` implementation
 pub struct MysqlStore {
     pool: Pool,
-    ingest_count: AtomicU64,
 }
 
 impl fmt::Debug for MysqlStore {
@@ -1432,6 +1426,45 @@ impl MysqlStore {
         }
         let ts_v = to_i64(report.timestamp_ms, "timestamp_ms")?;
         let recv_v = to_i64(received_ms, "received_ms")?;
+        let mut retry = 0_u32;
+        loop {
+            match self.ingest_report_tx(
+                report,
+                received_ms,
+                online_window_ms,
+                service_results,
+                prune_reports,
+                &report_json,
+                ts_v,
+                recv_v,
+            ) {
+                Ok(()) => return Ok(()),
+                Err(DbError::Mysql(mysql::Error::MySqlError(ref db_err)))
+                    if matches!(db_err.code, 1213 | 1205) && retry < 5 =>
+                {
+                    // 并发首次上报在 online_sessions 等二级索引上可能死锁，重试整个事务即可恢复
+                    // Concurrent first reports may deadlock on secondary indexes such as online_sessions; retry the whole transaction
+                    retry += 1;
+                    let backoff_ms = u64::from(retry) * 8 + received_ms % 7;
+                    std::thread::sleep(Duration::from_millis(backoff_ms));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ingest_report_tx(
+        &self,
+        report: &AgentReport,
+        received_ms: u64,
+        online_window_ms: Option<u64>,
+        service_results: &[ServiceResultRow],
+        prune_reports: Option<(usize, usize)>,
+        report_json: &str,
+        ts_v: i64,
+        recv_v: i64,
+    ) -> Result<()> {
         let mut conn = self.conn()?;
         let mut tx = conn.start_transaction(TxOpts::default())?;
 
@@ -1457,13 +1490,13 @@ impl MysqlStore {
                 "ver" => &report.agent_version,
                 "recv" => recv_v,
                 "ts" => ts_v,
-                "json" => &report_json,
+                "json" => report_json,
             },
         )?;
         tx.exec_drop(
             "INSERT INTO reports (agent_id, timestamp_ms, received_ms, report_json)
              VALUES (:id, :ts, :recv, :json)",
-            params! { "id" => &report.agent_id, "ts" => ts_v, "recv" => recv_v, "json" => &report_json },
+            params! { "id" => &report.agent_id, "ts" => ts_v, "recv" => recv_v, "json" => report_json },
         )?;
         aggregate_traffic_in_tx(&mut tx, report, received_ms)?;
         if let Some(win_ms) = online_window_ms {
@@ -1473,11 +1506,8 @@ impl MysqlStore {
             save_service_results_in_tx(&mut tx, &report.agent_id, service_results)?;
         }
         if let Some((keep, max_bytes)) = prune_reports {
-            let seq = self.ingest_count.fetch_add(1, Ordering::Relaxed);
-            if keep == 0 || seq.is_multiple_of(PRUNE_EVERY_REPORTS) {
-                prune_reports_exec(&mut tx, &report.agent_id, keep)?;
-                prune_reports_bytes_exec(&mut tx, &report.agent_id, max_bytes)?;
-            }
+            prune_reports_exec(&mut tx, &report.agent_id, keep)?;
+            prune_reports_bytes_exec(&mut tx, &report.agent_id, max_bytes)?;
         }
         tx.commit()?;
         Ok(())
@@ -1493,8 +1523,8 @@ fn aggregate_traffic_in_tx<Q: Queryable>(
     let uptime = report.metrics.uptime_seconds.min(i64::MAX as u64);
     let timestamp = report.timestamp_ms.min(i64::MAX as u64);
 
-    // 一次查出该 Agent 全部网卡基线，避免按网卡逐条往返
-    // Load all existing interface baselines in one query instead of one round-trip per NIC
+    // 同一 Agent 的上报事务已由外层 agents 行的 X 锁串行化，因此这里的普通读能看到上一事务提交后的基线
+    // Same-agent report transactions are serialized by the outer agents row X lock, so this plain read sees the baseline committed by the previous transaction
     let existing_rows: Vec<(String, i64, i64, i64, i64)> = q.exec(
         "SELECT interface, rx_bytes, tx_bytes, last_report_ts_ms, last_uptime_seconds
          FROM traffic_state WHERE agent_id = :id",

@@ -417,3 +417,57 @@ fn mysql_full_store_roundtrip() {
     assert!(store.delete_agent_data(agent_id).unwrap());
     assert!(store.find_agent(agent_id).unwrap().is_none());
 }
+
+#[test]
+#[ignore = "requires live MySQL via LANX_MYSQL_TEST_DSN"]
+fn mysql_concurrent_same_agent_reports_keep_traffic_consistent() {
+    use std::sync::{Arc, Barrier};
+
+    let dsn = std::env::var("LANX_MYSQL_TEST_DSN")
+        .unwrap_or_else(|_| "mysql://root:lanxpass@127.0.0.1:3306/lanx".to_owned());
+    let store_a = MysqlDriver.open(&dsn).expect("open store a");
+    let store_b = MysqlDriver.open(&dsn).expect("open store b");
+    let t0 = 1_700_000_000_000_u64;
+
+    for iteration in 0..20_u32 {
+        let agent_id = format!("example-race-{}-{iteration}", std::process::id());
+        let _ = store_a.delete_agent_data(&agent_id);
+        store_a
+            .save_report(&sample_report(&agent_id, t0, 1000, 500, 100), t0)
+            .expect("seed traffic baseline");
+
+        let barrier = Arc::new(Barrier::new(2));
+        let mid = sample_report(&agent_id, t0 + 5_000, 1600, 800, 105);
+        let late = sample_report(&agent_id, t0 + 10_000, 2500, 1200, 110);
+
+        let barrier_a = Arc::clone(&barrier);
+        let store_a_thread = Arc::clone(&store_a);
+        let handle_a = std::thread::spawn(move || {
+            barrier_a.wait();
+            store_a_thread
+                .save_report(&mid, t0 + 5_000)
+                .expect("save mid report");
+        });
+        let barrier_b = Arc::clone(&barrier);
+        let store_b_thread = Arc::clone(&store_b);
+        let handle_b = std::thread::spawn(move || {
+            barrier_b.wait();
+            store_b_thread
+                .save_report(&late, t0 + 10_000)
+                .expect("save late report");
+        });
+        handle_a.join().expect("join store a thread");
+        handle_b.join().expect("join store b thread");
+
+        let daily = store_a
+            .traffic_daily(&agent_id, "2023-11-14", "2023-11-15", Some("eth0"))
+            .expect("read traffic daily");
+        assert_eq!(daily.len(), 1, "iteration {iteration}");
+        assert_eq!(
+            (daily[0].rx_bytes, daily[0].tx_bytes),
+            (1500, 700),
+            "concurrent reports must be attributed exactly once (iteration {iteration})"
+        );
+        store_a.delete_agent_data(&agent_id).unwrap();
+    }
+}
