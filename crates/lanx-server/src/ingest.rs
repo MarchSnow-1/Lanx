@@ -97,6 +97,7 @@ pub fn db_error_category(error: &DbError) -> &'static str {
         DbError::SchemaTooNew { .. } => "schema too new",
         DbError::LockPoisoned => "lock poisoned",
         DbError::Sqlite(_) => "sqlite",
+        DbError::Mysql(_) => "mysql",
     }
 }
 
