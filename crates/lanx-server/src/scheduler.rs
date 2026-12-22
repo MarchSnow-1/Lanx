@@ -182,7 +182,7 @@ mod tests {
         for _ in 0..8 {
             let d = compute_delay_ms(id, seed, interval_s, now, online, idle)
                 .expect("should return smoothed delay");
-            assert!(d >= 8_000 && d <= 12_000);
+            assert!((8_000..=12_000).contains(&d));
             now += d;
         }
         let residual = ((i128::from(now) - i128::from(phi)).rem_euclid(i128::from(p)))

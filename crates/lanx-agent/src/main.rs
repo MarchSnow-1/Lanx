@@ -193,6 +193,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
         ca_cert_pem: config.ca_cert_pem.clone(),
     };
     let mut interval = Duration::from_secs(config.interval_seconds);
+    let mut next_sleep = initial_jitter_delay(interval, &config.agent_id);
     let mut collector = Collector::new();
     let host_details = collector.host_details();
     let hostname = lanx_collect::hostname();
@@ -279,9 +280,10 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
             }
         }
 
-        if !shutdown.wait_timeout(interval) {
+        if !shutdown.wait_timeout(next_sleep) {
             break;
         }
+        next_sleep = interval;
         apply_region_updates(&region_updates, &mut region_cache);
         probe_engine.drain_into(&mut result_buffer);
 
@@ -345,6 +347,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                         );
                         interval = target_interval;
                     }
+                    next_sleep = clamp_scheduled_delay(interval, ack.next_report_delay_ms);
                 }
                 failover.record_success();
                 backoff_seconds = config.backoff_initial_seconds;
@@ -409,6 +412,39 @@ impl ShutdownSignal {
         }
         false
     }
+}
+
+/// 将服务端下发的动态延迟夹紧在 `[0.5 * interval, 1.5 * interval]` 安全范围内，未提供时回退基础间隔
+/// Clamp a server-suggested delay to `[0.5 * interval, 1.5 * interval]`, falling back to the base interval when absent
+fn clamp_scheduled_delay(interval: Duration, suggested_ms: Option<u64>) -> Duration {
+    let Some(ms) = suggested_ms else {
+        return interval;
+    };
+    let p_ms = u64::try_from(interval.as_millis())
+        .unwrap_or(u64::MAX)
+        .max(1);
+    let min_ms = (p_ms / 2).max(1);
+    let max_ms = p_ms.saturating_add(p_ms / 2);
+    Duration::from_millis(ms.clamp(min_ms, max_ms))
+}
+
+/// 首次上报前的轻度随机化延迟（基于 agent_id 与当前纳秒），避免大规模重启时集体同时上报
+/// Lightly jitter the first report delay using agent_id and current nanoseconds to avoid thundering herds on restart
+fn initial_jitter_delay(interval: Duration, agent_id: &str) -> Duration {
+    let p_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
+    if p_ms <= 1 {
+        return interval;
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_nanos()).unwrap_or(0))
+        .unwrap_or(0);
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ nanos;
+    for byte in agent_id.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Duration::from_millis(hash % p_ms)
 }
 
 /// 按配置系数计算下一次退避等待秒数并封顶在 max_seconds
@@ -643,5 +679,32 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(!shutdown.wait_timeout(Duration::from_secs(5)));
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn clamp_scheduled_delay_bounds_server_suggestions() {
+        let base = Duration::from_secs(10);
+        assert_eq!(clamp_scheduled_delay(base, None), base);
+        assert_eq!(
+            clamp_scheduled_delay(base, Some(100)),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            clamp_scheduled_delay(base, Some(60_000)),
+            Duration::from_secs(15)
+        );
+        assert_eq!(
+            clamp_scheduled_delay(base, Some(11_250)),
+            Duration::from_millis(11_250)
+        );
+    }
+
+    #[test]
+    fn initial_jitter_delay_stays_within_base_interval() {
+        let base = Duration::from_secs(5);
+        for i in 0..32 {
+            let id = format!("example-agent-{i}");
+            assert!(initial_jitter_delay(base, &id) < base);
+        }
     }
 }
