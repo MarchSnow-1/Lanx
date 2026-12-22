@@ -29,6 +29,9 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: web/pnpm-lock.yaml
 
+      - name: Check locale file sorting
+        run: npm run check:locales
+
       - name: Check, test, and build frontend
         run: pnpm --dir web install --frozen-lockfile && pnpm --dir web run build:ci
 
