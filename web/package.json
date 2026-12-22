@@ -1,7 +1,7 @@
 {
 	"name": "lanx-web",
 	"private": true,
-	"version": "1.2.10",
+	"version": "1.2.11",
 	"description": "Lanx web dashboard",
 	"license": "Apache-2.0",
 	"type": "module",
