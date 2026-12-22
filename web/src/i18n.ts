@@ -145,10 +145,37 @@ syncDocumentLanguage(i18n.resolvedLanguage ?? i18n.language);
 
 // 语言切换时同步 <html lang>；仅在用户手动切换时由调用方写入 localStorage
 // Sync <html lang> on language change; localStorage persistence happens on explicit user selection
+const LANGUAGE_SYNC_EVENT = "lanx:language-changed";
+
+const broadcastLanguageChange = (language: SupportedLanguage) => {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(
+		new CustomEvent(LANGUAGE_SYNC_EVENT, { detail: language }),
+	);
+};
+
 i18n.on("languageChanged", (lng) => {
 	const resolved = resolveSupportedLanguage(lng);
 	if (!resolved) return;
 	syncDocumentLanguage(resolved);
+	broadcastLanguageChange(resolved);
 });
+
+if (typeof window !== "undefined") {
+	window.addEventListener(LANGUAGE_SYNC_EVENT, (event) => {
+		const detail = (event as CustomEvent<string>).detail;
+		const resolved = resolveSupportedLanguage(detail);
+		if (resolved && i18n.resolvedLanguage !== resolved) {
+			void i18n.changeLanguage(resolved);
+		}
+	});
+	window.addEventListener("storage", (event) => {
+		if (event.key !== "language") return;
+		const resolved = resolveSupportedLanguage(event.newValue);
+		if (resolved && i18n.resolvedLanguage !== resolved) {
+			void i18n.changeLanguage(resolved);
+		}
+	});
+}
 
 export default i18n;

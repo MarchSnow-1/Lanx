@@ -118,6 +118,39 @@ export function applyAdminLanguage(
 	return resolved;
 }
 
+const LANGUAGE_SYNC_EVENT = "lanx:language-changed";
+
+function broadcastLanguageChange(language: AdminLanguage): void {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(
+		new CustomEvent(LANGUAGE_SYNC_EVENT, { detail: language }),
+	);
+}
+
+adminI18n.on("languageChanged", (lng) => {
+	const resolved = resolveAdminLanguage(lng);
+	if (!resolved) return;
+	syncDocumentLanguage(resolved);
+	broadcastLanguageChange(resolved);
+});
+
+if (typeof window !== "undefined") {
+	window.addEventListener(LANGUAGE_SYNC_EVENT, (event) => {
+		const detail = (event as CustomEvent<string>).detail;
+		const resolved = resolveAdminLanguage(detail);
+		if (resolved && adminI18n.resolvedLanguage !== resolved) {
+			void adminI18n.changeLanguage(resolved);
+		}
+	});
+	window.addEventListener("storage", (event) => {
+		if (event.key !== "language") return;
+		const resolved = resolveAdminLanguage(event.newValue);
+		if (resolved && adminI18n.resolvedLanguage !== resolved) {
+			void adminI18n.changeLanguage(resolved);
+		}
+	});
+}
+
 syncDocumentLanguage(readStoredLanguage() ?? detectBrowserAdminLanguage());
 
 export default adminI18n;
