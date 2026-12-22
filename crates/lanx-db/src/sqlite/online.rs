@@ -22,10 +22,23 @@ pub(super) fn record(
     now_ms: u64,
     online_window_ms: u64,
 ) -> Result<()> {
-    let now_value = super::to_i64(now_ms, "now_ms")?;
     let transaction = connection.transaction()?;
+    record_in_tx(&transaction, agent_id, now_ms, online_window_ms)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+/// 在调用方事务内记录一次活跃上报，供单事务批量入库复用
+/// Record one active report inside the caller's transaction, reused by single-transaction ingestion
+pub(super) fn record_in_tx(
+    connection: &Connection,
+    agent_id: &str,
+    now_ms: u64,
+    online_window_ms: u64,
+) -> Result<()> {
+    let now_value = super::to_i64(now_ms, "now_ms")?;
     let ongoing: Option<(i64, i64)> = {
-        let mut statement = transaction.prepare_cached(schema::SELECT_ONGOING_ONLINE_SESSION)?;
+        let mut statement = connection.prepare_cached(schema::SELECT_ONGOING_ONLINE_SESSION)?;
         statement
             .query_row([agent_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
@@ -39,18 +52,16 @@ pub(super) fn record(
     };
     match (continues, ongoing) {
         (true, Some((id, _))) => {
-            let mut statement = transaction.prepare_cached(schema::TOUCH_ONLINE_SESSION)?;
+            let mut statement = connection.prepare_cached(schema::TOUCH_ONLINE_SESSION)?;
             statement.execute(params![now_value, id])?;
         }
         _ => {
-            let mut statement =
-                transaction.prepare_cached(schema::CLOSE_ONGOING_ONLINE_SESSIONS)?;
+            let mut statement = connection.prepare_cached(schema::CLOSE_ONGOING_ONLINE_SESSIONS)?;
             statement.execute([agent_id])?;
-            let mut statement = transaction.prepare_cached(schema::INSERT_ONLINE_SESSION)?;
+            let mut statement = connection.prepare_cached(schema::INSERT_ONLINE_SESSION)?;
             statement.execute(params![agent_id, now_value])?;
         }
     }
-    transaction.commit()?;
     Ok(())
 }
 

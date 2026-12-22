@@ -145,12 +145,17 @@ impl Default for IngestOptions {
 /// Default retention in days for server report history (pruned automatically at most once per UTC day)
 const DEFAULT_REPORTS_RETENTION_DAYS: u64 = 30;
 
+/// 常规保留预算下每接受多少条上报才执行一次历史条数与字节裁剪，避免每次写入全表扫描
+/// Number of accepted reports between count/byte pruning passes under non-zero budgets to avoid full scans on every write
+const PRUNE_EVERY_N_REPORTS: u64 = 50;
+
 /// 保存上报并维护每个 agent 的历史保留量
 /// Store reports and maintain the history retention of each agent
 pub struct Ingest {
     store: Arc<dyn Store>,
     options: IngestOptions,
     online_window_ms: AtomicU64,
+    accepted_counter: AtomicU64,
     last_accepted: Mutex<HashMap<String, u64>>,
     last_reports_prune_day: AtomicU64,
     last_traffic_prune_day: AtomicU64,
@@ -165,6 +170,7 @@ impl Ingest {
         Self {
             store,
             online_window_ms: AtomicU64::new(options.online_window_ms),
+            accepted_counter: AtomicU64::new(0),
             options,
             last_accepted: Mutex::new(HashMap::new()),
             last_reports_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
@@ -230,7 +236,24 @@ impl Ingest {
             return Err(REPORT_REJECTED.to_owned());
         }
 
-        if let Err(error) = self.store.save_report(report, now_ms) {
+        let service_rows = self.collect_service_rows(report, preloaded_enabled);
+        let online_window_ms = self.online_window_ms.load(Ordering::Relaxed);
+        let seq = self.accepted_counter.fetch_add(1, Ordering::Relaxed);
+        let should_prune = self.options.reports_per_agent == 0
+            || self.options.reports_max_bytes_per_agent == 0
+            || seq.is_multiple_of(PRUNE_EVERY_N_REPORTS);
+        let prune_reports = should_prune.then_some((
+            self.options.reports_per_agent,
+            self.options.reports_max_bytes_per_agent,
+        ));
+
+        if let Err(error) = self.store.ingest_report(
+            report,
+            now_ms,
+            online_window_ms,
+            &service_rows,
+            prune_reports,
+        ) {
             drop(last_accepted);
             eprintln!(
                 "lanx-server: failed to store a report ({})",
@@ -245,26 +268,6 @@ impl Ingest {
         }
         drop(last_accepted);
 
-        if let Err(error) = self
-            .store
-            .prune_agent_reports(&report.agent_id, self.options.reports_per_agent)
-        {
-            eprintln!(
-                "lanx-server: failed to prune stored reports ({})",
-                db_error_category(&error)
-            );
-        }
-        if let Err(error) = self.store.prune_agent_reports_to_bytes(
-            &report.agent_id,
-            self.options.reports_max_bytes_per_agent,
-        ) {
-            eprintln!(
-                "lanx-server: failed to prune stored reports by size ({})",
-                db_error_category(&error)
-            );
-        }
-        self.record_online(&report.agent_id, now_ms);
-        self.save_service_results(report, preloaded_enabled);
         self.prune_reports_once(now_ms);
         self.prune_traffic_once(now_ms);
         self.prune_online_once(now_ms);
@@ -272,28 +275,17 @@ impl Ingest {
         Ok(())
     }
 
-    /// 记录在线会话，失败只记录固定类别而不影响已保存的上报
-    /// Record the online session, logging only a fixed category on failure without affecting the saved report
-    fn record_online(&self, agent_id: &str, now_ms: u64) {
-        if let Err(error) = self.store.record_online(
-            agent_id,
-            now_ms,
-            self.online_window_ms.load(Ordering::Relaxed),
-        ) {
-            eprintln!(
-                "lanx-server: failed to record online state ({})",
-                db_error_category(&error)
-            );
-        }
-    }
-
-    /// 只保存已存在且启用的服务目标的结果，未知目标安全忽略
-    /// Save only results for existing enabled service targets, safely ignoring unknown targets
-    fn save_service_results(&self, report: &AgentReport, preloaded_enabled: Option<&[String]>) {
+    /// 过滤并构建本次上报中属于已启用服务目标的结果行
+    /// Filter and build service result rows belonging to enabled targets for this report
+    fn collect_service_rows(
+        &self,
+        report: &AgentReport,
+        preloaded_enabled: Option<&[String]>,
+    ) -> Vec<ServiceResultRow> {
         if report.service_results.is_empty() {
-            return;
+            return Vec::new();
         }
-        let rows: Vec<ServiceResultRow> = if let Some(enabled_ids) = preloaded_enabled {
+        if let Some(enabled_ids) = preloaded_enabled {
             report
                 .service_results
                 .iter()
@@ -314,26 +306,24 @@ impl Ingest {
                         "lanx-server: failed to list service targets ({})",
                         db_error_category(&error)
                     );
-                    return;
+                    return Vec::new();
                 }
             };
-            let metadata = match self.store.list_agent_metadata() {
-                Ok(metadata) => metadata,
+            let group = match self.store.agent_metadata(&report.agent_id) {
+                Ok(metadata) => metadata.and_then(|entry| entry.group_name),
                 Err(error) => {
                     eprintln!(
-                        "lanx-server: failed to list agent metadata ({})",
+                        "lanx-server: failed to read agent metadata ({})",
                         db_error_category(&error)
                     );
-                    return;
+                    return Vec::new();
                 }
             };
-            let group = metadata
-                .iter()
-                .find(|(id, _)| id == &report.agent_id)
-                .and_then(|(_, entry)| entry.group_name.as_deref());
             let enabled: HashSet<&str> = targets
                 .iter()
-                .filter(|target| target.enabled && service_applies(target, &report.agent_id, group))
+                .filter(|target| {
+                    target.enabled && service_applies(target, &report.agent_id, group.as_deref())
+                })
                 .map(|target| target.id.as_str())
                 .collect();
             report
@@ -348,15 +338,6 @@ impl Ingest {
                     checked_ms: result.checked_ms,
                 })
                 .collect()
-        };
-        if rows.is_empty() {
-            return;
-        }
-        if let Err(error) = self.store.save_service_results(&report.agent_id, &rows) {
-            eprintln!(
-                "lanx-server: failed to save service results ({})",
-                db_error_category(&error)
-            );
         }
     }
 
@@ -693,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn prunes_history_by_count_after_each_save() {
+    fn prunes_history_by_count_periodically() {
         let store = memory_store();
         let ingest = Ingest::new(
             Arc::clone(&store),
@@ -703,7 +684,7 @@ mod tests {
                 ..IngestOptions::default()
             },
         );
-        for index in 0..5 {
+        for index in 0..=super::PRUNE_EVERY_N_REPORTS {
             let report = sample_report("example", 1000 + index);
             assert!(ingest.handle_at(&report, 10_000 + index).is_ok());
         }

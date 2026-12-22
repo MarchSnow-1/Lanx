@@ -283,6 +283,32 @@ pub trait Store: Send + Sync {
     /// Validate and save one report; `received_ms` is when the server received it
     fn save_report(&self, report: &AgentReport, received_ms: u64) -> Result<()>;
 
+    /// 在单次存储调用内完成上报入库、流量聚合、在线状态记录、服务结果写入，并按需执行历史裁剪
+    /// 默认实现依次调用已有方法以保持后端与测试 mock 兼容；具体后端可覆写为单事务以减少锁竞争与往返开销
+    ///
+    /// Store a report, aggregate traffic, update online state, persist service results and optionally prune in one call
+    /// The default implementation delegates to existing methods for backend and mock compatibility; backends may override it with a single transaction to reduce lock contention and round trips
+    #[allow(clippy::too_many_arguments)]
+    fn ingest_report(
+        &self,
+        report: &AgentReport,
+        received_ms: u64,
+        online_window_ms: u64,
+        service_results: &[ServiceResultRow],
+        prune_reports: Option<(usize, usize)>,
+    ) -> Result<()> {
+        self.save_report(report, received_ms)?;
+        self.record_online(&report.agent_id, received_ms, online_window_ms)?;
+        if !service_results.is_empty() {
+            self.save_service_results(&report.agent_id, service_results)?;
+        }
+        if let Some((keep, max_bytes)) = prune_reports {
+            self.prune_agent_reports(&report.agent_id, keep)?;
+            self.prune_agent_reports_to_bytes(&report.agent_id, max_bytes)?;
+        }
+        Ok(())
+    }
+
     /// 列出全部 agent，按最近入库时间倒序
     /// List all agents, most recently stored first
     fn list_agents(&self) -> Result<Vec<AgentSummary>>;

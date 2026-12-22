@@ -136,6 +136,68 @@ impl Store for SqliteStore {
         Ok(())
     }
 
+    fn ingest_report(
+        &self,
+        report: &AgentReport,
+        received_ms: u64,
+        online_window_ms: u64,
+        service_results: &[ServiceResultRow],
+        prune_reports: Option<(usize, usize)>,
+    ) -> Result<()> {
+        report.validate().map_err(DbError::InvalidReport)?;
+        let report_json = serde_json::to_string(report)?;
+        if report_json.len() > MAX_REPORT_JSON_BYTES {
+            return Err(DbError::ReportTooLarge {
+                size: report_json.len(),
+                limit: MAX_REPORT_JSON_BYTES,
+            });
+        }
+        let timestamp_ms = to_i64(report.timestamp_ms, "timestamp_ms")?;
+        let received_ms_value = to_i64(received_ms, "received_ms")?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+        {
+            let mut statement = transaction.prepare_cached(schema::UPSERT_AGENT)?;
+            statement.execute(params![
+                report.agent_id,
+                report.hostname,
+                report.os,
+                report.arch,
+                report.agent_version,
+                received_ms_value,
+                timestamp_ms,
+                report_json,
+            ])?;
+        }
+        {
+            let mut statement = transaction.prepare_cached(schema::INSERT_REPORT)?;
+            statement.execute(params![
+                report.agent_id,
+                timestamp_ms,
+                received_ms_value,
+                report_json
+            ])?;
+        }
+        traffic::aggregate(&transaction, report, received_ms)?;
+        online::record_in_tx(
+            &transaction,
+            &report.agent_id,
+            received_ms,
+            online_window_ms,
+        )?;
+        if !service_results.is_empty() {
+            services::save_results_in_tx(&transaction, &report.agent_id, service_results)?;
+        }
+        if let Some((keep, max_bytes)) = prune_reports {
+            let keep_value = i64::try_from(keep).unwrap_or(i64::MAX);
+            let mut statement = transaction.prepare_cached(schema::PRUNE_REPORTS)?;
+            statement.execute(params![report.agent_id, keep_value])?;
+            prune_reports_to_bytes_in_tx(&transaction, &report.agent_id, max_bytes)?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     fn list_agents(&self) -> Result<Vec<AgentSummary>> {
         let connection = self.lock()?;
         let mut statement = connection.prepare_cached(schema::LIST_AGENTS)?;
@@ -237,43 +299,9 @@ impl Store for SqliteStore {
     fn prune_agent_reports_to_bytes(&self, agent_id: &str, max_bytes: usize) -> Result<u64> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
-        let deleted = if max_bytes == 0 {
-            // 预算为 0 时没有行可以保留
-            // With a zero budget no row can be kept
-            let mut statement = transaction.prepare_cached(schema::DELETE_AGENT_REPORTS)?;
-            statement.execute([agent_id])?
-        } else {
-            let budget = i64::try_from(max_bytes).unwrap_or(i64::MAX);
-            // 从最新一行开始累加字节数，第一个超出预算的行就是删除边界
-            // Accumulate byte sizes from the newest row; the first row over budget marks the deletion cutoff
-            let cutoff = {
-                let mut statement =
-                    transaction.prepare_cached(schema::REPORT_BYTES_NEWEST_FIRST)?;
-                let mut rows = statement.query([agent_id])?;
-                let mut kept_bytes: i64 = 0;
-                let mut cutoff = None;
-                while let Some(row) = rows.next()? {
-                    let id: i64 = row.get(0)?;
-                    let bytes: i64 = row.get(1)?;
-                    kept_bytes = kept_bytes.saturating_add(bytes);
-                    if kept_bytes > budget {
-                        cutoff = Some(id);
-                        break;
-                    }
-                }
-                cutoff
-            };
-            match cutoff {
-                Some(cutoff) => {
-                    let mut statement =
-                        transaction.prepare_cached(schema::PRUNE_REPORTS_BEFORE_ID)?;
-                    statement.execute(params![agent_id, cutoff])?
-                }
-                None => 0,
-            }
-        };
+        let deleted = prune_reports_to_bytes_in_tx(&transaction, agent_id, max_bytes)?;
         transaction.commit()?;
-        Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
+        Ok(deleted)
     }
 
     fn prune_reports_before(&self, before_ms: u64) -> Result<u64> {
@@ -783,4 +811,43 @@ fn current_time_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+/// 在调用方事务内按字节预算保留某个 agent 最新的上报，返回删除行数
+/// Prune reports of one agent to a byte budget inside the caller's transaction, returning the deleted row count
+fn prune_reports_to_bytes_in_tx(
+    connection: &Connection,
+    agent_id: &str,
+    max_bytes: usize,
+) -> Result<u64> {
+    let deleted = if max_bytes == 0 {
+        let mut statement = connection.prepare_cached(schema::DELETE_AGENT_REPORTS)?;
+        statement.execute([agent_id])?
+    } else {
+        let budget = i64::try_from(max_bytes).unwrap_or(i64::MAX);
+        let cutoff = {
+            let mut statement = connection.prepare_cached(schema::REPORT_BYTES_NEWEST_FIRST)?;
+            let mut rows = statement.query([agent_id])?;
+            let mut kept_bytes: i64 = 0;
+            let mut cutoff = None;
+            while let Some(row) = rows.next()? {
+                let id: i64 = row.get(0)?;
+                let bytes: i64 = row.get(1)?;
+                kept_bytes = kept_bytes.saturating_add(bytes);
+                if kept_bytes > budget {
+                    cutoff = Some(id);
+                    break;
+                }
+            }
+            cutoff
+        };
+        match cutoff {
+            Some(cutoff) => {
+                let mut statement = connection.prepare_cached(schema::PRUNE_REPORTS_BEFORE_ID)?;
+                statement.execute(params![agent_id, cutoff])?
+            }
+            None => 0,
+        }
+    };
+    Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
 }

@@ -61,28 +61,40 @@ pub(super) fn save_results(
     if results.is_empty() {
         return Ok(());
     }
-    let received_ms = super::to_i64(super::current_time_ms(), "received_ms")?;
     let transaction = connection.transaction()?;
-    {
-        let mut statement = transaction.prepare_cached(schema::INSERT_SERVICE_RESULT)?;
-        for result in results {
-            let latency_ms = match result.latency_ms {
-                Some(value) => Some(super::to_i64(value, "latency_ms")?),
-                None => None,
-            };
-            let checked_ms = super::to_i64(result.checked_ms, "checked_ms")?;
-            let ok = if result.ok { 1_i64 } else { 0 };
-            statement.execute(params![
-                result.service_id,
-                agent_id,
-                ok,
-                latency_ms,
-                checked_ms,
-                received_ms,
-            ])?;
-        }
-    }
+    save_results_in_tx(&transaction, agent_id, results)?;
     transaction.commit()?;
+    Ok(())
+}
+
+/// 在调用方事务内批量写入服务探测结果，供单事务批量入库复用
+/// Persist a batch of service probe results inside the caller's transaction, reused by single-transaction ingestion
+pub(super) fn save_results_in_tx(
+    connection: &Connection,
+    agent_id: &str,
+    results: &[ServiceResultRow],
+) -> Result<()> {
+    if results.is_empty() {
+        return Ok(());
+    }
+    let received_ms = super::to_i64(super::current_time_ms(), "received_ms")?;
+    let mut statement = connection.prepare_cached(schema::INSERT_SERVICE_RESULT)?;
+    for result in results {
+        let latency_ms = match result.latency_ms {
+            Some(value) => Some(super::to_i64(value, "latency_ms")?),
+            None => None,
+        };
+        let checked_ms = super::to_i64(result.checked_ms, "checked_ms")?;
+        let ok = if result.ok { 1_i64 } else { 0 };
+        statement.execute(params![
+            result.service_id,
+            agent_id,
+            ok,
+            latency_ms,
+            checked_ms,
+            received_ms,
+        ])?;
+    }
     Ok(())
 }
 
