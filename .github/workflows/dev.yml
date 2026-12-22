@@ -74,7 +74,6 @@ jobs:
   # 与 release.yml 平级对齐：在推送到 main 时并发构建全部 Linux 与 FreeBSD 目标，并按目标隔离 shared-key 供 Release 直接命中
   # Mirrors release.yml: build all Linux and FreeBSD targets in parallel on pushes to main with isolated shared-keys reused by releases
   package:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [web, test]
     runs-on: ubuntu-latest
     strategy:
@@ -209,7 +208,6 @@ jobs:
   # 并发构建全部 3 个 Windows MSVC 目标，与 package 平级依赖 web 与 test
   # Build all 3 Windows MSVC targets in parallel alongside package, depending on web and test
   package-windows:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [web, test]
     runs-on: windows-latest
     strategy:
@@ -314,7 +312,6 @@ jobs:
   # 在单台 macos-latest 合并构建两个 Apple 目标，复用同一份 host 过程宏与 rust-cache 供 Release 命中
   # Build both Apple targets on one macos-latest runner and share host proc-macros and rust-cache with releases
   package-macos:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [web, test]
     runs-on: macos-latest
     steps:
