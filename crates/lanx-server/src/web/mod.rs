@@ -177,12 +177,40 @@ const MAX_DDNS_BATCH_DELETE: usize = 256;
 
 type ClockFn = Arc<dyn Fn() -> u64 + Send + Sync>;
 
+/// 当数据库中尚不存在任何管理员凭据键且配置提供了完整凭据时，写入数据库并返回 true
+/// 任一键已存在或读取出错时跳过写入并返回 false
+/// Seed DB admin credentials when neither key exists yet and config provides both, returning true if written
+/// Skip without writing and return false when either key already exists or reading fails
+pub(crate) fn migrate_admin_credentials_if_empty(
+    store: &dyn Store,
+    username: Option<&str>,
+    password_hash: Option<&str>,
+    now_ms: u64,
+) -> bool {
+    let (Some(username), Some(hash)) = (username, password_hash) else {
+        return false;
+    };
+    match (
+        store.setting(ADMIN_USERNAME_SETTING_KEY),
+        store.setting(ADMIN_PASSWORD_HASH_SETTING_KEY),
+    ) {
+        (Ok(None), Ok(None)) => {
+            let mut seed = std::collections::BTreeMap::new();
+            seed.insert(ADMIN_USERNAME_SETTING_KEY.to_owned(), username.to_owned());
+            seed.insert(ADMIN_PASSWORD_HASH_SETTING_KEY.to_owned(), hash.to_owned());
+            store.set_settings(&seed, now_ms).is_ok()
+        }
+        _ => false,
+    }
+}
+
 /// 后台 Web 应用的全部运行状态
 /// All runtime state of the dashboard web application
 pub struct WebApp {
     store: Arc<dyn Store>,
     static_server: StaticServer,
     admin: RwLock<AdminCredentials>,
+    migrated_admin_credentials: bool,
     sessions: SessionStore,
     limiter: LoginLimiter,
     offline_after_seconds: Arc<AtomicU64>,
@@ -337,28 +365,12 @@ impl WebApp {
     ) -> Self {
         let (admin_username, admin_password_hash) =
             resolve_admin_credentials(store.as_ref(), admin_username, admin_password_hash);
-        // 若数据库尚未保存管理员凭据且配置文件提供了有效凭据，启动时自动迁移写入数据库
-        // Seed DB admin credentials from config on startup when none are stored yet
-        if let (Some(username), Some(hash)) =
-            (admin_username.as_deref(), admin_password_hash.as_deref())
-        {
-            let db_has_both = store
-                .setting(ADMIN_USERNAME_SETTING_KEY)
-                .ok()
-                .flatten()
-                .is_some()
-                && store
-                    .setting(ADMIN_PASSWORD_HASH_SETTING_KEY)
-                    .ok()
-                    .flatten()
-                    .is_some();
-            if !db_has_both {
-                let mut seed = std::collections::BTreeMap::new();
-                seed.insert(ADMIN_USERNAME_SETTING_KEY.to_owned(), username.to_owned());
-                seed.insert(ADMIN_PASSWORD_HASH_SETTING_KEY.to_owned(), hash.to_owned());
-                let _ = store.set_settings(&seed, (clock)());
-            }
-        }
+        let migrated_admin_credentials = migrate_admin_credentials_if_empty(
+            store.as_ref(),
+            admin_username.as_deref(),
+            admin_password_hash.as_deref(),
+            (clock)(),
+        );
         // 若后台已手动保存过连续漏报阈值或旧版离线等待期，启动时按优先级恢复
         // Prefer the dashboard-saved missed-report threshold on startup, falling back to legacy offline_after_seconds
         let saved_missed_reports = store
@@ -393,6 +405,7 @@ impl WebApp {
                 admin_username.as_deref(),
                 admin_password_hash.as_deref(),
             )),
+            migrated_admin_credentials,
             sessions: session_store,
             limiter: LoginLimiter::new(),
             offline_after_seconds: Arc::new(AtomicU64::new(effective_offline_after)),
@@ -422,6 +435,12 @@ impl WebApp {
             mfa_challenges: ChallengeStore::new(),
             pending_totp_secret: Mutex::new(None),
         }
+    }
+
+    /// 本次启动是否确实把配置中的管理员凭据迁移写入了数据库
+    /// Whether this startup actually migrated admin credentials from config into the database
+    pub fn migrated_admin_credentials(&self) -> bool {
+        self.migrated_admin_credentials
     }
 
     /// 返回可共享的离线等待期句柄，供摄入器与告警评估线程实时读取

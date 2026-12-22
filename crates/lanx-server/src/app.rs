@@ -401,21 +401,29 @@ pub fn run() -> Result<(), StartupError> {
         config.public_homepage,
         config.online_retention_days,
     ));
-    // 管理员密码哈希写入数据库后，若配置文件可写则自动移除其中的 password_hash 行
-    // Remove password_hash from a writable config file once persisted in the database
-    if config.admin_password_hash.is_some()
-        && store
-            .setting(crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY)
-            .ok()
-            .flatten()
-            .is_some()
-        && let Some(cfg_path) = config::active_config_path()
-        && config::strip_admin_password_hash_from_config(&cfg_path)
-    {
-        println!(
-            "lanx-server: migrated admin password hash into database and removed it from {}",
-            cfg_path.display()
-        );
+    // 仅在本次启动确实完成迁移后，才从可写配置文件中移除 password_hash 行；DB 已有账号时保留配置并提示
+    // Only remove password_hash from a writable config file when this startup actually migrated it; leave the file intact when DB already has an account
+    if config.admin_password_hash.is_some() {
+        if web_app.migrated_admin_credentials() {
+            if let Some(cfg_path) = config::active_config_path()
+                && config::strip_admin_password_hash_from_config(&cfg_path)
+            {
+                println!(
+                    "lanx-server: migrated admin password hash into database and removed it from {}",
+                    cfg_path.display()
+                );
+            }
+        } else if matches!(
+            (
+                store.setting(crate::web::ADMIN_USERNAME_SETTING_KEY),
+                store.setting(crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY),
+            ),
+            (Ok(Some(_)), _) | (_, Ok(Some(_)))
+        ) {
+            eprintln!(
+                "lanx-server: database already has an admin credential; skipped migrating password_hash from config and left the config file unchanged"
+            );
+        }
     }
     let offline_after_handle = web_app.offline_after_seconds_handle();
     let offline_missed_reports_handle = web_app.offline_missed_reports_handle();

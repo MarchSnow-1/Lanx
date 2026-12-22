@@ -967,6 +967,175 @@ fn database_profile_overrides_configured_credentials() {
 }
 
 #[test]
+fn migration_runs_only_when_no_admin_keys_exist() {
+    let store = lanx_db::open("sqlite://:memory:").expect("in-memory store");
+    store.migrate().expect("migrate the in-memory store");
+    let hash =
+        crate::session::hash_admin_password("example-config-password").expect("example hash");
+    let migrated = crate::web::migrate_admin_credentials_if_empty(
+        store.as_ref(),
+        Some("example-admin"),
+        Some(&hash),
+        1_000,
+    );
+    assert!(migrated);
+    assert_eq!(
+        store
+            .setting(crate::web::ADMIN_USERNAME_SETTING_KEY)
+            .expect("username"),
+        Some("example-admin".to_owned())
+    );
+    assert_eq!(
+        store
+            .setting(crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY)
+            .expect("hash"),
+        Some(hash)
+    );
+}
+
+#[test]
+fn migration_skips_when_only_admin_username_exists() {
+    let store = lanx_db::open("sqlite://:memory:").expect("in-memory store");
+    store.migrate().expect("migrate the in-memory store");
+    let mut settings = std::collections::BTreeMap::new();
+    settings.insert(
+        crate::web::ADMIN_USERNAME_SETTING_KEY.to_owned(),
+        "example-existing-admin".to_owned(),
+    );
+    store
+        .set_settings(&settings, 1_000)
+        .expect("store partial settings");
+    let harness = harness_with_store(Arc::clone(&store), Some(ADMIN_PASSWORD));
+    assert!(!harness.app.migrated_admin_credentials());
+    assert_eq!(
+        store
+            .setting(crate::web::ADMIN_USERNAME_SETTING_KEY)
+            .expect("username"),
+        Some("example-existing-admin".to_owned())
+    );
+    assert_eq!(
+        store
+            .setting(crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY)
+            .expect("hash"),
+        None
+    );
+}
+
+#[test]
+fn migration_skips_when_only_admin_password_hash_exists() {
+    let store = lanx_db::open("sqlite://:memory:").expect("in-memory store");
+    store.migrate().expect("migrate the in-memory store");
+    let existing_hash =
+        crate::session::hash_admin_password("example-existing-password").expect("example hash");
+    let mut settings = std::collections::BTreeMap::new();
+    settings.insert(
+        crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY.to_owned(),
+        existing_hash.clone(),
+    );
+    store
+        .set_settings(&settings, 1_000)
+        .expect("store partial settings");
+    let harness = harness_with_store(Arc::clone(&store), Some(ADMIN_PASSWORD));
+    assert!(!harness.app.migrated_admin_credentials());
+    assert_eq!(
+        store
+            .setting(crate::web::ADMIN_USERNAME_SETTING_KEY)
+            .expect("username"),
+        None
+    );
+    assert_eq!(
+        store
+            .setting(crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY)
+            .expect("hash"),
+        Some(existing_hash)
+    );
+}
+
+#[test]
+fn migration_skips_when_reading_admin_settings_fails() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct FailingSettingStore {
+        set_called: AtomicBool,
+    }
+
+    impl lanx_db::Store for FailingSettingStore {
+        fn migrate(&self) -> lanx_db::Result<()> {
+            Ok(())
+        }
+        fn save_report(
+            &self,
+            _report: &lanx_proto::AgentReport,
+            _received_ms: u64,
+        ) -> lanx_db::Result<()> {
+            Ok(())
+        }
+        fn list_agents(&self) -> lanx_db::Result<Vec<lanx_db::AgentSummary>> {
+            Ok(Vec::new())
+        }
+        fn latest_report(
+            &self,
+            _agent_id: &str,
+        ) -> lanx_db::Result<Option<lanx_proto::AgentReport>> {
+            Ok(None)
+        }
+        fn report_history(
+            &self,
+            _agent_id: &str,
+            _limit: usize,
+        ) -> lanx_db::Result<Vec<lanx_proto::AgentReport>> {
+            Ok(Vec::new())
+        }
+        fn prune_agent_reports(&self, _agent_id: &str, _keep: usize) -> lanx_db::Result<u64> {
+            Ok(0)
+        }
+        fn prune_agent_reports_to_bytes(
+            &self,
+            _agent_id: &str,
+            _max_bytes: usize,
+        ) -> lanx_db::Result<u64> {
+            Ok(0)
+        }
+        fn record_server_shutdown(&self, _ts_ms: u64) -> lanx_db::Result<()> {
+            Ok(())
+        }
+        fn record_server_startup(&self, _ts_ms: u64) -> lanx_db::Result<()> {
+            Ok(())
+        }
+        fn list_server_downtime_periods(
+            &self,
+            _from_ms: u64,
+            _to_ms: u64,
+        ) -> lanx_db::Result<Vec<(u64, u64)>> {
+            Ok(Vec::new())
+        }
+        fn setting(&self, _key: &str) -> lanx_db::Result<Option<String>> {
+            Err(lanx_db::DbError::LockPoisoned)
+        }
+        fn set_settings(
+            &self,
+            _values: &std::collections::BTreeMap<String, String>,
+            _updated_ms: u64,
+        ) -> lanx_db::Result<()> {
+            self.set_called.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let store = FailingSettingStore {
+        set_called: AtomicBool::new(false),
+    };
+    let migrated = crate::web::migrate_admin_credentials_if_empty(
+        &store,
+        Some("example-admin"),
+        Some("example-hash"),
+        1_000,
+    );
+    assert!(!migrated);
+    assert!(!store.set_called.load(Ordering::SeqCst));
+}
+
+#[test]
 fn admin_install_returns_config_and_database_tokens() {
     let harness = harness_with_config_agents(&["example-config"]);
     let unauthorized = harness.app.handle(&request(
