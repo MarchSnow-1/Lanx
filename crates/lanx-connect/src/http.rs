@@ -511,7 +511,13 @@ fn is_reserved_response_header(name: &str) -> bool {
 
 /// 写出结束时执行释放回调的守卫，Drop 时调用一次持有的闭包
 /// Guard that runs the release callback once when dropped at the end of writing
-struct ReleaseOnDrop(Option<Box<dyn FnOnce() + Send>>);
+pub(crate) struct ReleaseOnDrop(Option<Box<dyn FnOnce() + Send>>);
+
+impl ReleaseOnDrop {
+    pub(crate) fn new(release: Option<Box<dyn FnOnce() + Send>>) -> Self {
+        Self(release)
+    }
+}
 
 impl Drop for ReleaseOnDrop {
     fn drop(&mut self) {

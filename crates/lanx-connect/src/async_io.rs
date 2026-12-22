@@ -315,22 +315,40 @@ impl AsyncConn {
         .await;
     }
 
-    /// 转换为同步阻塞的 `ConnIo`，供 WebSocket 升级与 TCP 帧等长连接路径复用既有实现
-    /// Convert into a blocking `ConnIo` so long-lived WebSocket upgrade and TCP frame paths reuse existing code
+    /// 转换为同步阻塞的 `ConnIo`，保留已预读的 `pending` 字节供 WebSocket 升级与 TCP 帧路径复用
+    /// Convert into a blocking `ConnIo`, preserving pre-read `pending` bytes for WebSocket upgrade and TCP frame paths
     pub(crate) fn into_blocking(self) -> io::Result<crate::transport::ConnIo> {
         use crate::transport::{ConnIo, Stream, TimedTcp};
         match self {
-            Self::Plain { stream, .. } => {
+            Self::Plain {
+                stream,
+                pending,
+                pending_pos,
+            } => {
                 let std_tcp = stream.into_std()?;
                 std_tcp.set_nonblocking(false)?;
-                Ok(ConnIo::new(Stream::plain_timed(TimedTcp::new(std_tcp))))
+                Ok(ConnIo::with_pending(
+                    Stream::plain_timed(TimedTcp::new(std_tcp)),
+                    pending,
+                    pending_pos,
+                ))
             }
             #[cfg(feature = "tls")]
-            Self::Tls { stream, conn, .. } => {
+            Self::Tls {
+                stream,
+                conn,
+                pending,
+                pending_pos,
+                ..
+            } => {
                 let std_tcp = stream.into_std()?;
                 std_tcp.set_nonblocking(false)?;
                 let owned = rustls::StreamOwned::new(*conn, TimedTcp::new(std_tcp));
-                Ok(ConnIo::new(Stream::tls_server(owned)))
+                Ok(ConnIo::with_pending(
+                    Stream::tls_server(owned),
+                    pending,
+                    pending_pos,
+                ))
             }
         }
     }
@@ -358,7 +376,11 @@ async fn read_tls_once(
     while (cursor.position() as usize) < n {
         let consumed = conn.read_tls(&mut cursor)?;
         if consumed == 0 {
-            break;
+            conn.process_new_packets()
+                .map_err(|_| io::Error::other("tls decode failed"))?;
+            if conn.read_tls(&mut cursor)? == 0 {
+                return Err(io::Error::other("tls receive buffer full"));
+            }
         }
     }
     Ok(n)

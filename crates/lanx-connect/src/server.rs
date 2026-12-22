@@ -908,10 +908,15 @@ async fn handle_http_report_async(
 ) {
     let authorization: Vec<&str> = request.headers.values("authorization").collect();
     let agent_ids: Vec<&str> = request.headers.values(AGENT_ID_HEADER).collect();
+    let hs_timeout = shared.options.handshake_timeout;
     let agent_id = match agent_ids.as_slice() {
         [single] if lanx_proto::is_valid_agent_id(single) => (*single).to_owned(),
         _ => {
-            let _ = write_ack_error_async(io, 401, "unauthorized", &[]).await;
+            let _ = tokio::time::timeout(
+                hs_timeout,
+                write_ack_error_async(io, 401, "unauthorized", &[]),
+            )
+            .await;
             io.drain_body(content_length).await;
             return;
         }
@@ -937,12 +942,20 @@ async fn handle_http_report_async(
         }
     };
     if !authenticated {
-        let _ = write_ack_error_async(io, 401, "unauthorized", &[]).await;
+        let _ = tokio::time::timeout(
+            hs_timeout,
+            write_ack_error_async(io, 401, "unauthorized", &[]),
+        )
+        .await;
         io.drain_body(content_length).await;
         return;
     }
     if content_length_count == 0 {
-        let _ = write_ack_error_async(io, 411, "length required", &[]).await;
+        let _ = tokio::time::timeout(
+            hs_timeout,
+            write_ack_error_async(io, 411, "length required", &[]),
+        )
+        .await;
         return;
     }
     let Ok(length) = usize::try_from(content_length) else {
@@ -1078,11 +1091,10 @@ async fn handle_http_app_async(
         return;
     };
     let (status, content_type, headers, resp_body, release) = response.into_parts();
+    let _release = http::ReleaseOnDrop::new(release);
     let head = http::format_app_response_head(status, &content_type, &headers, resp_body.len());
     let _ = tokio::time::timeout(idle, io.write_all_and_flush(head.as_bytes(), &resp_body)).await;
-    if let Some(cb) = release {
-        cb();
-    }
+    drop(_release);
     drop(guard);
 }
 

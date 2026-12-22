@@ -196,14 +196,30 @@ impl Write for Stream {
 /// Connection wrapper with a read buffer; reads go through the BufReader, writes go to the underlying stream, and bytes already read after a handshake stay buffered
 pub(crate) struct ConnIo {
     reader: BufReader<Stream>,
+    pending: Vec<u8>,
+    pending_pos: usize,
 }
 
 impl ConnIo {
     /// 用默认读缓冲大小包装底层流
     /// Wrap an underlying stream with the default read buffer size
     pub(crate) fn new(stream: Stream) -> Self {
+        Self::with_pending(stream, Vec::new(), 0)
+    }
+
+    /// 包装底层流并保留异步阶段已预读但未消费的字节
+    /// Wrap an underlying stream while preserving bytes pre-read during the async phase
+    pub(crate) fn with_pending(stream: Stream, pending: Vec<u8>, pending_pos: usize) -> Self {
+        let pending = if pending_pos < pending.len() {
+            pending
+        } else {
+            Vec::new()
+        };
+        let pending_pos = if pending.is_empty() { 0 } else { pending_pos };
         Self {
             reader: BufReader::with_capacity(8192, stream),
+            pending,
+            pending_pos,
         }
     }
 
@@ -216,6 +232,17 @@ impl ConnIo {
 
 impl Read for ConnIo {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.pending_pos < self.pending.len() {
+            let avail = &self.pending[self.pending_pos..];
+            let n = avail.len().min(buf.len());
+            buf[..n].copy_from_slice(&avail[..n]);
+            self.pending_pos += n;
+            if self.pending_pos == self.pending.len() {
+                self.pending.clear();
+                self.pending_pos = 0;
+            }
+            return Ok(n);
+        }
         self.reader.read(buf)
     }
 }
@@ -227,5 +254,26 @@ impl Write for ConnIo {
 
     fn flush(&mut self) -> io::Result<()> {
         self.reader.get_mut().flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn conn_io_with_pending_reads_prefixed_bytes_before_stream() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let mut client = TcpStream::connect(addr).expect("connect");
+        let (server, _) = listener.accept().expect("accept");
+        client.write_all(b"world").expect("write stream body");
+        drop(client);
+
+        let mut io = ConnIo::with_pending(Stream::plain(server), b"XXhello ".to_vec(), 2);
+        let mut out = Vec::new();
+        io.read_to_end(&mut out).expect("read all");
+        assert_eq!(out, b"hello world");
     }
 }
