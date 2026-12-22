@@ -683,7 +683,7 @@ pub fn run() -> Result<(), StartupError> {
 }
 
 fn bind(address: SocketAddr) -> Result<TcpListener, StartupError> {
-    TcpListener::bind(address).map_err(|_| StartupError::Bind { address })
+    lanx_connect::bind_listener(address).map_err(|_| StartupError::Bind { address })
 }
 
 fn resolve_startup_web_listen(

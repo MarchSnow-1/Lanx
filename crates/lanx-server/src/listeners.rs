@@ -185,7 +185,7 @@ impl ReportListenerManager {
             } else {
                 None
             };
-            let listener = TcpListener::bind(addr).map_err(|_| "listen_bind_failed")?;
+            let listener = lanx_connect::bind_listener(addr).map_err(|_| "listen_bind_failed")?;
             pending_binds.push(PendingBind {
                 name,
                 addr,
