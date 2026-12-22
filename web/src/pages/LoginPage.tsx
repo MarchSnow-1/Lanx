@@ -136,11 +136,7 @@ export function LoginPage() {
 	const next = safeInternalPath(
 		new URLSearchParams(location.search).get("next"),
 	);
-	const [methods, setMethods] = useState<AuthMethodsResponse>({
-		require_password: true,
-		require_totp: false,
-		require_passkey: false,
-	});
+	const [methods, setMethods] = useState<AuthMethodsResponse | null>(null);
 	const [stepIndex, setStepIndex] = useState(0);
 	const [loginToken, setLoginToken] = useState<string | null>(null);
 	const [username, setUsername] = useState("");
@@ -149,7 +145,7 @@ export function LoginPage() {
 	const [verifyingPasskey, setVerifyingPasskey] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const steps = stepOrder(methods);
+	const steps = methods ? stepOrder(methods) : [];
 	const activeIndex = Math.min(stepIndex, Math.max(steps.length - 1, 0));
 	const currentStep = steps[activeIndex];
 	const multiStep = steps.length > 1;
@@ -383,6 +379,14 @@ export function LoginPage() {
 						>
 							{error}
 						</p>
+					)}
+					{methods === null && (
+						<div
+							className="flex h-24 w-full items-center justify-center"
+							data-testid="login-methods-loading"
+						>
+							<Loader visible={true} />
+						</div>
 					)}
 					{currentStep === "password" && (
 						<div className="flex w-full flex-col gap-3.5">

@@ -80,7 +80,7 @@ describe("登录与后台守卫", () => {
 		expect(window.location.search).toBe("?next=%2Fadmin%2Fservices%3Fx%3D1");
 		expect(screen.queryByTestId("admin-app")).toBeNull();
 
-		const usernameInput = screen.getByLabelText(
+		const usernameInput = await screen.findByLabelText(
 			translate("lanx.login.usernameLabel"),
 		);
 		const passwordInput = screen.getByLabelText(
