@@ -41,6 +41,7 @@ httparse = "1"
 hmac = "0.12"
 idna = "1"
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+socket2 = "0.6"
 tokio = { version = "1", default-features = false, features = ["rt", "time", "net"] }
 url = "2"
 ctrlc = { version = "3.5", features = ["termination"] }

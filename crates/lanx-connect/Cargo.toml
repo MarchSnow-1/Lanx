@@ -14,6 +14,8 @@ tls = ["dep:rustls", "dep:rustls-pemfile", "dep:webpki-roots"]
 lanx-proto = { workspace = true }
 serde_json = { workspace = true }
 getrandom = { workspace = true }
+socket2 = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 rustls = { workspace = true, optional = true }
 rustls-pemfile = { workspace = true, optional = true }
 webpki-roots = { workspace = true, optional = true }
