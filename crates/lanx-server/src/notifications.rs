@@ -601,11 +601,57 @@ const ALERT_LEASE_TTL_MS: u64 = 30_000;
 
 /// 生成当前进程唯一的后台租约持有者标识（加入随机后缀，避免 K8s 容器内 PID 均为 1 时冲突）
 /// Build a unique worker lease owner ID with a random suffix to avoid PID 1 collisions in containers
-pub fn lease_owner_id() -> String {
+pub fn lease_owner_id() -> Result<String, &'static str> {
     let mut nonce = [0u8; 8];
-    let _ = getrandom::fill(&mut nonce);
+    getrandom::fill(&mut nonce).map_err(|_| "system random generator unavailable")?;
     let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
-    format!("pid-{}-{hex}", std::process::id())
+    Ok(format!("pid-{}-{hex}", std::process::id()))
+}
+
+/// 在执行耗时后台任务期间按 `ttl_ms / 3` 周期续租，避免任务超时后多副本并发抢占
+/// Renew a worker lease every `ttl_ms / 3` while a potentially slow tick runs to avoid overlapping replicas
+pub(crate) fn run_with_lease_renewal<F: FnOnce()>(
+    store: Arc<dyn Store>,
+    lease_name: &'static str,
+    owner_id: &str,
+    ttl_ms: u64,
+    now_fn: fn() -> u64,
+    work: F,
+) {
+    struct HeartbeatGuard {
+        stop: Option<std::sync::mpsc::Sender<()>>,
+        handle: Option<JoinHandle<()>>,
+    }
+    impl Drop for HeartbeatGuard {
+        fn drop(&mut self) {
+            drop(self.stop.take());
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+    let owner = owner_id.to_owned();
+    let renew_every = Duration::from_millis((ttl_ms / 3).max(50));
+    let handle = thread::spawn(move || {
+        while matches!(
+            stop_rx.recv_timeout(renew_every),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ) {
+            if matches!(
+                store.try_acquire_lease(lease_name, &owner, now_fn(), ttl_ms),
+                Ok(false)
+            ) {
+                break;
+            }
+        }
+    });
+    let _guard = HeartbeatGuard {
+        stop: Some(stop_tx),
+        handle: Some(handle),
+    };
+    work();
 }
 
 /// 启动后台告警规则评估线程（通过 `worker_leases` 租约保证多副本下同一时刻只有一个 Leader 执行）
@@ -615,18 +661,35 @@ pub fn spawn_alert_evaluator(
     offline_after_seconds: Arc<AtomicU64>,
     shutdown: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
-    let owner_id = lease_owner_id();
     thread::spawn(move || {
+        let owner_id = match lease_owner_id() {
+            Ok(id) => id,
+            Err(error) => {
+                eprintln!(
+                    "lanx-server: alert evaluator disabled because lease owner id failed: {error}"
+                );
+                return;
+            }
+        };
         while !shutdown.load(Ordering::Relaxed) {
             let now_ms = current_unix_ms();
             if store
                 .try_acquire_lease(ALERT_LEASE_NAME, &owner_id, now_ms, ALERT_LEASE_TTL_MS)
                 .unwrap_or(false)
             {
-                evaluate_alert_rules(
-                    store.as_ref(),
-                    offline_after_seconds.load(Ordering::Relaxed),
-                    now_ms,
+                run_with_lease_renewal(
+                    Arc::clone(&store),
+                    ALERT_LEASE_NAME,
+                    &owner_id,
+                    ALERT_LEASE_TTL_MS,
+                    current_unix_ms,
+                    || {
+                        evaluate_alert_rules(
+                            store.as_ref(),
+                            offline_after_seconds.load(Ordering::Relaxed),
+                            now_ms,
+                        );
+                    },
                 );
             }
             for _ in 0..EVALUATOR_INTERVAL_SECS {
@@ -1675,6 +1738,42 @@ mod tests {
                 .expect("state")
                 .expect("present")
                 .firing
+        );
+    }
+
+    #[test]
+    fn lease_owner_id_produces_unique_values() {
+        let a = lease_owner_id().expect("owner a");
+        let b = lease_owner_id().expect("owner b");
+        assert!(a.starts_with("pid-"));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn run_with_lease_renewal_keeps_lease_alive_past_initial_ttl() {
+        let store = lanx_db::open("sqlite://:memory:").expect("store");
+        store.migrate().expect("migrate");
+        let now = current_unix_ms();
+        assert!(
+            store
+                .try_acquire_lease("example-lease", "owner-a", now, 150)
+                .expect("initial acquire")
+        );
+        run_with_lease_renewal(
+            Arc::clone(&store),
+            "example-lease",
+            "owner-a",
+            150,
+            current_unix_ms,
+            || {
+                thread::sleep(Duration::from_millis(260));
+                assert!(
+                    !store
+                        .try_acquire_lease("example-lease", "owner-b", current_unix_ms(), 150)
+                        .expect("competing acquire"),
+                    "renewed lease must block competing owner"
+                );
+            },
         );
     }
 }
