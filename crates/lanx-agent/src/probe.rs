@@ -687,8 +687,8 @@ struct ProbeQueue {
     closed: bool,
 }
 
-// 固定大小的服务探测线程池，避免每个探测周期反复创建线程和 1 MiB 线程栈
-// Fixed-size service probe thread pool that avoids creating a thread and 1 MiB stack on every probe cycle
+// 固定大小的服务探测线程池，按需启动并避免每个探测周期反复创建线程和 512 KiB 线程栈
+// Fixed-size service probe thread pool started on demand to avoid creating a thread and 512 KiB stack on every probe cycle
 struct ProbePool {
     shared: Arc<(Mutex<ProbeQueue>, Condvar)>,
     workers: Vec<thread::JoinHandle<()>>,

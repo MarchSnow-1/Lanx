@@ -629,9 +629,9 @@ impl Store for SqliteStore {
 fn configure(connection: &Connection, location: &str) -> Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
-    // 扩大预编译语句缓存容量，避免每次上报反复解析 SQL 占用弱 CPU
-    // Raise the prepared statement cache capacity so repeated reports avoid reparsing SQL on weak CPUs
-    connection.set_prepared_statement_cache_capacity(64);
+    // 扩大预编译语句缓存容量（留足余量覆盖当前 60+ 条 SQL），避免每次上报反复解析 SQL 占用弱 CPU
+    // Raise the prepared statement cache capacity with headroom above the current 60+ queries so repeated reports avoid reparsing SQL on weak CPUs
+    connection.set_prepared_statement_cache_capacity(128);
     let _ = connection.pragma_update(None, "temp_store", "MEMORY");
     if location == ":memory:" {
         // 内存库没有 WAL 文件，PRAGMA 的特殊结果没有实际意义，忽略即可
@@ -639,12 +639,17 @@ fn configure(connection: &Connection, location: &str) -> Result<()> {
         let _ = connection.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT);
         return Ok(());
     }
-    // WAL 在多数文件系统上更耐并发；不支持时保持 SQLite 的默认日志模式
-    // WAL handles concurrency better on most filesystems; when unsupported, the SQLite default journal mode stays in place
+    // 读回 journal_mode 确认 WAL 实际生效，只有确认处于 WAL 模式时才降低 synchronous 为 NORMAL
+    // WAL 下 synchronous=NORMAL 可显著减少 fsync 开销并保持崩溃后数据库结构一致，但 OS 级断电时可能丢失最近已提交事务
+    // Read back journal_mode to verify WAL actually took effect, and only lower synchronous to NORMAL when WAL is active
+    // Under WAL synchronous=NORMAL cuts fsync overhead and keeps the database structurally consistent after a crash, though recent commits may be lost on OS power failure
     let _ = connection.pragma_update(None, "journal_mode", "WAL");
-    // WAL 模式下 synchronous=NORMAL 可显著减少 fsync 开销，且保持崩溃一致性
-    // synchronous=NORMAL significantly reduces fsync overhead in WAL mode while preserving crash consistency
-    let _ = connection.pragma_update(None, "synchronous", "NORMAL");
+    let journal_mode: String = connection
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .unwrap_or_default();
+    if journal_mode.eq_ignore_ascii_case("wal") {
+        let _ = connection.pragma_update(None, "synchronous", "NORMAL");
+    }
     // 限制页缓存为 4 MiB，用适度内存换取更少的磁盘读与 CPU 开销
     // Cap the page cache at 4 MiB to trade modest memory for fewer disk reads and lower CPU usage
     let _ = connection.pragma_update(None, "cache_size", -4096);
