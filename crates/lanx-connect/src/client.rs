@@ -50,6 +50,9 @@ pub struct ReportAck {
     /// 探测动作列表的修订号，客户端据此判断是否需要替换本地动作
     /// Revision of the action list, used by the client to decide whether to replace its local actions
     pub actions_revision: u64,
+    /// 服务端下发的可选上报间隔（秒）；Agent 未在本地覆写时生效
+    /// Optional report interval in seconds pushed by the server; applies when not overridden locally
+    pub report_interval_seconds: Option<u64>,
 }
 
 impl fmt::Debug for ClientOptions {
@@ -426,6 +429,7 @@ fn report_ack_from_ack(ack: Ack) -> Result<ReportAck, ConnectError> {
         server_time_ms: ack.server_time_ms,
         actions: ack.actions,
         actions_revision: ack.actions_revision,
+        report_interval_seconds: ack.report_interval_seconds,
     })
 }
 
@@ -1002,6 +1006,7 @@ mod tests {
             server_time_ms: 1_700_000_000_000,
             actions: actions.clone(),
             actions_revision: 7,
+            report_interval_seconds: None,
         };
         let port = spawn_raw_server({
             let actions = actions.clone();
@@ -1033,6 +1038,7 @@ mod tests {
             server_time_ms: 1_700_000_000_000,
             actions: actions.clone(),
             actions_revision: 7,
+            report_interval_seconds: None,
         };
 
         let port = spawn_raw_server({
@@ -1114,6 +1120,7 @@ mod tests {
                 server_time_ms: 1_700_000_000_000,
                 actions: Vec::new(),
                 actions_revision: 0,
+                report_interval_seconds: None,
             }
         );
     }
@@ -1261,6 +1268,7 @@ mod tests {
             server_time_ms: 1_700_000_000_000,
             actions,
             actions_revision: 9,
+            report_interval_seconds: None,
         };
 
         let port = spawn_raw_server({

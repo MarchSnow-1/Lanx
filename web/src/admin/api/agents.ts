@@ -71,6 +71,10 @@ export function normalizeAgent(value: unknown): AdminAgent | null {
 		public_note: asNullableString(record.public_note),
 		enable_ddns: asBoolean(record.enable_ddns),
 		ddns_profiles: asStringArray(record.ddns_profiles),
+		report_interval_seconds:
+			typeof record.report_interval_seconds === "number"
+				? record.report_interval_seconds
+				: null,
 	};
 }
 
@@ -107,6 +111,10 @@ function normalizeMetadata(value: unknown): Partial<AgentMetadata> {
 		region: asNullableString(record.region),
 		enable_ddns: asBoolean(record.enable_ddns),
 		ddns_profiles: asStringArray(record.ddns_profiles),
+		report_interval_seconds:
+			typeof record.report_interval_seconds === "number"
+				? record.report_interval_seconds
+				: null,
 		updated_ms:
 			typeof record.updated_ms === "number" ? record.updated_ms : undefined,
 	};

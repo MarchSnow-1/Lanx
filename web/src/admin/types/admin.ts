@@ -54,6 +54,7 @@ export interface AdminAgent {
 	public_note: string | null;
 	enable_ddns: boolean;
 	ddns_profiles: string[];
+	report_interval_seconds?: number | null;
 }
 
 export interface AdminAgentInterface {
@@ -160,6 +161,7 @@ export interface AgentMetadata {
 	region: string | null;
 	enable_ddns: boolean;
 	ddns_profiles: string[];
+	report_interval_seconds?: number | null;
 	updated_ms?: number;
 }
 
@@ -174,6 +176,7 @@ export interface AgentMetadataInput {
 	region: string;
 	enable_ddns: boolean;
 	ddns_profiles: string[];
+	report_interval_seconds?: number | null;
 }
 
 export interface IssuedAgentCredential {

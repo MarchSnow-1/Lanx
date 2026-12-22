@@ -339,6 +339,7 @@ fn private_agents_expose_metadata_and_omit_first_seen() {
                 region: None,
                 enable_ddns: false,
                 ddns_profiles: Vec::new(),
+                report_interval_seconds: None,
             },
         )
         .expect("store the example metadata");

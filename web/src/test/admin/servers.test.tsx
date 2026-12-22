@@ -243,6 +243,7 @@ describe("admin agent metadata", () => {
 				public_note: "Example updated public note",
 				enable_ddns: false,
 				ddns_profiles: [],
+				report_interval_seconds: null,
 			} satisfies AgentMetadataInput),
 		);
 		const request = requests.find(

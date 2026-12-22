@@ -165,6 +165,7 @@ fn loopback_login_lists_agents_and_logs_out_over_http() {
             server_time_ms: 0,
             actions: Vec::new(),
             actions_revision: 0,
+            report_interval_seconds: None,
         })
     });
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind the example listener");

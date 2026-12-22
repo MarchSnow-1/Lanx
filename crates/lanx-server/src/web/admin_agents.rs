@@ -91,6 +91,7 @@ impl WebApp {
                 view.public_note = entry.public_note.clone();
                 view.enable_ddns = entry.enable_ddns;
                 view.ddns_profiles = entry.ddns_profiles.clone();
+                view.report_interval_seconds = entry.report_interval_seconds;
                 if entry.region.is_some() {
                     view.region = entry.region.clone();
                 }
@@ -673,6 +674,9 @@ impl WebApp {
                 .as_ref()
                 .map(|entry| entry.ddns_profiles.clone())
                 .unwrap_or_default(),
+            report_interval_seconds: existing
+                .as_ref()
+                .and_then(|entry| entry.report_interval_seconds),
         };
         if let Some(display_name) = body.display_name {
             input.display_name = match display_name {
@@ -760,6 +764,13 @@ impl WebApp {
         }
         if let Some(enable_ddns) = body.enable_ddns {
             input.enable_ddns = enable_ddns;
+        }
+        if let Some(report_interval_seconds) = body.report_interval_seconds {
+            input.report_interval_seconds = match report_interval_seconds {
+                Some(value) if (1..=3600).contains(&value) => Some(value),
+                Some(_) => return self.api_error(400, "bad_request"),
+                None => None,
+            };
         }
         if let Some(profiles) = body.ddns_profiles {
             let mut unique: Vec<String> = Vec::with_capacity(profiles.len());

@@ -49,6 +49,9 @@ pub(super) fn upsert_metadata(
         metadata.region.as_deref(),
         enable_ddns,
         ddns_profiles_json,
+        metadata
+            .report_interval_seconds
+            .map(|value| i64::try_from(value).unwrap_or(i64::MAX)),
     ])?;
     Ok(AgentMetadata {
         display_name: metadata.display_name.clone(),
@@ -61,6 +64,7 @@ pub(super) fn upsert_metadata(
         region: metadata.region.clone(),
         enable_ddns: metadata.enable_ddns,
         ddns_profiles: metadata.ddns_profiles.clone(),
+        report_interval_seconds: metadata.report_interval_seconds,
         updated_ms,
     })
 }
@@ -164,6 +168,10 @@ fn read_metadata(row: &Row<'_>) -> Result<AgentMetadata> {
     let updated_ms: i64 = row.get(8)?;
     let region: Option<String> = row.get(9)?;
     let enable_ddns: i64 = row.get(10)?;
+    let raw_report_interval: Option<i64> = row.get(12)?;
+    let report_interval_seconds = raw_report_interval
+        .map(|value| super::to_u64(value, "agent_metadata.report_interval_seconds"))
+        .transpose()?;
     Ok(AgentMetadata {
         display_name: row.get(1)?,
         tags,
@@ -175,6 +183,7 @@ fn read_metadata(row: &Row<'_>) -> Result<AgentMetadata> {
         region,
         enable_ddns: enable_ddns != 0,
         ddns_profiles,
+        report_interval_seconds,
         updated_ms: super::to_u64(updated_ms, "agent_metadata.updated_ms")?,
     })
 }

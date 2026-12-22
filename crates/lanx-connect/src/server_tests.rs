@@ -41,6 +41,7 @@ fn empty_report_ack() -> ReportAck {
         server_time_ms: 1_700_000_000_000,
         actions: Vec::new(),
         actions_revision: 0,
+        report_interval_seconds: None,
     }
 }
 
@@ -2564,6 +2565,7 @@ fn report_ack_carries_actions_over_http_tcp_and_ws() {
                 server_time_ms: 1_700_000_000_123,
                 actions: actions.clone(),
                 actions_revision: 42,
+                report_interval_seconds: None,
             })
         }
     });
@@ -2609,6 +2611,7 @@ fn invalid_callback_action_ack_falls_back_to_generic_rejection() {
                 lanx_proto::MAX_SERVICE_ACTIONS + 1
             ],
             actions_revision: 1,
+            report_interval_seconds: None,
         })
     });
 

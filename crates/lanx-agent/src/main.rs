@@ -192,7 +192,7 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
         timeout: Duration::from_secs(config.timeout_seconds),
         ca_cert_pem: config.ca_cert_pem.clone(),
     };
-    let interval = Duration::from_secs(config.interval_seconds);
+    let mut interval = Duration::from_secs(config.interval_seconds);
     let mut collector = Collector::new();
     let host_details = collector.host_details();
     let mut failover = FailoverState::new(server_urls);
@@ -326,6 +326,24 @@ fn run(config_path: &Path, config: Config) -> ExitCode {
                     );
                 }
                 probe_engine.update_actions(result_buffer.generation(), actions);
+                if !config.interval_override {
+                    let target_seconds = ack
+                        .report_interval_seconds
+                        .filter(|secs| {
+                            (config::MIN_INTERVAL_SECONDS..=config::MAX_INTERVAL_SECONDS)
+                                .contains(secs)
+                        })
+                        .unwrap_or(config::DEFAULT_INTERVAL_SECONDS);
+                    let target_interval = Duration::from_secs(target_seconds);
+                    if target_interval != interval {
+                        eprintln!(
+                            "lanx-agent: report interval updated from server: {}s -> {}s",
+                            interval.as_secs(),
+                            target_seconds
+                        );
+                        interval = target_interval;
+                    }
+                }
                 failover.record_success();
                 backoff_seconds = config.backoff_initial_seconds;
             }

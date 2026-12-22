@@ -350,6 +350,7 @@ pub(super) struct AdminAgentView {
     pub(super) public_note: Option<String>,
     pub(super) enable_ddns: bool,
     pub(super) ddns_profiles: Vec<String>,
+    pub(super) report_interval_seconds: Option<u64>,
 }
 
 impl AdminAgentView {
@@ -378,6 +379,7 @@ impl AdminAgentView {
             public_note: None,
             enable_ddns: false,
             ddns_profiles: Vec::new(),
+            report_interval_seconds: None,
         }
     }
 }
@@ -452,6 +454,19 @@ pub(super) struct MetadataUpdateBody {
     pub(super) region: Option<Option<String>>,
     pub(super) enable_ddns: Option<bool>,
     pub(super) ddns_profiles: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_u64")]
+    pub(super) report_interval_seconds: Option<Option<u64>>,
+}
+
+/// 区分可选 u64 字段省略与显式 null：省略得到 None，null 得到 Some(None)，数值得到 Some(Some(value))
+/// Distinguish an omitted optional u64 field from an explicit null
+pub(super) fn deserialize_nullable_u64<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<u64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<u64>::deserialize(deserializer).map(Some)
 }
 
 /// 区分字段省略与显式 null：省略得到 None，null 得到 Some(None)，字符串得到 Some(Some(value))
@@ -484,6 +499,7 @@ pub(super) struct MetadataView {
     pub(super) region: Option<String>,
     pub(super) enable_ddns: bool,
     pub(super) ddns_profiles: Vec<String>,
+    pub(super) report_interval_seconds: Option<u64>,
     pub(super) updated_ms: u64,
 }
 
@@ -500,6 +516,7 @@ impl MetadataView {
             region: metadata.region.clone(),
             enable_ddns: metadata.enable_ddns,
             ddns_profiles: metadata.ddns_profiles.clone(),
+            report_interval_seconds: metadata.report_interval_seconds,
             updated_ms: metadata.updated_ms,
         }
     }
@@ -816,6 +833,7 @@ pub(super) fn metadata_to_input(entry: &AgentMetadata) -> AgentMetadataInput {
         region: entry.region.clone(),
         enable_ddns: entry.enable_ddns,
         ddns_profiles: entry.ddns_profiles.clone(),
+        report_interval_seconds: entry.report_interval_seconds,
     }
 }
 

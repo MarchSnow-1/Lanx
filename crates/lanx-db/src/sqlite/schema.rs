@@ -12,7 +12,8 @@
 /// - v4 (v1.2.0): `agent_metadata` 增加 `public_note`
 /// - v5 (v1.2.0): `ddns_profiles` 增加 `ipv4_match` / `ipv6_match`
 /// - v6 (v1.2.6-beta1): 新增 `server_downtime_periods` 停机无数据表
-pub(super) const SCHEMA_VERSION: i32 = 6;
+/// - v7 (v1.2.6-beta6): `agent_metadata` 增加可选 `report_interval_seconds`
+pub(super) const SCHEMA_VERSION: i32 = 7;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
 /// Initial schema, using IF NOT EXISTS so it also runs safely when the tables already exist
@@ -106,7 +107,8 @@ CREATE TABLE IF NOT EXISTS agent_metadata (
     updated_ms INTEGER NOT NULL,
     region TEXT,
     enable_ddns INTEGER NOT NULL DEFAULT 0,
-    ddns_profiles_json TEXT NOT NULL DEFAULT '[]'
+    ddns_profiles_json TEXT NOT NULL DEFAULT '[]',
+    report_interval_seconds INTEGER
 );
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY NOT NULL,
@@ -236,6 +238,12 @@ CREATE TABLE IF NOT EXISTS server_downtime_periods (
     start_ms INTEGER NOT NULL,
     end_ms INTEGER
 );
+"#;
+
+/// v6 -> v7 (v1.2.6-beta6)：为 agent 元数据补充可选上报间隔覆写（秒），留空不下发
+/// Upgrade v6 to v7 (v1.2.6-beta6): add optional per-agent report interval override (seconds); omitted when null
+pub(super) const MIGRATION_V7: &str = r#"
+ALTER TABLE agent_metadata ADD COLUMN report_interval_seconds INTEGER;
 "#;
 
 /// 记录服务端开始优雅关闭或重启的时间点
@@ -561,7 +569,8 @@ pub(super) const DELETE_AGENT_SERVICE_RESULTS: &str =
 /// List all agent metadata in ascending agent_id order
 pub(super) const LIST_AGENT_METADATA: &str = r#"
 SELECT agent_id, display_name, tags_json, group_name, display_index, hide_for_guest,
-       note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json
+       note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json,
+       report_interval_seconds
 FROM agent_metadata ORDER BY agent_id ASC
 "#;
 
@@ -570,8 +579,9 @@ FROM agent_metadata ORDER BY agent_id ASC
 pub(super) const UPSERT_AGENT_METADATA: &str = r#"
 INSERT INTO agent_metadata (
     agent_id, display_name, tags_json, group_name, display_index, hide_for_guest,
-    note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json,
+    report_interval_seconds
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
 ON CONFLICT(agent_id) DO UPDATE SET
     display_name = excluded.display_name,
     tags_json = excluded.tags_json,
@@ -583,7 +593,8 @@ ON CONFLICT(agent_id) DO UPDATE SET
     updated_ms = excluded.updated_ms,
     region = excluded.region,
     enable_ddns = excluded.enable_ddns,
-    ddns_profiles_json = excluded.ddns_profiles_json
+    ddns_profiles_json = excluded.ddns_profiles_json,
+    report_interval_seconds = excluded.report_interval_seconds
 "#;
 
 /// 删除一个 agent 的元数据

@@ -50,8 +50,10 @@ export function AgentEditDialog({
 	const [hideForGuest, setHideForGuest] = useState(false);
 	const [note, setNote] = useState("");
 	const [publicNote, setPublicNote] = useState("");
+	const [reportInterval, setReportInterval] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [regionError, setRegionError] = useState<string | null>(null);
+	const [intervalError, setIntervalError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 
 	const resetFromAgent = () => {
@@ -63,8 +65,14 @@ export function AgentEditDialog({
 		setHideForGuest(agent.hide_for_guest ?? false);
 		setNote(agent.note ?? "");
 		setPublicNote(agent.public_note ?? "");
+		setReportInterval(
+			agent.report_interval_seconds != null
+				? String(agent.report_interval_seconds)
+				: "",
+		);
 		setError(null);
 		setRegionError(null);
+		setIntervalError(null);
 	};
 
 	const handleOpenChange = (next: boolean) => {
@@ -90,9 +98,20 @@ export function AgentEditDialog({
 		const trimmedNote = note.trim();
 		const trimmedPublicNote = publicNote.trim();
 		setRegionError(null);
+		setIntervalError(null);
 		if (trimmedRegion && !/^[A-Z0-9]{2,8}$/.test(trimmedRegion)) {
 			setRegionError(t("Admin.InvalidRegion"));
 			return;
+		}
+		const trimmedInterval = reportInterval.trim();
+		let parsedInterval: number | null = null;
+		if (trimmedInterval.length > 0) {
+			const value = Number(trimmedInterval);
+			if (!Number.isInteger(value) || value < 1 || value > 3600) {
+				setIntervalError(t("Admin.InvalidReportInterval"));
+				return;
+			}
+			parsedInterval = value;
 		}
 		if (
 			tags.length > MAX_TAGS ||
@@ -130,6 +149,7 @@ export function AgentEditDialog({
 				// DDNS bindings are managed on the DDNS page; preserve existing values here so editing metadata never clears them
 				enable_ddns: agent.enable_ddns ?? false,
 				ddns_profiles: agent.ddns_profiles ?? [],
+				report_interval_seconds: parsedInterval,
 			});
 		} catch (caught) {
 			setError(adminErrorMessage(caught));
@@ -260,6 +280,26 @@ export function AgentEditDialog({
 									className="resize-none"
 									value={publicNote}
 									onChange={(event) => setPublicNote(event.target.value)}
+								/>
+							</Field>
+							<Field
+								label={t("Admin.ReportIntervalSeconds")}
+								description={t("Admin.ReportIntervalSecondsHint")}
+								error={intervalError ?? undefined}
+								htmlFor={`agent-report-interval-${agent.agent_id}`}
+							>
+								<Input
+									id={`agent-report-interval-${agent.agent_id}`}
+									data-testid={`admin-agent-report-interval-${agent.agent_id}`}
+									type="number"
+									min={1}
+									max={3600}
+									placeholder={t("Admin.PlaceholderReportInterval")}
+									value={reportInterval}
+									onChange={(event) => {
+										setReportInterval(event.target.value);
+										setIntervalError(null);
+									}}
 								/>
 							</Field>
 							{error ? (

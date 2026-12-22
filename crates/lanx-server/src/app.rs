@@ -800,10 +800,16 @@ fn handle_report(
         }
     };
     ingest.handle(report)?;
+    let report_interval_seconds = store.list_agent_metadata().ok().and_then(|rows| {
+        rows.into_iter()
+            .find(|(id, _)| id == &report.agent_id)
+            .and_then(|(_, meta)| meta.report_interval_seconds)
+    });
     Ok(lanx_connect::ReportAck {
         server_time_ms,
         actions,
         actions_revision,
+        report_interval_seconds,
     })
 }
 

@@ -225,6 +225,9 @@ pub struct AgentMetadataInput {
     /// 绑定到该 agent 的 DDNS 配置标识，按绑定顺序保存
     /// DDNS profile identifiers bound to the agent, kept in binding order
     pub ddns_profiles: Vec<String>,
+    /// 服务端下发的可选上报间隔（秒），None 表示不下发
+    /// Optional server-pushed report interval in seconds; None omits it
+    pub report_interval_seconds: Option<u64>,
 }
 
 /// 已保存的 agent 元数据
@@ -261,6 +264,9 @@ pub struct AgentMetadata {
     /// 绑定到该 agent 的 DDNS 配置标识，按绑定顺序保存
     /// DDNS profile identifiers bound to the agent, kept in binding order
     pub ddns_profiles: Vec<String>,
+    /// 服务端下发的可选上报间隔（秒），None 表示不下发
+    /// Optional server-pushed report interval in seconds; None omits it
+    pub report_interval_seconds: Option<u64>,
     /// 最近更新时刻的 Unix 毫秒时间戳
     /// Unix timestamp in milliseconds when the metadata was last updated
     pub updated_ms: u64,
@@ -586,6 +592,7 @@ pub trait Store: Send + Sync {
             region: metadata.region.clone(),
             enable_ddns: metadata.enable_ddns,
             ddns_profiles: metadata.ddns_profiles.clone(),
+            report_interval_seconds: metadata.report_interval_seconds,
             updated_ms: 0,
         })
     }

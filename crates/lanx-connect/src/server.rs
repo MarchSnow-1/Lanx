@@ -1184,7 +1184,8 @@ fn report_ack_to_proto(report_ack: ReportAck) -> Option<Ack> {
         report_ack.server_time_ms,
         report_ack.actions,
         report_ack.actions_revision,
-    );
+    )
+    .with_report_interval(report_ack.report_interval_seconds);
     ack.validate().ok().map(|()| ack)
 }
 

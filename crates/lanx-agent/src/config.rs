@@ -94,6 +94,9 @@ pub struct Config {
     /// 两次采集之间的间隔秒数
     /// Interval in seconds between two collections
     pub interval_seconds: u64,
+    /// 是否在本地配置中显式覆写了 interval_seconds（true 时忽略服务端下发值）
+    /// Whether interval_seconds was explicitly overridden locally (ignores server push when true)
+    pub interval_override: bool,
     /// 连接层单次操作的绝对总期限秒数
     /// Absolute total deadline in seconds for one connection-layer operation
     pub timeout_seconds: u64,
@@ -309,8 +312,8 @@ struct RawConfig {
     servers: Vec<String>,
     agent_id: String,
     token: String,
-    #[serde(default = "default_interval_seconds")]
-    interval_seconds: u64,
+    #[serde(default)]
+    interval_seconds: Option<u64>,
     #[serde(default = "default_timeout_seconds")]
     timeout_seconds: u64,
     #[serde(default = "default_backoff_initial_seconds")]
@@ -337,6 +340,7 @@ struct ParsedConfig {
     agent_id: String,
     token: String,
     interval_seconds: u64,
+    interval_override: bool,
     timeout_seconds: u64,
     backoff_initial_seconds: u64,
     backoff_max_seconds: u64,
@@ -356,12 +360,6 @@ enum FileReadFailure {
     /// 文件大小超过上限
     /// File size exceeds the limit
     TooLarge,
-}
-
-/// interval_seconds 的 serde 默认值函数
-/// Serde default function for interval_seconds
-fn default_interval_seconds() -> u64 {
-    DEFAULT_INTERVAL_SECONDS
 }
 
 /// timeout_seconds 的 serde 默认值函数
@@ -579,7 +577,9 @@ fn validate_raw(raw: RawConfig) -> Result<ParsedConfig, ParseFailure> {
             rule: "must be 32 to 4096 visible ASCII characters",
         });
     }
-    if !(MIN_INTERVAL_SECONDS..=MAX_INTERVAL_SECONDS).contains(&raw.interval_seconds) {
+    let interval_override = raw.interval_seconds.is_some();
+    let interval_seconds = raw.interval_seconds.unwrap_or(DEFAULT_INTERVAL_SECONDS);
+    if !(MIN_INTERVAL_SECONDS..=MAX_INTERVAL_SECONDS).contains(&interval_seconds) {
         return Err(ParseFailure::Field {
             field: "interval_seconds",
             rule: "must be between 1 and 3600 seconds",
@@ -644,7 +644,8 @@ fn validate_raw(raw: RawConfig) -> Result<ParsedConfig, ParseFailure> {
         servers,
         agent_id: raw.agent_id,
         token: raw.token,
-        interval_seconds: raw.interval_seconds,
+        interval_seconds,
+        interval_override,
         timeout_seconds: raw.timeout_seconds,
         backoff_initial_seconds: raw.backoff_initial_seconds,
         backoff_max_seconds: raw.backoff_max_seconds,
@@ -705,6 +706,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         agent_id: parsed.agent_id,
         token: parsed.token,
         interval_seconds: parsed.interval_seconds,
+        interval_override: parsed.interval_override,
         timeout_seconds: parsed.timeout_seconds,
         backoff_initial_seconds: parsed.backoff_initial_seconds,
         backoff_max_seconds: parsed.backoff_max_seconds,
@@ -1374,6 +1376,7 @@ mod tests {
             agent_id: "example-agent-01".to_owned(),
             token: EXAMPLE_TOKEN.to_owned(),
             interval_seconds: 5,
+            interval_override: false,
             timeout_seconds: 5,
             backoff_initial_seconds: DEFAULT_BACKOFF_INITIAL_SECONDS,
             backoff_max_seconds: DEFAULT_BACKOFF_MAX_SECONDS,

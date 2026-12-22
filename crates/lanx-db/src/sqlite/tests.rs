@@ -1887,6 +1887,7 @@ fn agent_metadata_round_trip() {
         region: Some("EX".to_owned()),
         enable_ddns: true,
         ddns_profiles: vec!["ddns-example-000001".to_owned()],
+        report_interval_seconds: None,
     };
     let saved = store
         .upsert_agent_metadata("example-agent", &input)

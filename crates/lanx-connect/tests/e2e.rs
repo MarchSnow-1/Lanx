@@ -99,6 +99,7 @@ fn empty_report_ack() -> ReportAck {
         server_time_ms: 1_700_000_000_000,
         actions: Vec::new(),
         actions_revision: 0,
+        report_interval_seconds: None,
     }
 }
 
@@ -193,6 +194,7 @@ fn client_receives_actions_from_report_ack_on_http_tcp_and_ws() {
                 server_time_ms: 1_700_000_000_123,
                 actions: actions.clone(),
                 actions_revision: 42,
+                report_interval_seconds: None,
             })
         })
     };

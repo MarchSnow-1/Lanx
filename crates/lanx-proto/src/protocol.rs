@@ -29,6 +29,10 @@ pub struct Ack {
     /// Service action revision, serialized when the field exists
     #[serde(default)]
     pub actions_revision: u64,
+    /// 服务端下发的可选上报间隔（秒），未配置时省略；Agent 本地显式配置时优先本地值
+    /// Optional report interval in seconds pushed by the server; omitted when unset; local Agent config overrides it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_interval_seconds: Option<u64>,
 }
 
 impl Ack {
@@ -41,6 +45,7 @@ impl Ack {
             message: None,
             actions: Vec::new(),
             actions_revision: 0,
+            report_interval_seconds: None,
         }
     }
 
@@ -57,6 +62,7 @@ impl Ack {
             message: None,
             actions,
             actions_revision,
+            report_interval_seconds: None,
         }
     }
 
@@ -69,6 +75,7 @@ impl Ack {
             message: Some(message.into()),
             actions: Vec::new(),
             actions_revision: 0,
+            report_interval_seconds: None,
         }
     }
 
@@ -77,6 +84,13 @@ impl Ack {
     pub fn with_actions(mut self, actions: Vec<ServiceAction>, actions_revision: u64) -> Self {
         self.actions = actions;
         self.actions_revision = actions_revision;
+        self
+    }
+
+    /// 为已有确认附加可选上报间隔（秒）
+    /// Attach an optional report interval (seconds) to an existing acknowledgement
+    pub fn with_report_interval(mut self, report_interval_seconds: Option<u64>) -> Self {
+        self.report_interval_seconds = report_interval_seconds;
         self
     }
 
