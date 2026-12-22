@@ -400,6 +400,10 @@
 	}
 }
 
+::view-transition-group(root) {
+	contain: layout style;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
 	animation: none;

@@ -1,6 +1,7 @@
 // 主题切换动画辅助：未开启减轻动态效果时从切换按钮中心执行圆形扩散（View Transitions API），开启时禁用过渡实现无撕裂闪切
 // Theme transition helper: runs a circular reveal from the toggle button center via the View Transitions API unless reduce-motion is enabled, in which case it snaps instantly without element desync
 
+import { startTransition } from "react";
 import { flushSync } from "react-dom";
 
 let activeTransition: ViewTransition | null = null;
@@ -64,6 +65,14 @@ export function runThemeTransition(
 	}
 
 	const mySeq = ++transitionSeq;
+	let applied = false;
+	const commitThemeState = () => {
+		if (applied) return;
+		applied = true;
+		startTransition(() => {
+			applyTheme();
+		});
+	};
 	const rect = triggerEl?.getBoundingClientRect();
 	const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
 	const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
@@ -80,19 +89,17 @@ export function runThemeTransition(
 		root.classList.remove("theme-shrink");
 	}
 	const transition = document.startViewTransition(() => {
-		// 在捕获新快照前才禁用过渡并同步切换 html 的 light/dark 类，避免在旧快照阶段触发全量样式重算
-		// Disable transitions only when capturing the new snapshot so the old snapshot avoids a full-DOM style recalc
+		// 捕获新快照时仅切换 html 类名（CSS 变量与 dark: 立即生效），把 React 状态同步移出关键捕获帧
+		// Flip only the html class during snapshot capture (CSS vars and dark: apply immediately), keeping React re-renders off the capture frame
 		root.classList.add("theme-switching");
 		syncRootThemeClass(nextTheme);
-		flushSync(() => {
-			applyTheme();
-		});
 	});
 	activeTransition = transition;
 
 	void transition.ready
 		.then(() => {
 			if (mySeq !== transitionSeq) return;
+			commitThemeState();
 			if (typeof root.animate === "function") {
 				const clipPath = isShrinking
 					? [
@@ -120,6 +127,9 @@ export function runThemeTransition(
 
 	void transition.finished.finally(() => {
 		if (mySeq !== transitionSeq) return;
+		// 确保即便 ready 未触发，主题状态也会落盘同步
+		// Ensure theme state is always applied even if transition.ready was skipped
+		commitThemeState();
 		activeAnimation?.cancel();
 		activeAnimation = null;
 		activeTransition = null;
