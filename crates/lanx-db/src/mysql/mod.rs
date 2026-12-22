@@ -1302,7 +1302,7 @@ impl Store for MysqlStore {
             params! { "now_v" => now_v },
         )?;
         let count: i64 = tx
-            .query_first("SELECT COUNT(*) FROM admin_sessions")?
+            .query_first("SELECT COUNT(*) FROM admin_sessions FOR UPDATE")?
             .unwrap_or(0);
         let count = usize::try_from(count.max(0)).unwrap_or(usize::MAX);
         if count >= max_sessions {
@@ -1419,6 +1419,8 @@ impl MysqlStore {
         let mut conn = self.conn()?;
         let mut tx = conn.start_transaction(TxOpts::default())?;
 
+        // MySQL 的 ON DUPLICATE KEY UPDATE 从左到右求值，必须把 latest_report_ts_ms 放在最后，确保前面所有比较都读取更新前的旧时间戳
+        // MySQL evaluates ON DUPLICATE KEY UPDATE left to right; keep latest_report_ts_ms last so earlier comparisons read the pre-update value
         tx.exec_drop(
             "INSERT INTO agents (agent_id, hostname, os, arch, agent_version, first_seen_ms,
                 last_seen_ms, latest_report_ts_ms, latest_report_json)
@@ -1428,9 +1430,9 @@ impl MysqlStore {
                os = IF(VALUES(latest_report_ts_ms) >= latest_report_ts_ms, VALUES(os), os),
                arch = IF(VALUES(latest_report_ts_ms) >= latest_report_ts_ms, VALUES(arch), arch),
                agent_version = IF(VALUES(latest_report_ts_ms) >= latest_report_ts_ms, VALUES(agent_version), agent_version),
+               latest_report_json = IF(VALUES(latest_report_ts_ms) >= latest_report_ts_ms, VALUES(latest_report_json), latest_report_json),
                last_seen_ms = GREATEST(last_seen_ms, VALUES(last_seen_ms)),
-               latest_report_ts_ms = GREATEST(latest_report_ts_ms, VALUES(latest_report_ts_ms)),
-               latest_report_json = IF(VALUES(latest_report_ts_ms) >= latest_report_ts_ms, VALUES(latest_report_json), latest_report_json)",
+               latest_report_ts_ms = GREATEST(latest_report_ts_ms, VALUES(latest_report_ts_ms))",
             params! {
                 "id" => &report.agent_id,
                 "host" => &report.hostname,
