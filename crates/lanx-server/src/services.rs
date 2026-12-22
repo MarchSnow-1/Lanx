@@ -5,7 +5,8 @@
 //! The revision lives in the settings table and increases after any service target change so agents can align their local action list
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use lanx_db::{DbError, ServiceTarget, Store};
 use lanx_proto::{MAX_SERVICE_ACTIONS, ServiceAction};
@@ -13,6 +14,53 @@ use lanx_proto::{MAX_SERVICE_ACTIONS, ServiceAction};
 /// 保存服务动作修订号的设置键
 /// Settings key holding the service action revision
 pub const ACTIONS_REVISION_KEY: &str = "service_actions_revision";
+
+/// 上报热路径复用服务目标与修订号快照的内存缓存有效期
+/// Cache TTL for service targets and action revision snapshots on the report hot path
+const SERVICE_SNAPSHOT_TTL: Duration = Duration::from_secs(2);
+
+struct CachedServiceSnapshot {
+    expires_at: Instant,
+    revision: u64,
+    targets: Arc<[ServiceTarget]>,
+}
+
+/// 进程级轻量缓存，避免高并发上报反复读取 service_targets 与修订号
+/// Lightweight process-wide cache avoiding repeated reads of service_targets and revision on concurrent reports
+#[derive(Default)]
+pub struct ServiceSnapshotCache {
+    inner: RwLock<Option<CachedServiceSnapshot>>,
+}
+
+impl ServiceSnapshotCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn load(&self, store: &dyn Store) -> Result<(u64, Arc<[ServiceTarget]>), DbError> {
+        let now = Instant::now();
+        if let Some(cached) = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .filter(|entry| now < entry.expires_at)
+        {
+            return Ok((cached.revision, Arc::clone(&cached.targets)));
+        }
+        let revision = actions_revision(store)?;
+        let targets: Arc<[ServiceTarget]> = store.list_service_targets()?.into();
+        *self
+            .inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(CachedServiceSnapshot {
+            expires_at: now + SERVICE_SNAPSHOT_TTL,
+            revision,
+            targets: Arc::clone(&targets),
+        });
+        Ok((revision, targets))
+    }
+}
 
 /// 读取当前服务动作修订号，缺失或无法解析时按 0 处理
 /// Read the current service action revision, treating a missing or unparsable value as 0
@@ -61,6 +109,42 @@ pub struct AgentReportContext {
     pub actions_revision: u64,
     pub report_interval_seconds: Option<u64>,
     pub enabled_service_ids: Vec<String>,
+}
+
+/// 一次查询同时取得某 agent 适用的动作、修订号、上报间隔与启用服务 id 集合，优先复用内存快照避免重复读锁
+/// Load applicable actions, revision, report interval and enabled service ids for one agent, reusing the cached snapshot to cut read lock contention
+pub fn load_agent_report_context_cached(
+    store: &dyn Store,
+    agent_id: &str,
+    cache: &ServiceSnapshotCache,
+) -> Result<AgentReportContext, DbError> {
+    let (revision, targets) = cache.load(store)?;
+    let metadata = store.agent_metadata(agent_id)?;
+    let (group, report_interval_seconds) = metadata
+        .as_ref()
+        .map(|entry| (entry.group_name.as_deref(), entry.report_interval_seconds))
+        .unwrap_or((None, None));
+    let mut actions = Vec::new();
+    let mut enabled_service_ids = Vec::new();
+    for target in targets.iter() {
+        if !target.enabled || !service_applies(target, agent_id, group) {
+            continue;
+        }
+        enabled_service_ids.push(target.id.clone());
+        if actions.len() < MAX_SERVICE_ACTIONS {
+            let action = action_from_target(target.clone());
+            if action.validate().is_ok() {
+                actions.push(action);
+            }
+        }
+    }
+    actions.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(AgentReportContext {
+        actions,
+        actions_revision: revision,
+        report_interval_seconds,
+        enabled_service_ids,
+    })
 }
 
 /// 一次查询同时取得某 agent 适用的动作、修订号、上报间隔与启用服务 id 集合，避免重复全表扫描

@@ -202,6 +202,16 @@ impl Ingest {
         self.handle_at_with_enabled(report, server_now_ms(), Some(enabled_service_ids))
     }
 
+    /// 使用服务端当前时间与已加载的启用服务 id 列表处理已通过鉴权的上报，避免重复查库校验凭证与扫描目标
+    /// Handle an already-authenticated report with preloaded enabled service ids to avoid duplicate credential and target lookups
+    pub fn handle_authenticated_with_enabled_services(
+        &self,
+        report: &AgentReport,
+        enabled_service_ids: &[String],
+    ) -> Result<(), String> {
+        self.handle_inner(report, server_now_ms(), Some(enabled_service_ids), true)
+    }
+
     /// 使用给定时间处理一份上报，便于对限速与时间戳规则做确定性测试
     /// Handle one report at a given time so the rate limit and timestamp rules can be tested deterministically
     #[cfg(test)]
@@ -215,13 +225,23 @@ impl Ingest {
         now_ms: u64,
         preloaded_enabled: Option<&[String]>,
     ) -> Result<(), String> {
+        self.handle_inner(report, now_ms, preloaded_enabled, false)
+    }
+
+    fn handle_inner(
+        &self,
+        report: &AgentReport,
+        now_ms: u64,
+        preloaded_enabled: Option<&[String]>,
+        authenticated: bool,
+    ) -> Result<(), String> {
         if report.validate().is_err() {
             return Err(REPORT_REJECTED.to_owned());
         }
         if !timestamp_is_acceptable(report.timestamp_ms, now_ms) {
             return Err(REPORT_REJECTED.to_owned());
         }
-        if !self.knows_agent(&report.agent_id) {
+        if !authenticated && !self.knows_agent(&report.agent_id) {
             return Err(REPORT_REJECTED.to_owned());
         }
 

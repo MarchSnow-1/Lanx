@@ -28,7 +28,9 @@ use crate::files::{PermissionError, ReadError};
 use crate::files::{check_private_permissions, read_limited};
 use crate::ingest::{Ingest, IngestOptions, db_error_category, server_now_ms};
 use crate::listeners::ReportListenerManager;
+#[cfg(test)]
 use crate::services::load_agent_report_context;
+use crate::services::{ServiceSnapshotCache, load_agent_report_context_cached};
 use crate::static_files::StaticServer;
 use crate::web::{DEFAULT_TLS_RELOAD_INTERVAL_SECONDS, ReportListenAddrs, ReportTlsConfig, WebApp};
 
@@ -399,17 +401,25 @@ pub fn run() -> Result<(), StartupError> {
         config.online_retention_days,
     ));
     let offline_after_handle = web_app.offline_after_seconds_handle();
+    let service_snapshot_cache = Arc::new(ServiceSnapshotCache::new());
     let on_report: ReportFn = {
         let ingest = Arc::clone(&ingest);
         let store = Arc::clone(&store);
         let offline_after = Arc::clone(&offline_after_handle);
+        let service_cache = Arc::clone(&service_snapshot_cache);
         Arc::new(move |report| {
             ingest.set_online_window_ms(
                 offline_after
                     .load(std::sync::atomic::Ordering::Relaxed)
                     .saturating_mul(1000),
             );
-            handle_report(&ingest, store.as_ref(), report, server_now_ms())
+            handle_report_cached(
+                &ingest,
+                store.as_ref(),
+                &service_cache,
+                report,
+                server_now_ms(),
+            )
         })
     };
     let app: HttpAppFn = Arc::clone(&web_app).into_app_fn();
@@ -783,6 +793,33 @@ fn authenticate_agent(store: &Arc<dyn Store>, agent_id: &str, token: &str) -> bo
 ///
 /// Read the action list before storing the report, so a read failure stores nothing and an agent retry creates no duplicate
 /// The action list and revision come from the read instant, so admin changes made while the report is stored apply on the next report
+fn handle_report_cached(
+    ingest: &Ingest,
+    store: &dyn Store,
+    cache: &ServiceSnapshotCache,
+    report: &AgentReport,
+    server_time_ms: u64,
+) -> Result<lanx_connect::ReportAck, String> {
+    let ctx = match load_agent_report_context_cached(store, &report.agent_id, cache) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!(
+                "lanx-server: failed to read service actions ({})",
+                db_error_category(&error)
+            );
+            return Err("report rejected".to_owned());
+        }
+    };
+    ingest.handle_authenticated_with_enabled_services(report, &ctx.enabled_service_ids)?;
+    Ok(lanx_connect::ReportAck {
+        server_time_ms,
+        actions: ctx.actions,
+        actions_revision: ctx.actions_revision,
+        report_interval_seconds: ctx.report_interval_seconds,
+    })
+}
+
+#[cfg(test)]
 fn handle_report(
     ingest: &Ingest,
     store: &dyn Store,
