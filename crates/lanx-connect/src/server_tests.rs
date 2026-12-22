@@ -3,9 +3,11 @@
 
 use super::*;
 use std::io::Write;
-use std::net::Shutdown;
+use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
+
+use crate::transport::Stream;
 
 use lanx_proto::{ClientMessage, ServerMessage};
 

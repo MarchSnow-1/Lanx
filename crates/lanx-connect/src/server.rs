@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -20,7 +20,7 @@ use crate::error::ConnectError;
 use crate::frame::{self, FrameError};
 pub use crate::http::HttpResponse;
 use crate::http::{self, HeadError, RequestHead};
-use crate::transport::{ConnIo, Stream, TimedTcp, deadline_after};
+use crate::transport::{ConnIo, deadline_after};
 use crate::ws::{self, ServerHandshakeError, WsError, WsMessage, WsMessageReader};
 use crate::{
     DEFAULT_MAX_INFLIGHT_BYTES, DEFAULT_MAX_MESSAGE_BYTES, HARD_MAX_INFLIGHT_BYTES,
@@ -77,10 +77,6 @@ impl HttpRequest {
 /// HTTP app callback type handling GET and POST requests other than the health check and reports
 pub type HttpAppFn = Arc<dyn Fn(&HttpRequest) -> HttpResponse + Send + Sync>;
 
-/// 每个连接线程的栈大小（512 KiB），小于标准库默认值以控制并发内存
-/// Stack size of each connection thread (512 KiB), smaller than the standard default to bound concurrent memory
-const CONNECTION_STACK_BYTES: usize = 512 * 1024;
-
 /// 不支持的方法统一返回的 JSON 正文
 /// JSON body returned for unsupported methods
 const METHOD_NOT_ALLOWED_BODY: &str = "{\"ok\":false,\"error\":\"method_not_allowed\"}";
@@ -96,14 +92,6 @@ const MAX_FAILURES_PER_WINDOW: usize = 10;
 /// 失败限速表最多跟踪的 (IP, agent_id) 键数量
 /// Maximum number of (IP, agent_id) keys tracked by the failure limiter
 const MAX_TRACKED_AUTH_KEYS: usize = 8192;
-
-/// HTTP 401 响应后允许继续丢弃的最大请求体字节数
-/// Maximum request body bytes discarded after an HTTP 401 response
-const DRAIN_MAX_BYTES: usize = 16 * 1024;
-
-/// HTTP 401 响应后继续丢弃请求体的总时间预算
-/// Total time budget for discarding the request body after an HTTP 401 response
-const DRAIN_BUDGET: Duration = Duration::from_millis(200);
 
 /// accept 遇到文件描述符或缓冲区耗尽时的初始退避时长
 /// Initial backoff when accept runs out of file descriptors or buffers
@@ -1169,81 +1157,10 @@ fn try_acquire(shared: &Arc<ServerShared>) -> Option<ConnGuard> {
     }
 }
 
-/// 处理一条新接受的连接：从 accept 时刻起以 handshake_timeout 为绝对截止时间，TLS 端口先完成握手，再按端口类型分派
-/// Handle one newly accepted connection: the absolute deadline is handshake_timeout from the accept moment, the TLS port completes its handshake first, then dispatch by port kind
-fn handle_accepted(
-    tcp: TcpStream,
-    peer: SocketAddr,
-    shared: Arc<ServerShared>,
-    tls: Option<TlsServer>,
-    handshake_deadline: Instant,
-) {
-    let _ = tcp.set_nodelay(true);
-    let mut timed = TimedTcp::new(tcp);
-    timed.set_deadline(Some(handshake_deadline));
-    #[cfg(feature = "tls")]
-    if let Some(tls) = tls {
-        match crate::tls::accept(timed, tls.0) {
-            Ok(stream) => serve_http_only(ConnIo::new(stream), shared, peer),
-            Err(_) => return,
-        }
-        return;
-    }
-    #[cfg(not(feature = "tls"))]
-    let _ = (tls, peer);
-    #[cfg(feature = "tls")]
-    let _ = peer;
-    serve_plain_stream(ConnIo::new(Stream::plain_timed(timed)), shared, peer);
-}
-
-/// 读取连接最前面的 4 个字节，用于区分 HTTP 与 TCP 帧；对端关闭时返回 None
-/// Read the first 4 bytes of a connection to distinguish HTTP from TCP frames; returns None when the peer closes
-fn read_prefix<R: Read>(reader: &mut R) -> io::Result<Option<[u8; 4]>> {
-    let mut prefix = [0u8; 4];
-    let mut filled = 0;
-    while filled < 4 {
-        match reader.read(&mut prefix[filled..]) {
-            Ok(0) => return Ok(None),
-            Ok(read) => filled += read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(Some(prefix))
-}
-
 /// 判断前 4 字节是否可能是 TCP 帧长度前缀：不超过硬上限的声明按帧处理，其余按 HTTP 处理
 /// Decide whether the first 4 bytes can be a TCP frame length prefix: declarations within the hard limit are frames, everything else is HTTP
 fn looks_like_frame_prefix(prefix: [u8; 4]) -> bool {
     u64::from(u32::from_be_bytes(prefix)) <= HARD_MAX_MESSAGE_BYTES as u64
-}
-
-/// 处理明文连接：按前 4 字节分派到 TCP 帧或 HTTP/WebSocket
-/// Handle a plain connection: dispatch to TCP frames or HTTP/WebSocket based on the first 4 bytes
-fn serve_plain_stream(mut io: ConnIo, shared: Arc<ServerShared>, peer: SocketAddr) {
-    let prefix = match read_prefix(&mut io) {
-        Ok(Some(prefix)) => prefix,
-        _ => return,
-    };
-    if looks_like_frame_prefix(prefix) {
-        handle_tcp(io, prefix, shared, peer);
-    } else {
-        handle_http(io, &prefix, shared, peer, false);
-    }
-}
-
-/// 处理 TLS 连接：TLS 端口只接受 HTTP 请求与 WebSocket 升级，其它前缀直接断开
-/// Handle a TLS connection: the TLS port accepts only HTTP requests and WebSocket upgrades and closes on other prefixes
-#[cfg(feature = "tls")]
-fn serve_http_only(mut io: ConnIo, shared: Arc<ServerShared>, peer: SocketAddr) {
-    let prefix = match read_prefix(&mut io) {
-        Ok(Some(prefix)) => prefix,
-        _ => return,
-    };
-    if looks_like_frame_prefix(prefix) {
-        return;
-    }
-    handle_http(io, &prefix, shared, peer, true);
 }
 
 /// 写入通用 JSON 错误响应，错误体只含静态文案和当前时间
@@ -1257,344 +1174,6 @@ fn write_ack_error<W: Write>(
     let ack = Ack::err(now_ms(), message);
     let body = serde_json::to_vec(&ack).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
     http::write_http_response(writer, status, &body, extra_headers)
-}
-
-/// 处理一个已解析的 HTTP 请求：健康检查、方法/路径路由、WebSocket 升级、鉴权上报或交给 HTTP App
-/// Handle one parsed HTTP request: health check, method/path routing, WebSocket upgrade, authenticated reporting or the HTTP app
-fn handle_http(
-    mut io: ConnIo,
-    prefix: &[u8; 4],
-    shared: Arc<ServerShared>,
-    peer: SocketAddr,
-    is_tls: bool,
-) {
-    let head = match http::read_head(&mut io, prefix, MAX_HTTP_HEADER_BYTES) {
-        Ok(head) => head,
-        Err(HeadError::TooLarge) => {
-            io.set_deadline(Some(deadline_after(shared.options.handshake_timeout)));
-            let _ = write_ack_error(&mut io, 431, "request header fields too large", &[]);
-            return;
-        }
-        Err(_) => return,
-    };
-    let request = match http::parse_request_head(&head) {
-        Ok(request) => request,
-        Err(http::ParseError::VersionNotSupported) => {
-            io.set_deadline(Some(deadline_after(shared.options.handshake_timeout)));
-            let _ = write_ack_error(&mut io, 505, "http version not supported", &[]);
-            return;
-        }
-        Err(_) => {
-            io.set_deadline(Some(deadline_after(shared.options.handshake_timeout)));
-            let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            return;
-        }
-    };
-    let is_ws_upgrade =
-        request.method == "GET" && request.headers.contains_token("upgrade", "websocket");
-    if !is_ws_upgrade {
-        // 请求头已在握手截止时间内读完，后续普通 HTTP 响应与正文读取从新阶段重新计时
-        // Headers have been read within the handshake deadline; later plain HTTP responses and body reads start a new timing stage
-        io.set_deadline(Some(deadline_after(shared.options.handshake_timeout)));
-    }
-    for name in [
-        "authorization",
-        AGENT_ID_HEADER,
-        "content-length",
-        "host",
-        "upgrade",
-        "connection",
-    ] {
-        if request.headers.count(name) > 1 {
-            let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            return;
-        }
-    }
-    if request.headers.count("host") != 1 {
-        let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-        return;
-    }
-    if request.headers.count("transfer-encoding") > 0 {
-        let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-        return;
-    }
-    let content_length_count = request.headers.count("content-length");
-    let content_length = if content_length_count == 0 {
-        0
-    } else {
-        let Some(value) = request.headers.first("content-length") else {
-            let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            return;
-        };
-        match http::parse_content_length(value) {
-            Some(length) => length,
-            None => {
-                let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-                return;
-            }
-        }
-    };
-    if content_length > shared.options.max_message_bytes as u64 {
-        let _ = write_ack_error(&mut io, 413, "payload too large", &[]);
-        return;
-    }
-    if is_ws_upgrade {
-        handle_ws_upgrade(io, &request, shared, peer);
-        return;
-    }
-    if request.path == HEALTH_PATH {
-        if request.query.is_some() {
-            let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            return;
-        }
-        if request.method != "GET" {
-            let _ = write_ack_error(&mut io, 405, "method not allowed", &[("Allow", "GET")]);
-            return;
-        }
-        if content_length != 0 {
-            let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            return;
-        }
-        let _ = http::write_http_response(&mut io, 200, http::HEALTH_BODY.as_bytes(), &[]);
-        return;
-    }
-    if request.path == REPORT_PATH {
-        if request.query.is_some() {
-            let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            return;
-        }
-        if request.method != "POST" {
-            let _ = write_ack_error(&mut io, 405, "method not allowed", &[("Allow", "POST")]);
-            return;
-        }
-        handle_http_report(
-            &mut io,
-            &request,
-            content_length,
-            content_length_count,
-            &shared,
-            peer,
-        );
-        return;
-    }
-    match shared.app.as_ref() {
-        Some(app)
-            if request.method == "GET"
-                || request.method == "POST"
-                || request.method == "DELETE" =>
-        {
-            handle_http_app(
-                &mut io,
-                &request,
-                content_length,
-                &shared,
-                peer,
-                is_tls,
-                app,
-            );
-        }
-        Some(_) => {
-            let _ = http::write_http_response(
-                &mut io,
-                405,
-                METHOD_NOT_ALLOWED_BODY.as_bytes(),
-                &[("Allow", "GET, POST, DELETE")],
-            );
-        }
-        None => {
-            // 未配置 app 时保持旧行为：带查询串的未知路由按格式错误返回 400
-            // Without an app the legacy behavior is kept: unknown routes with a query string return 400 as a format error
-            if request.query.is_some() {
-                let _ = write_ack_error(&mut io, 400, "bad request", &[]);
-            } else {
-                let _ = write_ack_error(&mut io, 404, "not found", &[]);
-            }
-        }
-    }
-}
-
-/// 读取 HTTP App 请求正文并在途预算守卫下调用 app、写出响应
-/// Read the HTTP app request body, call the app while holding the in-flight budget guard and write the response
-fn handle_http_app(
-    io: &mut ConnIo,
-    request: &RequestHead,
-    content_length: u64,
-    shared: &Arc<ServerShared>,
-    peer: SocketAddr,
-    is_tls: bool,
-    app: &HttpAppFn,
-) {
-    if request.method == "GET" && content_length != 0 {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 400, "bad request", &[]);
-        return;
-    }
-    let Ok(length) = usize::try_from(content_length) else {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 413, "payload too large", &[]);
-        return;
-    };
-    // 单个请求正文从开始读取起的 idle_timeout 内必须完成，预算守卫覆盖读取、调用 app 与写响应
-    // One request body must complete within idle_timeout from the start of reading; the budget guard covers reading, the app call and writing the response
-    io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-    let Some(guard) = reserve_for(length, &shared.budget) else {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 503, "server busy", &[]);
-        // 预算不足时写完 503 后按有界预算丢弃剩余请求体，降低直接关闭触发 RST 的概率
-        // After writing the 503 on an insufficient budget, discard the remaining request body within a bounded budget to reduce the chance of an RST from closing immediately
-        drain_request_body(io, content_length);
-        return;
-    };
-    let mut body = vec![0u8; length];
-    if length > 0 && io.read_exact(&mut body).is_err() {
-        return;
-    }
-    let http_request = HttpRequest {
-        method: request.method.clone(),
-        path: request.path.clone(),
-        query: request.query.clone(),
-        headers: request
-            .headers
-            .entries()
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect(),
-        body,
-        peer,
-        is_tls,
-    };
-    let response = (app)(&http_request);
-    io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-    // 响应按值交给写出函数，释放回调在响应写完或写失败后随响应释放
-    // Hand the response to the writer by value; the release callback drops with the response after the write finishes or fails
-    let _ = http::write_app_response(io, response);
-    drop(guard);
-}
-
-/// 认证失败后写出并刷新完整 401 响应，再在预算内丢弃少量请求体后关闭
-/// After an authentication failure, write and flush the complete 401 response, then discard a bounded amount of request body before closing
-fn finish_http_unauthorized(io: &mut ConnIo, declared_length: u64) {
-    let _ = write_ack_error(io, 401, "unauthorized", &[]);
-    drain_request_body(io, declared_length);
-}
-
-/// 在 16 KiB 与 200 ms 预算内丢弃请求体，降低直接关闭触发 RST 导致 401 不可达的概率
-/// Discard the request body within a 16 KiB and 200 ms budget to reduce the chance that closing immediately sends an RST that makes the 401 unreachable
-fn drain_request_body(io: &mut ConnIo, declared_length: u64) {
-    if declared_length == 0 {
-        return;
-    }
-    let target =
-        usize::try_from(declared_length.min(DRAIN_MAX_BYTES as u64)).unwrap_or(DRAIN_MAX_BYTES);
-    io.set_deadline(Some(deadline_after(DRAIN_BUDGET)));
-    let mut remaining = target;
-    let mut buffer = [0u8; 4096];
-    while remaining > 0 {
-        let want = remaining.min(buffer.len());
-        match io.read(&mut buffer[..want]) {
-            Ok(0) => break,
-            Ok(read) => remaining -= read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        }
-    }
-}
-
-/// 在 HTTP 上报路径上先鉴权再读正文：校验鉴权头与 agent 头，读取并验证正文后转交上报回调
-/// On the HTTP report path, authenticate before reading the body: validate the auth and agent headers, read and validate the body, then hand it to the report callback
-fn handle_http_report(
-    io: &mut ConnIo,
-    request: &RequestHead,
-    content_length: u64,
-    content_length_count: usize,
-    shared: &Arc<ServerShared>,
-    peer: SocketAddr,
-) {
-    let authorization: Vec<&str> = request.headers.values("authorization").collect();
-    let agent_ids: Vec<&str> = request.headers.values(AGENT_ID_HEADER).collect();
-    let agent_id = match agent_ids.as_slice() {
-        [single] if lanx_proto::is_valid_agent_id(single) => *single,
-        _ => {
-            finish_http_unauthorized(io, content_length);
-            return;
-        }
-    };
-    let token = match authorization.as_slice() {
-        [single] => lanx_proto::parse_bearer_header_value(single)
-            .filter(|token| lanx_proto::is_valid_token(token)),
-        _ => None,
-    };
-    let authenticated = match token {
-        Some(token) => authenticate(shared, peer.ip(), agent_id, token),
-        None => {
-            shared.limiter.reject(peer.ip(), agent_id);
-            false
-        }
-    };
-    if !authenticated {
-        finish_http_unauthorized(io, content_length);
-        return;
-    }
-    if content_length_count == 0 {
-        let _ = write_ack_error(io, 411, "length required", &[]);
-        return;
-    }
-    let Ok(length) = usize::try_from(content_length) else {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 413, "payload too large", &[]);
-        return;
-    };
-    // 单个 HTTP 正文从开始读取起的 idle_timeout 内必须完成，期间不重置期限
-    // One HTTP body must complete within idle_timeout from the start of reading without resetting the deadline during the read
-    io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-    let Some(_guard) = reserve_for(length, &shared.budget) else {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 503, "server busy", &[]);
-        // 预算不足时写完 503 后按有界预算丢弃剩余请求体，降低直接关闭触发 RST 的概率
-        // After writing the 503 on an insufficient budget, discard the remaining request body within a bounded budget to reduce the chance of an RST from closing immediately
-        drain_request_body(io, content_length);
-        return;
-    };
-    let mut body = vec![0u8; length];
-    if length > 0 && io.read_exact(&mut body).is_err() {
-        return;
-    }
-    let report: AgentReport = match serde_json::from_slice(&body) {
-        Ok(report) => report,
-        Err(_) => {
-            io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-            let _ = write_ack_error(io, 400, "bad request", &[]);
-            return;
-        }
-    };
-    if report.validate().is_err() {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 400, "report rejected", &[]);
-        return;
-    }
-    if report.agent_id != agent_id {
-        io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-        let _ = write_ack_error(io, 400, "report rejected", &[]);
-        return;
-    }
-    match (shared.on_report)(&report) {
-        Ok(report_ack) => {
-            io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-            match report_ack_to_proto(report_ack) {
-                Some(ack) => {
-                    let body =
-                        serde_json::to_vec(&ack).unwrap_or_else(|_| b"{\"ok\":false}".to_vec());
-                    let _ = http::write_http_response(io, 200, &body, &[]);
-                }
-                None => {
-                    let _ = write_ack_error(io, 500, "report rejected", &[]);
-                }
-            }
-        }
-        Err(_) => {
-            io.set_deadline(Some(deadline_after(shared.options.idle_timeout)));
-            let _ = write_ack_error(io, 500, "report rejected", &[]);
-        }
-    }
 }
 
 /// 完成 WebSocket 握手并在同一连接上处理后续消息

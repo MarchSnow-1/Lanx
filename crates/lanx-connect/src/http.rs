@@ -588,6 +588,7 @@ impl HttpResponse {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn write_app_response<W: Write>(
     writer: &mut W,
     response: HttpResponse,

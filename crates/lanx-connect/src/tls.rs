@@ -11,7 +11,7 @@ use rustls::pki_types::ServerName;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use rustls::{
-    ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection, StreamOwned,
+    ClientConfig, ClientConnection, RootCertStore, ServerConfig, StreamOwned,
 };
 
 use crate::error::ConnectError;
@@ -314,27 +314,6 @@ pub(crate) fn connect(
         }
     }
     Ok(Stream::tls_client(stream))
-}
-
-/// 在已设置绝对截止时间的 TCP 流上完成服务端 TLS 握手
-/// Complete the server TLS handshake over a TCP stream that already carries an absolute deadline
-pub(crate) fn accept(tcp: TimedTcp, config: Arc<ServerConfig>) -> Result<Stream, ConnectError> {
-    let connection =
-        ServerConnection::new(config).map_err(|_| ConnectError::Tls("tls server setup failed"))?;
-    let mut stream = StreamOwned::new(connection, tcp);
-    loop {
-        if !stream.conn.is_handshaking() {
-            break;
-        }
-        let (read, written) = stream
-            .conn
-            .complete_io(&mut stream.sock)
-            .map_err(handshake_error)?;
-        if read == 0 && written == 0 && stream.conn.is_handshaking() {
-            return Err(ConnectError::Tls("tls handshake made no progress"));
-        }
-    }
-    Ok(Stream::tls_server(stream))
 }
 
 /// 把握手错误归为超时或通用 TLS 失败，不转发底层细节
