@@ -3,6 +3,15 @@
 
 /// 当前 schema 版本，存放于 `PRAGMA user_version`
 /// Current schema version, stored in `PRAGMA user_version`
+///
+/// Schema 版本与发布版本对应关系（按首个包含该变更的 tag 标注）：
+/// Schema version to release mapping (by first tag containing the change):
+/// - v1 (v1.0.0): 初始表结构（INITIAL_SCHEMA）
+/// - v2 (v1.1.0): `ddns_profiles` 增加 IP 来源网卡与通知列
+/// - v3 (v1.2.0): `ddns_profiles` 拆分为成功/失败独立通知组
+/// - v4 (v1.2.0): `agent_metadata` 增加 `public_note`
+/// - v5 (v1.2.0): `ddns_profiles` 增加 `ipv4_match` / `ipv6_match`
+/// - v6 (v1.2.6-beta1): 新增 `server_downtime_periods` 停机无数据表
 pub(super) const SCHEMA_VERSION: i32 = 6;
 
 /// 初始 schema，使用 IF NOT EXISTS 以便在表已存在时也能安全执行
@@ -182,8 +191,8 @@ CREATE TABLE IF NOT EXISTS server_downtime_periods (
 );
 "#;
 
-/// v1 升级到 v2：为 ddns_profiles 补充 IP 来源网卡与通知配置列
-/// Upgrade v1 to v2: add IP source interface and notification columns to ddns_profiles
+/// v1 -> v2 (v1.1.0)：为 ddns_profiles 补充 IP 来源网卡与通知配置列
+/// Upgrade v1 to v2 (v1.1.0): add IP source interface and notification columns to ddns_profiles
 pub(super) const MIGRATION_V2: &str = r#"
 ALTER TABLE ddns_profiles ADD COLUMN ipv4_source TEXT NOT NULL DEFAULT 'egress';
 ALTER TABLE ddns_profiles ADD COLUMN ipv4_interface TEXT NOT NULL DEFAULT '';
@@ -194,8 +203,8 @@ ALTER TABLE ddns_profiles ADD COLUMN notify_on_success INTEGER NOT NULL DEFAULT 
 ALTER TABLE ddns_profiles ADD COLUMN notify_on_failure INTEGER NOT NULL DEFAULT 1;
 "#;
 
-/// v2 升级到 v3：把统一通知组与成功/失败开关迁移为独立的成功与失败通知组
-/// Upgrade v2 to v3: migrate the shared notification group and success/failure switches into separate success and failure groups
+/// v2 -> v3 (v1.2.0)：把统一通知组与成功/失败开关迁移为独立的成功与失败通知组
+/// Upgrade v2 to v3 (v1.2.0): migrate the shared notification group and success/failure switches into separate success and failure groups
 pub(super) const MIGRATION_V3: &str = r#"
 ALTER TABLE ddns_profiles ADD COLUMN notify_success_group_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE ddns_profiles ADD COLUMN notify_failure_group_id TEXT NOT NULL DEFAULT '';
@@ -206,21 +215,21 @@ ALTER TABLE ddns_profiles DROP COLUMN notify_on_failure;
 ALTER TABLE ddns_profiles DROP COLUMN notification_group_id;
 "#;
 
-/// v3 升级到 v4：为 agent 元数据补充公开备注
-/// Upgrade v3 to v4: add a public note to agent metadata
+/// v3 -> v4 (v1.2.0)：为 agent 元数据补充公开备注
+/// Upgrade v3 to v4 (v1.2.0): add a public note to agent metadata
 pub(super) const MIGRATION_V4: &str = r#"
 ALTER TABLE agent_metadata ADD COLUMN public_note TEXT;
 "#;
 
-/// v4 升级到 v5：为 DDNS 配置补充 IPv4 与 IPv6 地址匹配规则
-/// Upgrade v4 to v5: add IPv4 and IPv6 address match rules to DDNS profiles
+/// v4 -> v5 (v1.2.0)：为 DDNS 配置补充 IPv4 与 IPv6 地址匹配规则
+/// Upgrade v4 to v5 (v1.2.0): add IPv4 and IPv6 address match rules to DDNS profiles
 pub(super) const MIGRATION_V5: &str = r#"
 ALTER TABLE ddns_profiles ADD COLUMN ipv4_match TEXT NOT NULL DEFAULT '';
 ALTER TABLE ddns_profiles ADD COLUMN ipv6_match TEXT NOT NULL DEFAULT '';
 "#;
 
-/// v5 升级到 v6：记录服务端优雅关闭/重启停机时段，避免计入在线 SLA 离线分母
-/// Upgrade v5 to v6: record server graceful shutdown/restart downtime periods so they are excluded from SLA offline time
+/// v5 -> v6 (v1.2.6-beta1)：记录服务端优雅关闭/重启停机时段，避免计入在线 SLA 离线分母
+/// Upgrade v5 to v6 (v1.2.6-beta1): record server graceful shutdown/restart downtime periods so they are excluded from SLA offline time
 pub(super) const MIGRATION_V6: &str = r#"
 CREATE TABLE IF NOT EXISTS server_downtime_periods (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
