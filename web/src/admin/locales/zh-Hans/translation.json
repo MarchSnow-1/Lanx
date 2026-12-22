@@ -156,7 +156,6 @@
 		"NotProvided": "Lanx 暂不支持该功能",
 		"Offline": "离线",
 		"OfflineAfterSeconds": "离线等待期（秒）",
-		"OfflineAfterSecondsHint": "连续多久未收到有效汇报才判定为离线（5–3600 秒，默认 180 秒）",
 		"OfflineMissedReports": "离线连续漏报次数",
 		"OfflineMissedReportsHint": "连续多少个预期上报周期未收到有效汇报才判定为离线（2–20 次，默认 3 次），自动随动态上报间隔缩放",
 		"Online": "在线",

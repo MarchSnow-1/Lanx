@@ -156,7 +156,6 @@
 		"NotProvided": "Lanx 暫不支援該功能",
 		"Offline": "離線",
 		"OfflineAfterSeconds": "離線等待期（秒）",
-		"OfflineAfterSecondsHint": "連續多久未收到有效回報才判定為離線（5–3600 秒，預設 180 秒）",
 		"OfflineMissedReports": "離線連續漏報次數",
 		"OfflineMissedReportsHint": "連續多少個預期上報週期未收到有效回報才判定為離線（2–20 次，預設 3 次），自動隨動態上報間隔縮放",
 		"Online": "在線",

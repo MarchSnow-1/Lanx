@@ -156,7 +156,6 @@
 		"NotProvided": "Lanx ではまだこの機能はサポートされていません",
 		"Offline": "オフライン",
 		"OfflineAfterSeconds": "オフライン猶予期間（秒）",
-		"OfflineAfterSecondsHint": "有効な報告がない場合にオフラインと判定するまでの時間（5–3600 秒、デフォルト 180 秒）",
 		"OfflineMissedReports": "オフライン判定の連続未報告回数",
 		"OfflineMissedReportsHint": "連続して何回報告が欠落したらオフラインと判定するか（2–20 回、デフォルト 3 回）。動的な報告間隔に合わせて自動調整されます",
 		"Online": "オンライン",

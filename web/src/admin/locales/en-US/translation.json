@@ -156,7 +156,6 @@
 		"NotProvided": "This feature is not supported by Lanx yet",
 		"Offline": "Offline",
 		"OfflineAfterSeconds": "Offline grace period (seconds)",
-		"OfflineAfterSecondsHint": "How long without a valid report before marking an agent offline (5–3600s, default 180s)",
 		"OfflineMissedReports": "Consecutive missed reports for offline",
 		"OfflineMissedReportsHint": "How many consecutive expected report cycles may be missed before marking an agent offline (2–20, default 3); scales automatically with the adaptive report interval",
 		"Online": "Online",
