@@ -1,0 +1,67 @@
+name: Retry macOS Runner Timeout
+
+on:
+  workflow_run:
+    workflows: ["Build Release"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry-if-runner-timeout:
+    # 只在未通过且仍在自动重试上限内时检查，避免真失败无限循环
+    # Only inspect non-success runs within the retry cap to avoid infinite loops on real failures
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt <= 2
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun failed jobs when macOS runner failed to allocate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runId = context.payload.workflow_run.id;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const attempt = context.payload.workflow_run.run_attempt;
+
+            const { data } = await github.rest.actions.listJobsForWorkflowRunAttempt({
+              owner,
+              repo,
+              run_id: runId,
+              attempt_number: attempt,
+              per_page: 100,
+            });
+
+            // 仅在 package-macos 一个 step 都未执行就被取消（排队分配不到机器超时）时自动重跑
+            // Only rerun when package-macos was cancelled with zero executed steps (runner allocation timeout)
+            const macosTimedOut = data.jobs.some(
+              (job) =>
+                job.name === 'package-macos' &&
+                job.conclusion === 'cancelled' &&
+                (!job.steps || job.steps.length === 0)
+            );
+
+            if (!macosTimedOut) {
+              core.info(`Run ${runId} (attempt ${attempt}): package-macos did not hit runner allocation timeout; skipping rerun.`);
+              return;
+            }
+
+            // 存在其他真实失败的构建任务时不自动重试，避免掩盖代码或环境错误
+            // Do not auto-rerun when another job actually failed, to avoid masking code or build errors
+            const hasOtherFailure = data.jobs.some(
+              (job) => job.name !== 'package-macos' && job.conclusion === 'failure'
+            );
+
+            if (hasOtherFailure) {
+              core.info(`Run ${runId} (attempt ${attempt}): another job failed; skipping auto-rerun.`);
+              return;
+            }
+
+            core.info(`Run ${runId} (attempt ${attempt}): package-macos timed out waiting for a runner; triggering rerun-failed-jobs.`);
+            await github.rest.actions.reRunWorkflowFailedJobs({
+              owner,
+              repo,
+              run_id: runId,
+            });
