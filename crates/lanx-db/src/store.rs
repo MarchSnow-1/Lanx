@@ -562,6 +562,19 @@ pub trait Store: Send + Sync {
         Ok(0)
     }
 
+    /// 查询单个 agent 的元数据，不存在时返回 None
+    /// 默认实现回退到 `list_agent_metadata`，具体后端应覆写为按主键点查
+    ///
+    /// Fetch metadata for one agent, returning None when absent
+    /// The default implementation falls back to `list_agent_metadata`; backends should override it with a primary-key lookup
+    fn agent_metadata(&self, agent_id: &str) -> Result<Option<AgentMetadata>> {
+        Ok(self
+            .list_agent_metadata()?
+            .into_iter()
+            .find(|(id, _)| id == agent_id)
+            .map(|(_, metadata)| metadata))
+    }
+
     /// 列出全部 agent 元数据，按 agent_id 升序
     /// 默认实现返回空列表，供不保存元数据的测试 mock 使用
     ///

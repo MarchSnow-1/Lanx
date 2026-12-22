@@ -70,11 +70,10 @@ pub fn load_agent_report_context(
     agent_id: &str,
 ) -> Result<AgentReportContext, DbError> {
     let revision = actions_revision(store)?;
-    let metadata = store.list_agent_metadata()?;
+    let metadata = store.agent_metadata(agent_id)?;
     let (group, report_interval_seconds) = metadata
-        .iter()
-        .find(|(id, _)| id == agent_id)
-        .map(|(_, entry)| (entry.group_name.as_deref(), entry.report_interval_seconds))
+        .as_ref()
+        .map(|entry| (entry.group_name.as_deref(), entry.report_interval_seconds))
         .unwrap_or((None, None));
     let targets = store.list_service_targets()?;
     let mut actions = Vec::new();

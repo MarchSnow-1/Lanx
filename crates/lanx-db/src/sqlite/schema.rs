@@ -565,6 +565,15 @@ pub(super) const PRUNE_SERVICE_RESULTS: &str = "DELETE FROM service_results WHER
 pub(super) const DELETE_AGENT_SERVICE_RESULTS: &str =
     "DELETE FROM service_results WHERE agent_id = ?1";
 
+/// 按主键查询单个 agent 元数据
+/// Fetch metadata for one agent by primary key
+pub(super) const SELECT_AGENT_METADATA: &str = r#"
+SELECT agent_id, display_name, tags_json, group_name, display_index, hide_for_guest,
+       note, public_note, updated_ms, region, enable_ddns, ddns_profiles_json,
+       report_interval_seconds
+FROM agent_metadata WHERE agent_id = ?1
+"#;
+
 /// 按 agent_id 升序列出全部 agent 元数据
 /// List all agent metadata in ascending agent_id order
 pub(super) const LIST_AGENT_METADATA: &str = r#"

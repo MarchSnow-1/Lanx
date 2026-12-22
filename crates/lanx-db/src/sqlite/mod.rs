@@ -489,6 +489,11 @@ impl Store for SqliteStore {
         services::prune_results(&connection, before_ms)
     }
 
+    fn agent_metadata(&self, agent_id: &str) -> Result<Option<AgentMetadata>> {
+        let connection = self.lock()?;
+        preferences::get_metadata(&connection, agent_id)
+    }
+
     fn list_agent_metadata(&self) -> Result<Vec<(String, AgentMetadata)>> {
         let connection = self.lock()?;
         preferences::list_metadata(&connection)

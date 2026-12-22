@@ -9,6 +9,20 @@ use crate::error::{DbError, Result};
 use crate::sqlite::schema;
 use crate::store::{AgentMetadata, AgentMetadataInput};
 
+/// 按主键查询单个 agent 的元数据，不存在时返回 None
+/// Fetch metadata for one agent by primary key, returning None when absent
+pub(super) fn get_metadata(
+    connection: &Connection,
+    agent_id: &str,
+) -> Result<Option<AgentMetadata>> {
+    let mut statement = connection.prepare_cached(schema::SELECT_AGENT_METADATA)?;
+    let mut rows = statement.query([agent_id])?;
+    match rows.next()? {
+        Some(row) => Ok(Some(read_metadata(row)?)),
+        None => Ok(None),
+    }
+}
+
 /// 按 agent_id 升序列出全部元数据
 /// List all metadata in ascending agent_id order
 pub(super) fn list_metadata(connection: &Connection) -> Result<Vec<(String, AgentMetadata)>> {
