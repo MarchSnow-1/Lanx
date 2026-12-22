@@ -1639,6 +1639,7 @@ write_server_config() {
     chown "${_run_user}:${_run_group}" "$_cfg_path" 2>/dev/null || true
     chmod 0600 "$_cfg_path" || die "无法设置配置权限 0600：${_cfg_path}" "failed to chmod 0600 ${_cfg_path}"
     say '请立即保存上方打印的管理员用户名与密码（密码仅显示一次）' 'save the admin username and password printed above immediately (shown only once)'
+    say '首次启动会自动将管理员密码哈希迁移入库，并从可写的 server.toml 中移除 password_hash；忘记密码可执行：lanx-server --reset-password --username <用户名>' 'on first start the admin password hash is migrated into the database and removed from writable server.toml; to reset later run: lanx-server --reset-password --username <USER>'
 }
 
 write_agent_config() {

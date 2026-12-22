@@ -452,6 +452,7 @@ try {
             Fail ("lanx-server --init-config did not create the configuration file: " + $Config)
         }
         Write-Info ("save the admin username and password printed above immediately; the password is shown only once")
+        Write-Info ("on first start the admin password hash is migrated into the database and removed from writable server.toml; to reset later run: lanx-server.exe --reset-password --username <USER>")
         if ($serverConfigExplicit) {
             Write-Info ("start with LANX_CONFIG set: `$env:LANX_CONFIG = '" + $Config + "'; & '" + $binPath + "'")
         } else {
