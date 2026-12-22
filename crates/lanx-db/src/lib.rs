@@ -10,12 +10,16 @@
 
 mod dsn;
 mod error;
+#[cfg(feature = "mysql")]
+mod mysql;
 mod registry;
 #[cfg(feature = "sqlite")]
 mod sqlite;
 mod store;
 
 pub use error::{DbError, Result};
+#[cfg(feature = "mysql")]
+pub use mysql::MysqlDriver;
 pub use registry::Registry;
 #[cfg(feature = "sqlite")]
 pub use sqlite::SqliteDriver;

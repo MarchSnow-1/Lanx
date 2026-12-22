@@ -9,9 +9,11 @@ authors.workspace = true
 [features]
 default = ["sqlite"]
 sqlite = ["dep:rusqlite"]
+mysql = ["dep:mysql"]
 
 [dependencies]
 lanx-proto = { workspace = true }
 serde_json = { workspace = true }
 rusqlite = { workspace = true, optional = true }
+mysql = { workspace = true, optional = true }
 

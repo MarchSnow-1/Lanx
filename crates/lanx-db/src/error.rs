@@ -75,6 +75,10 @@ pub enum DbError {
     /// Error returned by the SQLite driver
     #[cfg(feature = "sqlite")]
     Sqlite(rusqlite::Error),
+    /// MySQL 驱动返回的错误
+    /// Error returned by the MySQL driver
+    #[cfg(feature = "mysql")]
+    Mysql(mysql::Error),
 }
 
 /// 数据库层结果别名
@@ -114,6 +118,8 @@ impl fmt::Display for DbError {
             Self::LockPoisoned => write!(f, "database lock is poisoned"),
             #[cfg(feature = "sqlite")]
             Self::Sqlite(error) => write!(f, "sqlite error: {error}"),
+            #[cfg(feature = "mysql")]
+            Self::Mysql(error) => write!(f, "mysql error: {error}"),
         }
     }
 }
@@ -125,6 +131,8 @@ impl std::error::Error for DbError {
             Self::Json(error) => Some(error),
             #[cfg(feature = "sqlite")]
             Self::Sqlite(error) => Some(error),
+            #[cfg(feature = "mysql")]
+            Self::Mysql(error) => Some(error),
             _ => None,
         }
     }
@@ -140,5 +148,12 @@ impl From<serde_json::Error> for DbError {
 impl From<rusqlite::Error> for DbError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Sqlite(error)
+    }
+}
+
+#[cfg(feature = "mysql")]
+impl From<mysql::Error> for DbError {
+    fn from(error: mysql::Error) -> Self {
+        Self::Mysql(error)
     }
 }

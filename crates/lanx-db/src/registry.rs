@@ -11,7 +11,7 @@ use crate::store::{Driver, Store};
 
 /// 内置驱动使用的 scheme 名称，特性关闭时仍保留以便错误信息说明驱动未启用
 /// Scheme names used by builtin drivers; kept when a feature is off so errors can say the driver is not enabled
-const BUILTIN_SCHEMES: &[&str] = &["sqlite"];
+const BUILTIN_SCHEMES: &[&str] = &["sqlite", "mysql"];
 
 /// 按 scheme 分发 DSN 的驱动集合
 /// Collection of drivers that dispatches DSNs by scheme
@@ -35,6 +35,8 @@ impl Registry {
     fn register_builtin(&mut self) {
         #[cfg(feature = "sqlite")]
         self.register(Arc::new(crate::sqlite::SqliteDriver));
+        #[cfg(feature = "mysql")]
+        self.register(Arc::new(crate::mysql::MysqlDriver));
     }
 
     /// 注册驱动，同 scheme 的旧驱动会被替换
