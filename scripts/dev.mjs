@@ -657,9 +657,43 @@ async function main() {
           stdio: ['ignore', 'pipe', 'pipe'],
           shell: false,
         });
+    let wslAgentInfo = null;
+    const quickLoginUrl = `${base}/api/v1/dev/quick-login?u=${encodeURIComponent(adminUsername)}&p=${encodeURIComponent(password)}&next=/admin`;
+    const printDevSummary = () => {
+      console.log('');
+      console.log(`[dev] Web UI:         ${base}/`);
+      console.log(`[dev] Admin console:  ${base}/admin`);
+      console.log(`[dev] Web watch:      enabled (rebuilds web/dist on change without rebuilding Rust)`);
+      console.log(`[dev] Admin login:    username=${adminUsername} password=${password}`);
+      console.log(`[dev] Quick login:    ${quickLoginUrl}`);
+      console.log(`[dev] Host agent:     ${hostAgentInfo.agentId}`);
+      if (wslDistro && wslAgentInfo) {
+        console.log(`[dev] WSL agent:      ${wslAgentInfo.agentId} (distro ${wslDistro})`);
+      }
+      console.log('[dev] Press Ctrl+C to stop the server and agents');
+      console.log('');
+    };
+
+    let summaryShown = false;
     webWatcher.stdout?.on('data', (chunk) => {
       for (const line of chunk.toString('utf8').split(/\r?\n/u)) {
-        if (line.trim()) console.log(`[web-watch] ${line}`);
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        // 过滤 Vite 刷屏的构建产物明细行，只保留状态与耗时；重建完成后把连接信息重新置底
+        // Suppress verbose Vite asset listing lines; reprint the dev summary after rebuilds so it stays at the bottom
+        if (
+          /^dist\//u.test(trimmed) ||
+          trimmed === 'transforming...' ||
+          trimmed === 'rendering chunks...' ||
+          trimmed === 'computing gzip size...' ||
+          /^\u2713 \d+ modules transformed\.$/u.test(trimmed)
+        ) {
+          continue;
+        }
+        console.log(`[web-watch] ${trimmed}`);
+        if (summaryShown && /^built in /u.test(trimmed)) {
+          printDevSummary();
+        }
       }
     });
     webWatcher.stderr?.on('data', (chunk) => {
@@ -674,16 +708,8 @@ async function main() {
       }
     });
 
-    console.log('');
-    console.log(`[dev] Web UI:         ${base}/`);
-    console.log(`[dev] Admin console:  ${base}/admin`);
-    console.log(`[dev] Web watch:      enabled (rebuilds web/dist on change without rebuilding Rust)`);
-    console.log(`[dev] Admin login:    username=${adminUsername} password=${password}`);
-    const quickLoginUrl = `${base}/api/v1/dev/quick-login?u=${encodeURIComponent(adminUsername)}&p=${encodeURIComponent(password)}&next=/admin`;
-    console.log(`[dev] Quick login:    ${quickLoginUrl}`);
-    console.log(`[dev] Host agent:     ${hostAgentInfo.agentId}`);
     if (wslDistro) {
-      const wslAgentInfo = await createAgent();
+      wslAgentInfo = await createAgent();
       wslAgent = startWslAgent(
         wslDistro,
         agentPort,
@@ -696,10 +722,7 @@ async function main() {
           console.warn(`[dev] WSL agent exited (${code ?? signal})`);
         }
       });
-      console.log(`[dev] WSL agent:      ${wslAgentInfo.agentId} (distro ${wslDistro})`);
     }
-    console.log('[dev] Press Ctrl+C to stop the server and agents');
-    console.log('');
 
     const expected = wslAgent ? 2 : 1;
     await waitFor('agents online', 30000, async () => {
@@ -717,6 +740,8 @@ async function main() {
         console.log(`[dev] online: ${agent.agent_id} (${agent.hostname || 'pending hostname'})`);
       }
     }
+    printDevSummary();
+    summaryShown = true;
     keepAlive = setInterval(() => {}, 60000);
     await new Promise(() => {});
   } catch (error) {
