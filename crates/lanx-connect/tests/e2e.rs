@@ -100,6 +100,7 @@ fn empty_report_ack() -> ReportAck {
         actions: Vec::new(),
         actions_revision: 0,
         report_interval_seconds: None,
+        next_report_delay_ms: None,
     }
 }
 
@@ -195,6 +196,7 @@ fn client_receives_actions_from_report_ack_on_http_tcp_and_ws() {
                 actions: actions.clone(),
                 actions_revision: 42,
                 report_interval_seconds: None,
+                next_report_delay_ms: None,
             })
         })
     };

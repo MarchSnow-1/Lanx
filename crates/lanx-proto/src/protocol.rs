@@ -33,6 +33,10 @@ pub struct Ack {
     /// Optional report interval in seconds pushed by the server; omitted when unset; local Agent config overrides it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report_interval_seconds: Option<u64>,
+    /// 服务端基于无状态哈希相位计算的本轮下次上报延迟（毫秒）
+    /// Stateless hash-phase delay in milliseconds for the next report cycle
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_report_delay_ms: Option<u64>,
 }
 
 impl Ack {
@@ -46,6 +50,7 @@ impl Ack {
             actions: Vec::new(),
             actions_revision: 0,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         }
     }
 
@@ -63,6 +68,7 @@ impl Ack {
             actions,
             actions_revision,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         }
     }
 
@@ -76,6 +82,7 @@ impl Ack {
             actions: Vec::new(),
             actions_revision: 0,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         }
     }
 
@@ -91,6 +98,13 @@ impl Ack {
     /// Attach an optional report interval (seconds) to an existing acknowledgement
     pub fn with_report_interval(mut self, report_interval_seconds: Option<u64>) -> Self {
         self.report_interval_seconds = report_interval_seconds;
+        self
+    }
+
+    /// 为已有确认附加本轮下次上报延迟（毫秒）
+    /// Attach the scheduled delay (milliseconds) before the next report
+    pub fn with_next_report_delay(mut self, next_report_delay_ms: Option<u64>) -> Self {
+        self.next_report_delay_ms = next_report_delay_ms;
         self
     }
 
@@ -113,21 +127,41 @@ impl Ack {
 #[allow(clippy::large_enum_variant)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
-    /// 首条消息：声明 agent_id 与 token
-    /// First message: declares the agent_id and token
-    Auth { agent_id: String, token: String },
+    /// 首条消息：声明 agent_id、token 与可选版本号（用于握手期能力协商）
+    /// First message: declares agent_id, token and optional version (for handshake capability negotiation)
+    Auth {
+        agent_id: String,
+        token: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_version: Option<String>,
+    },
     /// 后续消息：携带一份采集上报
     /// Following messages: carry one collected report
     Report { report: AgentReport },
 }
 
 impl ClientMessage {
-    /// 构造认证消息
-    /// Build an authentication message
+    /// 构造不含版本号的认证消息（兼容既有调用方）
+    /// Build an authentication message without version (compatible with existing callers)
     pub fn auth(agent_id: impl Into<String>, token: impl Into<String>) -> Self {
         Self::Auth {
             agent_id: agent_id.into(),
             token: token.into(),
+            agent_version: None,
+        }
+    }
+
+    /// 构造携带探针版本号的认证消息
+    /// Build an authentication message carrying the agent version
+    pub fn auth_with_version(
+        agent_id: impl Into<String>,
+        token: impl Into<String>,
+        agent_version: impl Into<String>,
+    ) -> Self {
+        Self::Auth {
+            agent_id: agent_id.into(),
+            token: token.into(),
+            agent_version: Some(agent_version.into()),
         }
     }
 
@@ -141,10 +175,15 @@ impl ClientMessage {
 impl fmt::Debug for ClientMessage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Auth { agent_id, token: _ } => f
+            Self::Auth {
+                agent_id,
+                token: _,
+                agent_version,
+            } => f
                 .debug_struct("Auth")
                 .field("agent_id", agent_id)
                 .field("token", &"<redacted>")
+                .field("agent_version", agent_version)
                 .finish(),
             Self::Report { report } => f.debug_struct("Report").field("report", report).finish(),
         }

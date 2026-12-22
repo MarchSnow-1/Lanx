@@ -42,6 +42,7 @@ fn empty_report_ack() -> ReportAck {
         actions: Vec::new(),
         actions_revision: 0,
         report_interval_seconds: None,
+        next_report_delay_ms: None,
     }
 }
 
@@ -2566,6 +2567,7 @@ fn report_ack_carries_actions_over_http_tcp_and_ws() {
                 actions: actions.clone(),
                 actions_revision: 42,
                 report_interval_seconds: None,
+                next_report_delay_ms: None,
             })
         }
     });
@@ -2612,6 +2614,7 @@ fn invalid_callback_action_ack_falls_back_to_generic_rejection() {
             ],
             actions_revision: 1,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         })
     });
 

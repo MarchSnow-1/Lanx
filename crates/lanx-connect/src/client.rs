@@ -53,6 +53,9 @@ pub struct ReportAck {
     /// 服务端下发的可选上报间隔（秒）；Agent 未在本地覆写时生效
     /// Optional report interval in seconds pushed by the server; applies when not overridden locally
     pub report_interval_seconds: Option<u64>,
+    /// 服务端计算的本轮下次上报延迟（毫秒）；Agent 未在本地覆写时仅用于本轮休眠
+    /// Server-computed delay in milliseconds before the next report; used only for the current sleep when not overridden locally
+    pub next_report_delay_ms: Option<u64>,
 }
 
 impl fmt::Debug for ClientOptions {
@@ -186,7 +189,11 @@ impl Client {
     /// 在 TCP 长连接上发送 Auth 并校验服务端回应
     /// Send Auth on the TCP long connection and validate the server response
     fn authenticate_tcp(&self, io: &mut ConnIo) -> Result<(), ConnectError> {
-        let auth = ClientMessage::auth(self.options.agent_id.clone(), self.options.token.clone());
+        let auth = ClientMessage::auth_with_version(
+            self.options.agent_id.clone(),
+            self.options.token.clone(),
+            lanx_proto::version(),
+        );
         let payload = frame::encode_client_message(&auth, PRE_AUTH_MAX_MESSAGE_BYTES)?;
         frame::write_frame(io, &payload, PRE_AUTH_MAX_MESSAGE_BYTES)?;
         let response =
@@ -206,7 +213,11 @@ impl Client {
     /// 完成 WebSocket 升级后发送 Auth 并处理穿插的 Ping/Pong
     /// After the WebSocket upgrade, send Auth and handle interleaved Ping/Pong frames
     fn authenticate_ws(&self, io: &mut ConnIo) -> Result<(), ConnectError> {
-        let auth = ClientMessage::auth(self.options.agent_id.clone(), self.options.token.clone());
+        let auth = ClientMessage::auth_with_version(
+            self.options.agent_id.clone(),
+            self.options.token.clone(),
+            lanx_proto::version(),
+        );
         let payload = frame::encode_client_message(&auth, PRE_AUTH_MAX_MESSAGE_BYTES)?;
         ws::write_ws_frame(io, true, ws::opcode::TEXT, &payload, true)
             .map_err(|error| error.into_connect_error("failed to write a websocket frame"))?;
@@ -315,6 +326,10 @@ impl Client {
         request.push_str(AGENT_ID_HEADER);
         request.push_str(": ");
         request.push_str(&self.options.agent_id);
+        request.push_str("\r\n");
+        request.push_str(lanx_proto::AGENT_VERSION_HEADER);
+        request.push_str(": ");
+        request.push_str(lanx_proto::version());
         request.push_str("\r\nContent-Type: application/json\r\nContent-Length: ");
         request.push_str(&body.len().to_string());
         request.push_str("\r\nConnection: close\r\n\r\n");
@@ -430,6 +445,7 @@ fn report_ack_from_ack(ack: Ack) -> Result<ReportAck, ConnectError> {
         actions: ack.actions,
         actions_revision: ack.actions_revision,
         report_interval_seconds: ack.report_interval_seconds,
+        next_report_delay_ms: ack.next_report_delay_ms,
     })
 }
 
@@ -1007,6 +1023,7 @@ mod tests {
             actions: actions.clone(),
             actions_revision: 7,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         };
         let port = spawn_raw_server({
             let actions = actions.clone();
@@ -1039,6 +1056,7 @@ mod tests {
             actions: actions.clone(),
             actions_revision: 7,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         };
 
         let port = spawn_raw_server({
@@ -1121,6 +1139,7 @@ mod tests {
                 actions: Vec::new(),
                 actions_revision: 0,
                 report_interval_seconds: None,
+                next_report_delay_ms: None,
             }
         );
     }
@@ -1269,6 +1288,7 @@ mod tests {
             actions,
             actions_revision: 9,
             report_interval_seconds: None,
+            next_report_delay_ms: None,
         };
 
         let port = spawn_raw_server({

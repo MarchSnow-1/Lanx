@@ -16,6 +16,10 @@ pub const AUTHORIZATION_HEADER: &str = "Authorization";
 /// Request header carrying the agent_id on HTTP reports so authentication happens before reading the body
 pub const AGENT_ID_HEADER: &str = "X-Lanx-Agent-Id";
 
+/// HTTP 上报时携带 agent 版本号的可选请求头，供服务端按版本协商下发能力
+/// Optional request header carrying the agent version on HTTP reports for version-aware server responses
+pub const AGENT_VERSION_HEADER: &str = "X-Lanx-Agent-Version";
+
 /// Bearer 鉴权方案前缀
 /// Bearer authentication scheme prefix
 pub const BEARER_PREFIX: &str = "Bearer ";

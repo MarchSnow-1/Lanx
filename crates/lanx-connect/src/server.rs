@@ -1185,7 +1185,8 @@ fn report_ack_to_proto(report_ack: ReportAck) -> Option<Ack> {
         report_ack.actions,
         report_ack.actions_revision,
     )
-    .with_report_interval(report_ack.report_interval_seconds);
+    .with_report_interval(report_ack.report_interval_seconds)
+    .with_next_report_delay(report_ack.next_report_delay_ms);
     ack.validate().ok().map(|()| ack)
 }
 
@@ -1256,7 +1257,9 @@ fn handle_tcp(mut io: ConnIo, prefix: [u8; 4], shared: Arc<ServerShared>, peer: 
         _ => return,
     };
     let agent_id = match frame::decode_client_message(&first) {
-        Ok(ClientMessage::Auth { agent_id, token }) => {
+        Ok(ClientMessage::Auth {
+            agent_id, token, ..
+        }) => {
             if !lanx_proto::is_valid_agent_id(&agent_id) {
                 let _ = send_server_message_tcp(
                     &mut io,
@@ -1429,7 +1432,9 @@ fn serve_websocket(mut io: ConnIo, shared: Arc<ServerShared>, peer: SocketAddr) 
                     }
                 };
                 match message {
-                    ClientMessage::Auth { agent_id, token } => {
+                    ClientMessage::Auth {
+                        agent_id, token, ..
+                    } => {
                         if authenticated.is_some() {
                             let _ = send_server_message_ws(
                                 &mut io,
