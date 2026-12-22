@@ -1216,7 +1216,12 @@ fn apply_alert_outcome(
         }
     }
 
-    let _ = store.upsert_alert_state(&next);
+    if let Err(error) = store.upsert_alert_state(&next) {
+        eprintln!(
+            "lanx-server: failed to persist alert state ({})",
+            crate::ingest::db_error_category(&error)
+        );
+    }
 }
 
 /// 向指定通知组内所有已启用的渠道投递一次通知

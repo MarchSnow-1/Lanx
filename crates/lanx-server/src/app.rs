@@ -883,6 +883,22 @@ mod tests {
             Ok(0)
         }
 
+        fn record_server_shutdown(&self, _ts_ms: u64) -> lanx_db::Result<()> {
+            Ok(())
+        }
+
+        fn record_server_startup(&self, _ts_ms: u64) -> lanx_db::Result<()> {
+            Ok(())
+        }
+
+        fn list_server_downtime_periods(
+            &self,
+            _from_ms: u64,
+            _to_ms: u64,
+        ) -> lanx_db::Result<Vec<(u64, u64)>> {
+            Ok(Vec::new())
+        }
+
         fn prune_agent_reports_to_bytes(
             &self,
             _agent_id: &str,

@@ -97,7 +97,16 @@ impl WebApp {
                 || encoded.contains_key("ws_tls_key")
                 || encoded.contains_key("tls_reload_interval_seconds")
             {
-                self.store.all_settings().unwrap_or_default()
+                match self.store.all_settings() {
+                    Ok(settings) => settings,
+                    Err(error) => {
+                        eprintln!(
+                            "lanx-server: failed to read settings for TLS validation ({})",
+                            db_error_category(&error)
+                        );
+                        return self.api_error(500, "internal_error");
+                    }
+                }
             } else {
                 BTreeMap::new()
             };
@@ -136,7 +145,16 @@ impl WebApp {
                     .ok()
                     .and_then(|guard| guard.clone());
                 if let Some(reloader) = reloader {
-                    let current = self.store.all_settings().unwrap_or_default();
+                    let current = match self.store.all_settings() {
+                        Ok(settings) => settings,
+                        Err(error) => {
+                            eprintln!(
+                                "lanx-server: failed to read settings for listener reload ({})",
+                                db_error_category(&error)
+                            );
+                            return self.api_error(500, "internal_error");
+                        }
+                    };
                     let defaults = self
                         .default_report_listen
                         .read()

@@ -354,7 +354,12 @@ impl WebApp {
         };
         match self.store.delete_alert_rule(&id) {
             Ok(true) => {
-                let _ = self.store.delete_alert_states_by_rule(&id);
+                if let Err(error) = self.store.delete_alert_states_by_rule(&id) {
+                    eprintln!(
+                        "lanx-server: failed to delete alert states for rule ({})",
+                        db_error_category(&error)
+                    );
+                }
                 self.json_response(200, &OkBody { ok: true })
             }
             Ok(false) => self.api_error(404, "not_found"),

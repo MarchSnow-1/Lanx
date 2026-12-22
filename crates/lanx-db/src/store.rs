@@ -473,31 +473,16 @@ pub trait Store: Send + Sync {
     }
 
     /// 记录服务端开始优雅关闭或重启的停机起点
-    /// 默认实现为 no-op，供不跟踪服务端停机时段的测试 mock 使用
-    ///
     /// Record the start timestamp of a graceful server shutdown or restart
-    /// Default implementation is a no-op for test mocks
-    fn record_server_shutdown(&self, _ts_ms: u64) -> Result<()> {
-        Ok(())
-    }
+    fn record_server_shutdown(&self, ts_ms: u64) -> Result<()>;
 
     /// 记录服务端启动完成，关闭未闭合的停机时段
-    /// 默认实现为 no-op，供不跟踪服务端停机时段的测试 mock 使用
-    ///
     /// Record server startup, closing any open downtime periods
-    /// Default implementation is a no-op for test mocks
-    fn record_server_startup(&self, _ts_ms: u64) -> Result<()> {
-        Ok(())
-    }
+    fn record_server_startup(&self, ts_ms: u64) -> Result<()>;
 
     /// 查询与 `[from_ms, to_ms]` 相交且已合并的服务端停机（无数据）时段
-    /// 默认实现返回空列表，供不跟踪服务端停机时段的测试 mock 使用
-    ///
     /// List merged server downtime (no-data) periods overlapping `[from_ms, to_ms]`
-    /// Default implementation returns an empty list for test mocks
-    fn list_server_downtime_periods(&self, _from_ms: u64, _to_ms: u64) -> Result<Vec<(u64, u64)>> {
-        Ok(Vec::new())
-    }
+    fn list_server_downtime_periods(&self, from_ms: u64, to_ms: u64) -> Result<Vec<(u64, u64)>>;
 
     /// 列出全部服务探测目标，按 id 升序
     /// 默认实现返回空列表，供不管理服务目标的测试 mock 使用
