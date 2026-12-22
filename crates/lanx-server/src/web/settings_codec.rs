@@ -41,7 +41,9 @@ pub(super) fn setting_kind(key: &str) -> Option<SettingKind> {
         | "show_ip_info"
         | "show_server_detail_summary"
         | "show_online_periods"
-        | "show_version" => Some(SettingKind::Bool),
+        | "show_version"
+        | "show_version_guest"
+        | "show_version_auth" => Some(SettingKind::Bool),
         "fetch_interval_ms" => Some(SettingKind::Interval),
         "offline_after_seconds" => Some(SettingKind::OfflineAfter),
         "tls_reload_interval_seconds" => Some(SettingKind::TlsReloadInterval),
@@ -248,13 +250,29 @@ pub(super) fn decode_settings(
     decoded
         .entry("show_version".to_owned())
         .or_insert(serde_json::Value::Bool(true));
+    let legacy_show_version = decoded
+        .get("show_version")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    decoded
+        .entry("show_version_guest".to_owned())
+        .or_insert(serde_json::Value::Bool(legacy_show_version));
+    decoded
+        .entry("show_version_auth".to_owned())
+        .or_insert(serde_json::Value::Bool(legacy_show_version));
     decoded
 }
 
-// 判断版本显示开关是否开启，未配置时默认开启
-// Decide whether the version display switch is on, defaulting to on when unset
-pub(super) fn show_version_setting(raw: &BTreeMap<String, String>) -> bool {
-    raw.get("show_version")
+// 判断指定身份（游客/登录态）的版本显示开关是否开启，未单独配置时回落到旧版 show_version
+// Decide whether version display is enabled for guest or signed-in callers, falling back to legacy show_version
+pub(super) fn show_version_setting(raw: &BTreeMap<String, String>, authenticated: bool) -> bool {
+    let key = if authenticated {
+        "show_version_auth"
+    } else {
+        "show_version_guest"
+    };
+    raw.get(key)
+        .or_else(|| raw.get("show_version"))
         .map(|value| value == "true")
         .unwrap_or(true)
 }

@@ -7,6 +7,10 @@ import {
 	type AdminSettings,
 	DEFAULT_ADMIN_SETTINGS,
 } from "@/admin/types/admin";
+import {
+	applyRuntimeConfigPatch,
+	reloadPublicConfig,
+} from "@/lib/runtime-config";
 import { useAsyncResource } from "./useAsyncResource";
 
 interface AdminSettingsContextValue {
@@ -33,11 +37,38 @@ export function AdminSettingsProvider({
 	const { data, loading, error, refresh, setData } =
 		useAsyncResource(fetchAdminSettings);
 
-	// 全局运行时开关跟随管理端加载到的设置，供头部判断是否显示卡通人物
-	// Keep the global runtime flag in sync with loaded admin settings for the header mascot check
+	// 全局运行时开关跟随管理端加载/保存的设置，避免修改后需刷新页面才生效
+	// Sync loaded/saved admin settings immediately into the live runtime config so changes apply without a reload
 	useEffect(() => {
 		if (!data) return;
 		window.DisableAnimatedMan = data.disable_cartoon;
+		applyRuntimeConfigPatch({
+			site_title: data.site_title,
+			site_description: data.site_description,
+			logo_url: data.logo_url,
+			links: data.links,
+			default_locale: data.default_locale,
+			show_flag: data.show_flag,
+			disable_cartoon: data.disable_cartoon,
+			reduce_motion: data.reduce_motion,
+			show_tag: data.show_tag,
+			show_tag_count: data.show_tag_count,
+			show_net_transfer: data.show_net_transfer,
+			force_use_svg_flag: data.force_use_svg_flag,
+			fixed_top_server_name: data.fixed_top_server_name,
+			disable_index: data.disable_index,
+			show_ip_info: data.show_ip_info,
+			show_server_detail_summary: data.show_server_detail_summary,
+			show_online_periods: data.show_online_periods,
+			fetch_interval_ms: data.fetch_interval_ms,
+			font_family: data.font_family,
+			theme_color: data.theme_color,
+			size_unit: data.size_unit,
+			speed_unit: data.speed_unit,
+			custom_css: data.custom_css,
+			custom_html: data.custom_html,
+		});
+		void reloadPublicConfig();
 	}, [data]);
 
 	const value = useMemo<AdminSettingsContextValue>(

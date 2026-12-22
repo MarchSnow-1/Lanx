@@ -393,14 +393,8 @@ function parsePublicConfig(
 	if (links) result.links = links;
 	// 服务端未下发 server_version 时保持为空，前台据此不显示版本号
 	// Keep server_version empty when the server withholds it so the frontend shows no version
-	if (typeof raw.server_version === "string") {
-		result.server_version = raw.server_version;
-	}
-	// 站点显式关闭版本显示时清空会话里可能残留的版本号
-	// Clear any version left from the session when the site explicitly disables version display
-	if (raw.show_version === false || raw.show_version === "false") {
-		result.server_version = "";
-	}
+	result.server_version =
+		typeof raw.server_version === "string" ? raw.server_version : "";
 	const interval = parseIntervalMs(raw.fetch_interval_ms);
 	if (interval !== undefined) result.fetch_interval_ms = interval;
 	return result;
@@ -422,6 +416,20 @@ export async function loadPublicConfig(): Promise<PublicConfig> {
 			});
 	}
 	return configPromise;
+}
+
+// 强制丢弃缓存并重新拉取 /api/v1/public/config，确保后台修改或登录态切换后立即生效
+// Discard the cached promise and re-fetch /api/v1/public/config so admin saves and auth transitions apply immediately
+export async function reloadPublicConfig(): Promise<PublicConfig> {
+	configPromise = null;
+	return loadPublicConfig();
+}
+
+// 将后台保存成功的设置立即同步到前台运行时配置，避免等待刷新页面
+// Immediately apply saved admin settings to the live runtime config without requiring a page reload
+export function applyRuntimeConfigPatch(patch: Partial<PublicConfig>): void {
+	const next: PublicConfig = { ...snapshot, ...patch };
+	emit(next);
 }
 
 export function resetPublicConfigForTests(

@@ -54,8 +54,11 @@ describe("admin settings", () => {
 			3000,
 		);
 		const switches = screen.getByTestId("admin-setting-switches");
-		expect(within(switches).getAllByRole("checkbox").length).toBe(13);
-		expect(screen.getByTestId("admin-setting-show_version")).toBeChecked();
+		expect(within(switches).getAllByRole("checkbox").length).toBe(14);
+		expect(
+			screen.getByTestId("admin-setting-show_version_guest"),
+		).toBeChecked();
+		expect(screen.getByTestId("admin-setting-show_version_auth")).toBeChecked();
 		expect(screen.getByText("Admin.ShowFlagHint")).toBeInTheDocument();
 		expect(screen.getByText("Admin.DisableIndexHint")).toBeInTheDocument();
 		expect(screen.getByTestId("admin-setting-custom-css")).toBeInTheDocument();

@@ -27,6 +27,7 @@ impl WebApp {
         };
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
+        let show_version = self.show_version_enabled(true);
         let items: Vec<AgentView<'_>> = agents
             .iter()
             .map(|agent| {
@@ -37,7 +38,7 @@ impl WebApp {
                     hostname: &agent.hostname,
                     os: &agent.os,
                     arch: &agent.arch,
-                    agent_version: Some(agent.agent_version.as_str()),
+                    agent_version: show_version.then_some(agent.agent_version.as_str()),
                     os_name: agent
                         .latest
                         .as_ref()
@@ -108,7 +109,7 @@ impl WebApp {
         };
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
-        let show_version = self.show_version_enabled();
+        let show_version = self.show_version_enabled(false);
         let items: Vec<PublicAgentView<'_>> = agents
             .iter()
             .filter(|agent| {
@@ -198,7 +199,7 @@ impl WebApp {
                     .report_history_bounded(&agent_id, limit, MAX_PUBLIC_HISTORY_BYTES)
                 {
                     Ok(history) => {
-                        self.history_response(&agent_id, &history, self.show_version_enabled())
+                        self.history_response(&agent_id, &history, self.show_version_enabled(false))
                     }
                     Err(error) => {
                         eprintln!(
@@ -225,7 +226,7 @@ impl WebApp {
         let offline_after_seconds = self.effective_offline_after_seconds();
         let offline_after_ms = offline_after_seconds.saturating_mul(1000);
         let online = now.saturating_sub(agent.last_seen_ms) <= offline_after_ms;
-        let summary = public_agent_view(agent, online, metadata, self.show_version_enabled());
+        let summary = public_agent_view(agent, online, metadata, self.show_version_enabled(false));
         let latest = agent.latest.as_ref().map(|report| PublicLatest {
             timestamp_ms: report.timestamp_ms,
             metrics: &report.metrics,
@@ -703,13 +704,14 @@ impl WebApp {
         )
     }
 
-    pub(super) fn public_config(&self) -> HttpResponse {
+    pub(super) fn public_config(&self, request: &HttpRequest) -> HttpResponse {
+        let authenticated = self.authenticate(request).is_some();
         match self.store.all_settings() {
             Ok(raw) => {
                 let mut config = decode_settings(&raw, false);
-                // 仅在版本显示开启时下发服务端版本，关闭时字段整体省略
-                // Send the server version only when version display is enabled and omit the field entirely otherwise
-                if show_version_setting(&raw) {
+                // 仅在对应身份（游客/登录态）的版本显示开关开启时下发服务端版本，关闭时字段整体省略
+                // Send server_version only when the version switch for the caller's auth state is enabled; omit otherwise
+                if show_version_setting(&raw, authenticated) {
                     config.insert(
                         "server_version".to_owned(),
                         serde_json::Value::String(lanx_proto::version().to_owned()),
@@ -765,6 +767,6 @@ impl WebApp {
                 return self.api_error(404, "not_found");
             }
         }
-        self.history_response(&agent_id, &history, true)
+        self.history_response(&agent_id, &history, self.show_version_enabled(true))
     }
 }

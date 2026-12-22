@@ -838,7 +838,7 @@ impl WebApp {
                     ok: true,
                     authenticated: true,
                     expires_in_seconds: Some(remaining_seconds(expires_at_ms, now)),
-                    server_version: Some(lanx_proto::version()),
+                    server_version: self.show_version_enabled(true).then(lanx_proto::version),
                 },
             ),
             None => self.json_response(
@@ -847,7 +847,7 @@ impl WebApp {
                     ok: true,
                     authenticated: false,
                     expires_in_seconds: None,
-                    server_version: self.show_version_enabled().then(lanx_proto::version),
+                    server_version: self.show_version_enabled(false).then(lanx_proto::version),
                 },
             ),
         }

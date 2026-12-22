@@ -23,6 +23,7 @@ import { fetchSession } from "@/lib/lanx-api";
 import { buildLoginPath } from "@/lib/navigation";
 import {
 	loadPublicConfig,
+	reloadPublicConfig,
 	setServerVersion,
 	syncCustomAssetsForRoute,
 	useRuntimeConfig,
@@ -145,10 +146,10 @@ const App: React.FC = () => {
 	}, []);
 
 	useEffect(() => {
-		// 登录后重新尝试读取站点设置，覆盖公开页访问受限时未取到配置的情况
-		// Retry reading site settings after sign-in so a restricted public request does not hide configured values
-		if (authStatus === "authenticated") {
-			void loadPublicConfig();
+		// 登录态切换后强制刷新站点设置，确保游客/登录态版本开关等配置立即生效
+		// Force-refresh site settings on auth transition so guest/auth version switches apply immediately
+		if (authStatus === "authenticated" || authStatus === "anonymous") {
+			void reloadPublicConfig();
 		}
 	}, [authStatus]);
 

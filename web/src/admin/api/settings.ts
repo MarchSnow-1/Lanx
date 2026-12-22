@@ -110,9 +110,13 @@ export function normalizeSettings(value: unknown): AdminSettings {
 			record.show_online_periods,
 			DEFAULT_ADMIN_SETTINGS.show_online_periods,
 		),
-		show_version: parseBooleanLike(
-			record.show_version,
-			DEFAULT_ADMIN_SETTINGS.show_version,
+		show_version_guest: parseBooleanLike(
+			record.show_version_guest ?? record.show_version,
+			DEFAULT_ADMIN_SETTINGS.show_version_guest,
+		),
+		show_version_auth: parseBooleanLike(
+			record.show_version_auth ?? record.show_version,
+			DEFAULT_ADMIN_SETTINGS.show_version_auth,
 		),
 		offline_after_seconds: asNumber(
 			record.offline_after_seconds,

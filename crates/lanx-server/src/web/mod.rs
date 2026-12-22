@@ -426,12 +426,27 @@ impl WebApp {
         self.offline_after_seconds.load(Ordering::Relaxed)
     }
 
-    // 版本显示开关未显式配置时默认开启，读取失败时保持开启以免误隐藏版本
-    // The version display switch defaults to on when unset; a read failure keeps it on so version data is not hidden by accident
-    fn show_version_enabled(&self) -> bool {
-        match self.store.setting("show_version") {
+    // 版本显示开关按游客/登录态分别控制，未单独配置时回落到旧版 show_version，默认开启
+    // Version display is controlled separately for guests and signed-in users, falling back to legacy show_version (default on)
+    fn show_version_enabled(&self, authenticated: bool) -> bool {
+        let key = if authenticated {
+            "show_version_auth"
+        } else {
+            "show_version_guest"
+        };
+        match self.store.setting(key) {
             Ok(Some(value)) => value == "true",
-            Ok(None) => true,
+            Ok(None) => match self.store.setting("show_version") {
+                Ok(Some(legacy)) => legacy == "true",
+                Ok(None) => true,
+                Err(error) => {
+                    eprintln!(
+                        "lanx-server: failed to read the legacy version display setting ({})",
+                        db_error_category(&error)
+                    );
+                    true
+                }
+            },
             Err(error) => {
                 eprintln!(
                     "lanx-server: failed to read the version display setting ({})",
@@ -523,7 +538,7 @@ impl WebApp {
                 if request.method != "GET" {
                     return self.api_error(405, "method_not_allowed");
                 }
-                self.public_config()
+                self.public_config(request)
             }
             path if path.starts_with("/api/v1/public/") => self.api_error(404, "not_found"),
             "/api/v1/admin/agents" => {

@@ -57,6 +57,8 @@ fn admin_settings_validate_and_merge_values() {
             "disable_cartoon": true,
             "show_online_periods": false,
             "show_version": true,
+            "show_version_guest": true,
+            "show_version_auth": true,
             "offline_after_seconds": OFFLINE_AFTER_SECONDS,
             "web_listen": "",
             "http_listen": "",
@@ -875,6 +877,8 @@ fn admin_profile_updates_credentials_and_login() {
             "disable_cartoon": true,
             "show_online_periods": false,
             "show_version": true,
+            "show_version_guest": true,
+            "show_version_auth": true,
             "offline_after_seconds": OFFLINE_AFTER_SECONDS,
             "web_listen": "",
             "http_listen": "",
@@ -1330,7 +1334,8 @@ fn version_display_setting_withholds_version_data_server_side() {
     );
 
     let mut settings = std::collections::BTreeMap::new();
-    settings.insert("show_version".to_owned(), "false".to_owned());
+    settings.insert("show_version_guest".to_owned(), "false".to_owned());
+    settings.insert("show_version_auth".to_owned(), "true".to_owned());
     harness
         .store
         .set_settings(&settings, START_MS)

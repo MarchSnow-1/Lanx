@@ -204,7 +204,8 @@ export default function FrontendManagerPage() {
 			| "show_ip_info"
 			| "show_server_detail_summary"
 			| "show_online_periods"
-			| "show_version"
+			| "show_version_guest"
+			| "show_version_auth"
 		>,
 		label: string,
 		checked: boolean,
@@ -397,10 +398,16 @@ export default function FrontendManagerPage() {
 							t("Admin.ShowOnlinePeriodsHint"),
 						)}
 						{checkRow(
-							"show_version",
-							t("Admin.ShowVersion"),
-							form.show_version,
-							t("Admin.ShowVersionHint"),
+							"show_version_guest",
+							t("Admin.ShowVersionGuest"),
+							form.show_version_guest,
+							t("Admin.ShowVersionGuestHint"),
+						)}
+						{checkRow(
+							"show_version_auth",
+							t("Admin.ShowVersionAuth"),
+							form.show_version_auth,
+							t("Admin.ShowVersionAuthHint"),
 						)}
 					</div>
 					{generalError ? (
