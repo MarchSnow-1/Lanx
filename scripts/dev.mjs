@@ -89,12 +89,15 @@ function sqliteDsn(path) {
   return `sqlite://${path.replace(/\\/gu, '/')}`;
 }
 
-export function serverToml(port, username, hash, dbPath, agentPort = port, tls = null) {
+export function serverToml(port, username, hash, dbPath, agentPort = port, tls = null, webDir = null) {
   const lines = [
     '[web]',
     `listen = ${tomlString(`127.0.0.1:${port}`)}`,
     'public_homepage = true',
   ];
+  if (webDir) {
+    lines.push(`dir = ${tomlString(String(webDir).replace(/\\/gu, '/'))}`);
+  }
   if (tls) {
     lines.push(
       '',
@@ -537,9 +540,18 @@ async function main() {
     console.log(`[dev] TLS certificate: ${tls.cert} (self-signed; accept the browser warning)`);
   }
   const tlsCa = tls ? readFileSync(tls.cert) : undefined;
+  const webDistDir = join(repoRoot, 'web', 'dist');
   writeFileSync(
     serverConfig,
-    serverToml(port, adminUsername, hash, dbPath, agentPort, tls ? { cert: tls.cert, key: tls.key } : null),
+    serverToml(
+      port,
+      adminUsername,
+      hash,
+      dbPath,
+      agentPort,
+      tls ? { cert: tls.cert, key: tls.key } : null,
+      webDistDir,
+    ),
   );
   if (!isWindows) {
     chmodSync(serverConfig, 0o600);
@@ -636,9 +648,36 @@ async function main() {
       }
     });
 
+    const webWatcher = isWindows
+      ? spawn('cmd.exe', ['/d', '/s', '/c', 'pnpm', '--dir', 'web', 'exec', 'vite', 'build', '--watch'], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          shell: false,
+        })
+      : spawn('pnpm', ['--dir', 'web', 'exec', 'vite', 'build', '--watch'], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          shell: false,
+        });
+    webWatcher.stdout?.on('data', (chunk) => {
+      for (const line of chunk.toString('utf8').split(/\r?\n/u)) {
+        if (line.trim()) console.log(`[web-watch] ${line}`);
+      }
+    });
+    webWatcher.stderr?.on('data', (chunk) => {
+      for (const line of chunk.toString('utf8').split(/\r?\n/u)) {
+        if (line.trim()) console.error(`[web-watch] ${line}`);
+      }
+    });
+    children.push(webWatcher);
+    webWatcher.on('exit', (code, signal) => {
+      if (!shuttingDown) {
+        console.warn(`[dev] web watcher exited (${code ?? signal})`);
+      }
+    });
+
     console.log('');
     console.log(`[dev] Web UI:         ${base}/`);
     console.log(`[dev] Admin console:  ${base}/admin`);
+    console.log(`[dev] Web watch:      enabled (rebuilds web/dist on change without rebuilding Rust)`);
     console.log(`[dev] Admin login:    username=${adminUsername} password=${password}`);
     const quickLoginUrl = `${base}/api/v1/dev/quick-login?u=${encodeURIComponent(adminUsername)}&p=${encodeURIComponent(password)}&next=/admin`;
     console.log(`[dev] Quick login:    ${quickLoginUrl}`);
