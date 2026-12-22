@@ -152,13 +152,13 @@
 	},
 	"ServerCard": {
 		"CPU": "CPU",
-		"Download": "ダウンロード",
+		"Download": "下り",
 		"Mem": "メモリ",
-		"STG": "ストレージ",
+		"STG": "容量",
 		"System": "システム",
-		"TotalDownload": "総ダウンロード",
-		"TotalUpload": "総アップロード",
-		"Upload": "アップロード",
+		"TotalDownload": "総下り",
+		"TotalUpload": "総上り",
+		"Upload": "上り",
 		"Uptime": "稼働時間"
 	},
 	"ServerDetailChartClient": {
