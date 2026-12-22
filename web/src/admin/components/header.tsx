@@ -30,7 +30,6 @@ import { useAdminTranslation } from "@/admin/lib/use-admin-translation";
 import { cn } from "@/admin/lib/utils";
 import { LanxLogo } from "@/components/LanxLogo";
 import animatedManUrl from "../assets/animated-man.webp";
-import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { IconButton } from "./xui/icon-button";
 import { NzNavigationMenuLink } from "./xui/navigation-menu";
@@ -94,9 +93,9 @@ export default function Header() {
 			<ModeToggle />
 			<Button
 				type="button"
-				variant="ghost"
+				variant="outline"
 				size="icon"
-				className="h-9 w-9 focus-visible:ring-0"
+				className="h-9 w-9 cursor-pointer rounded-full bg-white hover:bg-accent/50 focus-visible:ring-0 dark:bg-black dark:hover:bg-accent/50"
 				disabled={loggingOut}
 				onClick={() => void logout()}
 				title={loggingOut ? t("LoggingOut") : t("Logout")}
@@ -117,13 +116,9 @@ export default function Header() {
 				data-testid="admin-avatar-menu"
 				title={t("Profile")}
 				aria-label={profile?.username ?? t("Admin.Admin")}
-				className="ml-1.5 inline-flex shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-input bg-white text-foreground transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-black dark:hover:bg-accent/50"
 			>
-				<Avatar className="h-8 w-8 cursor-pointer border-foreground border-[1px] transition-opacity hover:opacity-80">
-					<AvatarFallback className="bg-muted text-foreground">
-						<UserRound className="h-4 w-4" aria-hidden="true" />
-					</AvatarFallback>
-				</Avatar>
+				<UserRound className="h-4 w-4" aria-hidden="true" />
 			</Link>
 		</>
 	);

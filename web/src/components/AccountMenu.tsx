@@ -37,16 +37,6 @@ export function AccountMenu() {
 
 	return (
 		<div className="flex items-center gap-2">
-			<Button
-				variant="outline"
-				size="sm"
-				onClick={() => navigate("/admin")}
-				className="cursor-pointer rounded-full bg-white px-[9px] hover:bg-accent/50 dark:bg-black dark:hover:bg-accent/50"
-				title={authenticated ? t("lanx.admin.entry") : t("login")}
-				aria-label={authenticated ? t("lanx.admin.entry") : t("login")}
-			>
-				<UserRound className="size-4" />
-			</Button>
 			{authenticated ? (
 				<Button
 					variant="outline"
@@ -59,6 +49,16 @@ export function AccountMenu() {
 					<LogOut className="size-4" />
 				</Button>
 			) : null}
+			<Button
+				variant="outline"
+				size="sm"
+				onClick={() => navigate("/admin")}
+				className="cursor-pointer rounded-full bg-white px-[9px] hover:bg-accent/50 dark:bg-black dark:hover:bg-accent/50"
+				title={authenticated ? t("lanx.admin.entry") : t("login")}
+				aria-label={authenticated ? t("lanx.admin.entry") : t("login")}
+			>
+				<UserRound className="size-4" />
+			</Button>
 		</div>
 	);
 }

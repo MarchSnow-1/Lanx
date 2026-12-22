@@ -33,15 +33,15 @@ export function ModeToggle() {
 
 	return (
 		<Button
-			variant="ghost"
-			className="h-9 w-9 focus-visible:ring-0"
+			variant="outline"
+			className="h-9 w-9 cursor-pointer rounded-full bg-white hover:bg-accent/50 focus-visible:ring-0 dark:bg-black dark:hover:bg-accent/50"
 			size="icon"
 			onClick={handleToggle}
 			title={t("Admin.ToggleTheme")}
 			aria-label={t("Admin.ToggleTheme")}
 		>
-			<Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-			<Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+			<Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+			<Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
 			<span className="sr-only">{t("Admin.ToggleTheme")}</span>
 		</Button>
 	);
