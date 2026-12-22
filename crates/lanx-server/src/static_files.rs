@@ -272,16 +272,16 @@ impl StaticServer {
     }
 
     fn security_headers(&self) -> Vec<(String, String)> {
-        vec![
-            ("X-Content-Type-Options".to_owned(), "nosniff".to_owned()),
-            ("Referrer-Policy".to_owned(), "no-referrer".to_owned()),
-            ("X-Frame-Options".to_owned(), "DENY".to_owned()),
-            (
-                "Permissions-Policy".to_owned(),
-                "camera=(), microphone=(), geolocation=()".to_owned(),
-            ),
-            ("Content-Security-Policy".to_owned(), self.csp.clone()),
-        ]
+        let mut headers = Vec::with_capacity(7);
+        headers.push(("X-Content-Type-Options".to_owned(), "nosniff".to_owned()));
+        headers.push(("Referrer-Policy".to_owned(), "no-referrer".to_owned()));
+        headers.push(("X-Frame-Options".to_owned(), "DENY".to_owned()));
+        headers.push((
+            "Permissions-Policy".to_owned(),
+            "camera=(), microphone=(), geolocation=()".to_owned(),
+        ));
+        headers.push(("Content-Security-Policy".to_owned(), self.csp.clone()));
+        headers
     }
 }
 

@@ -54,24 +54,60 @@ pub fn current_actions(store: &dyn Store) -> Result<(Vec<ServiceAction>, u64), D
     Ok((actions, revision))
 }
 
+/// 上报确认所需的动作、修订号与单次查询复用的元数据结果
+/// Actions, revision and metadata reused across a single report handling pass
+pub struct AgentReportContext {
+    pub actions: Vec<ServiceAction>,
+    pub actions_revision: u64,
+    pub report_interval_seconds: Option<u64>,
+    pub enabled_service_ids: Vec<String>,
+}
+
+/// 一次查询同时取得某 agent 适用的动作、修订号、上报间隔与启用服务 id 集合，避免重复全表扫描
+/// Load applicable actions, revision, report interval and enabled service ids for one agent in one pass to avoid repeated full table scans
+pub fn load_agent_report_context(
+    store: &dyn Store,
+    agent_id: &str,
+) -> Result<AgentReportContext, DbError> {
+    let revision = actions_revision(store)?;
+    let metadata = store.list_agent_metadata()?;
+    let (group, report_interval_seconds) = metadata
+        .iter()
+        .find(|(id, _)| id == agent_id)
+        .map(|(_, entry)| (entry.group_name.as_deref(), entry.report_interval_seconds))
+        .unwrap_or((None, None));
+    let targets = store.list_service_targets()?;
+    let mut actions = Vec::new();
+    let mut enabled_service_ids = Vec::new();
+    for target in targets {
+        if !target.enabled || !service_applies(&target, agent_id, group) {
+            continue;
+        }
+        enabled_service_ids.push(target.id.clone());
+        if actions.len() < MAX_SERVICE_ACTIONS {
+            let action = action_from_target(target);
+            if action.validate().is_ok() {
+                actions.push(action);
+            }
+        }
+    }
+    actions.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(AgentReportContext {
+        actions,
+        actions_revision: revision,
+        report_interval_seconds,
+        enabled_service_ids,
+    })
+}
+
 /// 读取某个 agent 当前适用的启用动作与修订号，覆盖范围为空的按全部 agent 处理
 /// Read the enabled actions and revision that apply to one agent, treating empty coverage as all agents
 pub fn current_actions_for_agent(
     store: &dyn Store,
     agent_id: &str,
 ) -> Result<(Vec<ServiceAction>, u64), DbError> {
-    let revision = actions_revision(store)?;
-    let group = agent_group(store, agent_id)?;
-    let targets = store.list_service_targets()?;
-    let mut actions: Vec<ServiceAction> = targets
-        .into_iter()
-        .filter(|target| target.enabled && service_applies(target, agent_id, group.as_deref()))
-        .map(action_from_target)
-        .filter(|action| action.validate().is_ok())
-        .take(MAX_SERVICE_ACTIONS)
-        .collect();
-    actions.sort_by(|left, right| left.id.cmp(&right.id));
-    Ok((actions, revision))
+    let ctx = load_agent_report_context(store, agent_id)?;
+    Ok((ctx.actions, ctx.actions_revision))
 }
 
 /// 判断服务目标是否覆盖某个 agent：空覆盖表示全部，否则按 agent 标识或所属分组匹配
@@ -87,16 +123,6 @@ pub fn service_applies(target: &ServiceTarget, agent_id: &str, group_name: Optio
         Some(group) if !group.is_empty() => target.groups.iter().any(|name| name == group),
         _ => false,
     }
-}
-
-/// 读取某个 agent 的分组名，没有元数据时返回 None
-/// Read the group name of one agent, returning None when there is no metadata
-pub fn agent_group(store: &dyn Store, agent_id: &str) -> Result<Option<String>, DbError> {
-    Ok(store
-        .list_agent_metadata()?
-        .into_iter()
-        .find(|(id, _)| id == agent_id)
-        .and_then(|(_, metadata)| metadata.group_name))
 }
 
 fn action_from_target(target: ServiceTarget) -> ServiceAction {

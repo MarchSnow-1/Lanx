@@ -50,23 +50,28 @@ pub fn within_min_interval(last_ms: Option<u64>, now_ms: u64, interval_ms: u64) 
     }
 }
 
-/// 判断今天是否还没有执行过某项每日清理
-/// Check whether one daily pruning step has not run yet for today
-fn should_prune_today(last_day: Option<&str>, today: &str) -> bool {
-    last_day != Some(today)
-}
+/// 每日清理槽位未运行时的哨兵值
+/// Sentinel value for a daily pruning slot that has not run yet
+const PRUNE_DAY_UNSET: u64 = u64::MAX;
 
-/// 在标记中记录今天并返回本次是否应执行清理
-/// Record today in the marker and return whether pruning should run this time
-fn mark_today(marker: &Mutex<Option<String>>, today: &str) -> bool {
-    let mut last = marker
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let should = should_prune_today(last.as_deref(), today);
-    if should {
-        *last = Some(today.to_owned());
+/// 判断给定 UTC 日序号是否尚未执行过每日清理，未执行时原子占槽并返回 true
+/// Check whether the given UTC day index has not been pruned yet, atomically claiming the slot on success
+fn claim_prune_day(slot: &AtomicU64, day_index: u64) -> bool {
+    let mut current = slot.load(Ordering::Relaxed);
+    loop {
+        if current == day_index {
+            return false;
+        }
+        match slot.compare_exchange_weak(
+            current,
+            day_index,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return true,
+            Err(observed) => current = observed,
+        }
     }
-    should
 }
 
 /// 计算保留期之前的毫秒截止时刻，下溢时取 0
@@ -148,9 +153,9 @@ pub struct Ingest {
     options: IngestOptions,
     online_window_ms: AtomicU64,
     last_accepted: Mutex<HashMap<String, u64>>,
-    last_traffic_prune_day: Mutex<Option<String>>,
-    last_online_prune_day: Mutex<Option<String>>,
-    last_service_prune_day: Mutex<Option<String>>,
+    last_traffic_prune_day: AtomicU64,
+    last_online_prune_day: AtomicU64,
+    last_service_prune_day: AtomicU64,
 }
 
 impl Ingest {
@@ -162,9 +167,9 @@ impl Ingest {
             online_window_ms: AtomicU64::new(options.online_window_ms),
             options,
             last_accepted: Mutex::new(HashMap::new()),
-            last_traffic_prune_day: Mutex::new(None),
-            last_online_prune_day: Mutex::new(None),
-            last_service_prune_day: Mutex::new(None),
+            last_traffic_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
+            last_online_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
+            last_service_prune_day: AtomicU64::new(PRUNE_DAY_UNSET),
         }
     }
 
@@ -177,12 +182,32 @@ impl Ingest {
     /// 使用服务端当前时间处理一份上报
     /// Handle one report using the current server time
     pub fn handle(&self, report: &AgentReport) -> Result<(), String> {
-        self.handle_at(report, server_now_ms())
+        self.handle_at_with_enabled(report, server_now_ms(), None)
+    }
+
+    /// 使用服务端当前时间与已加载的启用服务 id 列表处理上报，避免重复扫描数据库
+    /// Handle one report with the current server time and preloaded enabled service ids to avoid rescanning the database
+    pub fn handle_with_enabled_services(
+        &self,
+        report: &AgentReport,
+        enabled_service_ids: &[String],
+    ) -> Result<(), String> {
+        self.handle_at_with_enabled(report, server_now_ms(), Some(enabled_service_ids))
     }
 
     /// 使用给定时间处理一份上报，便于对限速与时间戳规则做确定性测试
     /// Handle one report at a given time so the rate limit and timestamp rules can be tested deterministically
+    #[cfg(test)]
     fn handle_at(&self, report: &AgentReport, now_ms: u64) -> Result<(), String> {
+        self.handle_at_with_enabled(report, now_ms, None)
+    }
+
+    fn handle_at_with_enabled(
+        &self,
+        report: &AgentReport,
+        now_ms: u64,
+        preloaded_enabled: Option<&[String]>,
+    ) -> Result<(), String> {
         if report.validate().is_err() {
             return Err(REPORT_REJECTED.to_owned());
         }
@@ -212,7 +237,11 @@ impl Ingest {
             );
             return Err(REPORT_REJECTED.to_owned());
         }
-        last_accepted.insert(report.agent_id.clone(), now_ms);
+        if let Some(entry) = last_accepted.get_mut(&report.agent_id) {
+            *entry = now_ms;
+        } else {
+            last_accepted.insert(report.agent_id.clone(), now_ms);
+        }
         drop(last_accepted);
 
         if let Err(error) = self
@@ -234,7 +263,7 @@ impl Ingest {
             );
         }
         self.record_online(&report.agent_id, now_ms);
-        self.save_service_results(report);
+        self.save_service_results(report, preloaded_enabled);
         self.prune_traffic_once(now_ms);
         self.prune_online_once(now_ms);
         self.prune_service_once(now_ms);
@@ -258,51 +287,70 @@ impl Ingest {
 
     /// 只保存已存在且启用的服务目标的结果，未知目标安全忽略
     /// Save only results for existing enabled service targets, safely ignoring unknown targets
-    fn save_service_results(&self, report: &AgentReport) {
+    fn save_service_results(
+        &self,
+        report: &AgentReport,
+        preloaded_enabled: Option<&[String]>,
+    ) {
         if report.service_results.is_empty() {
             return;
         }
-        let targets = match self.store.list_service_targets() {
-            Ok(targets) => targets,
-            Err(error) => {
-                eprintln!(
-                    "lanx-server: failed to list service targets ({})",
-                    db_error_category(&error)
-                );
-                return;
-            }
+        let rows: Vec<ServiceResultRow> = if let Some(enabled_ids) = preloaded_enabled {
+            report
+                .service_results
+                .iter()
+                .filter(|result| enabled_ids.iter().any(|id| id == &result.service_id))
+                .map(|result| ServiceResultRow {
+                    service_id: result.service_id.clone(),
+                    agent_id: report.agent_id.clone(),
+                    ok: result.ok,
+                    latency_ms: result.latency_ms,
+                    checked_ms: result.checked_ms,
+                })
+                .collect()
+        } else {
+            let targets = match self.store.list_service_targets() {
+                Ok(targets) => targets,
+                Err(error) => {
+                    eprintln!(
+                        "lanx-server: failed to list service targets ({})",
+                        db_error_category(&error)
+                    );
+                    return;
+                }
+            };
+            let metadata = match self.store.list_agent_metadata() {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    eprintln!(
+                        "lanx-server: failed to list agent metadata ({})",
+                        db_error_category(&error)
+                    );
+                    return;
+                }
+            };
+            let group = metadata
+                .iter()
+                .find(|(id, _)| id == &report.agent_id)
+                .and_then(|(_, entry)| entry.group_name.as_deref());
+            let enabled: HashSet<&str> = targets
+                .iter()
+                .filter(|target| target.enabled && service_applies(target, &report.agent_id, group))
+                .map(|target| target.id.as_str())
+                .collect();
+            report
+                .service_results
+                .iter()
+                .filter(|result| enabled.contains(result.service_id.as_str()))
+                .map(|result| ServiceResultRow {
+                    service_id: result.service_id.clone(),
+                    agent_id: report.agent_id.clone(),
+                    ok: result.ok,
+                    latency_ms: result.latency_ms,
+                    checked_ms: result.checked_ms,
+                })
+                .collect()
         };
-        let metadata = match self.store.list_agent_metadata() {
-            Ok(metadata) => metadata,
-            Err(error) => {
-                eprintln!(
-                    "lanx-server: failed to list agent metadata ({})",
-                    db_error_category(&error)
-                );
-                return;
-            }
-        };
-        let group = metadata
-            .iter()
-            .find(|(id, _)| id == &report.agent_id)
-            .and_then(|(_, entry)| entry.group_name.as_deref());
-        let enabled: HashSet<&str> = targets
-            .iter()
-            .filter(|target| target.enabled && service_applies(target, &report.agent_id, group))
-            .map(|target| target.id.as_str())
-            .collect();
-        let rows: Vec<ServiceResultRow> = report
-            .service_results
-            .iter()
-            .filter(|result| enabled.contains(result.service_id.as_str()))
-            .map(|result| ServiceResultRow {
-                service_id: result.service_id.clone(),
-                agent_id: report.agent_id.clone(),
-                ok: result.ok,
-                latency_ms: result.latency_ms,
-                checked_ms: result.checked_ms,
-            })
-            .collect();
         if rows.is_empty() {
             return;
         }
@@ -317,12 +365,14 @@ impl Ingest {
     /// 每个 UTC 日最多清理一次早于保留期的流量日表，失败只记录固定类别
     /// Prune traffic days older than the retention at most once per UTC day, logging only a fixed category on failure
     fn prune_traffic_once(&self, now_ms: u64) {
+        if !claim_prune_day(&self.last_traffic_prune_day, now_ms / MILLIS_PER_DAY) {
+            return;
+        }
         let today = utc_day(now_ms);
         let Some(cutoff) = traffic_cutoff_day(&today, self.options.traffic_retention_days) else {
             return;
         };
-        let should_prune = mark_today(&self.last_traffic_prune_day, &today);
-        if should_prune && let Err(error) = self.store.prune_traffic_before(&cutoff) {
+        if let Err(error) = self.store.prune_traffic_before(&cutoff) {
             eprintln!(
                 "lanx-server: failed to prune stored traffic ({})",
                 db_error_category(&error)
@@ -333,10 +383,11 @@ impl Ingest {
     /// 每个 UTC 日最多清理一次早于保留期的在线会话，失败只记录固定类别
     /// Prune online sessions older than the retention at most once per UTC day, logging only a fixed category on failure
     fn prune_online_once(&self, now_ms: u64) {
-        let today = utc_day(now_ms);
+        if !claim_prune_day(&self.last_online_prune_day, now_ms / MILLIS_PER_DAY) {
+            return;
+        }
         let cutoff = retention_cutoff_ms(now_ms, self.options.online_retention_days);
-        let should_prune = mark_today(&self.last_online_prune_day, &today);
-        if should_prune && let Err(error) = self.store.prune_online_before(cutoff) {
+        if let Err(error) = self.store.prune_online_before(cutoff) {
             eprintln!(
                 "lanx-server: failed to prune online sessions ({})",
                 db_error_category(&error)
@@ -347,10 +398,11 @@ impl Ingest {
     /// 每个 UTC 日最多清理一次早于保留期的服务结果，失败只记录固定类别
     /// Prune service results older than the retention at most once per UTC day, logging only a fixed category on failure
     fn prune_service_once(&self, now_ms: u64) {
-        let today = utc_day(now_ms);
+        if !claim_prune_day(&self.last_service_prune_day, now_ms / MILLIS_PER_DAY) {
+            return;
+        }
         let cutoff = retention_cutoff_ms(now_ms, self.options.service_retention_days);
-        let should_prune = mark_today(&self.last_service_prune_day, &today);
-        if should_prune && let Err(error) = self.store.prune_service_results_before(cutoff) {
+        if let Err(error) = self.store.prune_service_results_before(cutoff) {
             eprintln!(
                 "lanx-server: failed to prune service results ({})",
                 db_error_category(&error)
@@ -391,8 +443,8 @@ mod tests {
     };
 
     use super::{
-        Ingest, IngestOptions, MAX_FUTURE_SKEW_MS, retention_cutoff_ms, should_prune_today,
-        timestamp_is_acceptable, traffic_cutoff_day, within_min_interval,
+        Ingest, IngestOptions, MAX_FUTURE_SKEW_MS, PRUNE_DAY_UNSET, claim_prune_day,
+        retention_cutoff_ms, timestamp_is_acceptable, traffic_cutoff_day, within_min_interval,
     };
     use crate::day::{MILLIS_PER_DAY, parse_day};
 
@@ -469,9 +521,10 @@ mod tests {
 
     #[test]
     fn runs_traffic_pruning_at_most_once_per_utc_day() {
-        assert!(should_prune_today(None, "2024-01-01"));
-        assert!(!should_prune_today(Some("2024-01-01"), "2024-01-01"));
-        assert!(should_prune_today(Some("2024-01-01"), "2024-01-02"));
+        let slot = std::sync::atomic::AtomicU64::new(PRUNE_DAY_UNSET);
+        assert!(claim_prune_day(&slot, 100));
+        assert!(!claim_prune_day(&slot, 100));
+        assert!(claim_prune_day(&slot, 101));
     }
 
     #[test]
@@ -558,10 +611,8 @@ mod tests {
         );
         let marker = ingest
             .last_traffic_prune_day
-            .lock()
-            .expect("traffic marker")
-            .clone();
-        assert_eq!(marker.as_deref(), Some("2024-02-01"));
+            .load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(marker, day_ms("2024-02-01") / crate::day::MILLIS_PER_DAY);
 
         let remaining = store
             .traffic_daily("example", "2024-01-01", "2024-12-31", None)

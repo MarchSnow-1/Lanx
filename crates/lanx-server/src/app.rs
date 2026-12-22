@@ -28,7 +28,7 @@ use crate::files::{PermissionError, ReadError};
 use crate::files::{check_private_permissions, read_limited};
 use crate::ingest::{Ingest, IngestOptions, db_error_category, server_now_ms};
 use crate::listeners::ReportListenerManager;
-use crate::services::current_actions_for_agent;
+use crate::services::load_agent_report_context;
 use crate::static_files::StaticServer;
 use crate::web::{DEFAULT_TLS_RELOAD_INTERVAL_SECONDS, ReportListenAddrs, ReportTlsConfig, WebApp};
 
@@ -789,7 +789,7 @@ fn handle_report(
     report: &AgentReport,
     server_time_ms: u64,
 ) -> Result<lanx_connect::ReportAck, String> {
-    let (actions, actions_revision) = match current_actions_for_agent(store, &report.agent_id) {
+    let ctx = match load_agent_report_context(store, &report.agent_id) {
         Ok(value) => value,
         Err(error) => {
             eprintln!(
@@ -799,17 +799,12 @@ fn handle_report(
             return Err("report rejected".to_owned());
         }
     };
-    ingest.handle(report)?;
-    let report_interval_seconds = store.list_agent_metadata().ok().and_then(|rows| {
-        rows.into_iter()
-            .find(|(id, _)| id == &report.agent_id)
-            .and_then(|(_, meta)| meta.report_interval_seconds)
-    });
+    ingest.handle_with_enabled_services(report, &ctx.enabled_service_ids)?;
     Ok(lanx_connect::ReportAck {
         server_time_ms,
-        actions,
-        actions_revision,
-        report_interval_seconds,
+        actions: ctx.actions,
+        actions_revision: ctx.actions_revision,
+        report_interval_seconds: ctx.report_interval_seconds,
     })
 }
 
