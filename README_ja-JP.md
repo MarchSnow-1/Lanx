@@ -152,10 +152,10 @@ npm run build
 
 | コンポーネント | プラットフォーム | バイナリ | アイドル時メモリ | アクティブ時メモリ | ピークメモリ | ハンドル / FD |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `lanx-server` | WSL2 (`x86_64-musl`) | 16.5 MiB | 5.4 MiB RSS | 6.5 MiB RSS | 24.2 MiB | 7 |
-| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.0 MiB | 6.0 MiB RSS | 6.3 MiB RSS | 11.3 MiB | 3 |
-| `lanx-server` | Windows 11 (`msvc`) | 14.9 MiB | 7.8 MiB WS (1.4 MiB Private) | 8.6 MiB WS (1.6 MiB Private) | 26.9 MiB | 77 |
-| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS (8.2 MiB Private) | 19.6 MiB WS (8.6 MiB Private) | 20.1 MiB | 244–246 |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 17.5 MiB | 6.3 MiB RSS | 8.0 MiB RSS | 25.1 MiB | 18 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.1 MiB | 6.1 MiB RSS | 6.3 MiB RSS | 11.4 MiB | 3–6 |
+| `lanx-server` | Windows 11 (`msvc`) | 15.8 MiB | 9.4 MiB WS (3.2 MiB Private) | 10.3 MiB WS (3.5 MiB Private) | 28.5 MiB | 116–120 |
+| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS (7.8 MiB Private) | 19.4 MiB WS (8.3 MiB Private) | 19.4 MiB | 242–251 |
 
 テスト条件（Release ビルド、`aws-lc-rs` / `prefer-post-quantum` 有効、ループバック HTTP）:
 
@@ -163,14 +163,15 @@ npm run build
 - **アクティブ時**: オンライン Agent 1 台が 5 秒間隔で報告し、ローカルサービスプローブ 3 件（HTTP、TCP）を 5 秒間隔で実行
 - **ピーク**: 起動からアクティブ負荷までのプロセス生存期間ピーク（Linux は `VmHWM`、Windows は `PeakWorkingSet64`）。サーバーのピークは管理画面ログイン時の Argon2id 一時割り当て（`m=19 MiB`、同時実行上限 2）を反映しており、処理後は即座に解放されます
 
-同時レポート受信スループット参考値（Windows 11 Release、SQLite WAL 読み取り専用プール 4 接続 + 単一トランザクション取り込み + 2 秒サービススナップショットキャッシュ、ループバック HTTP、サービスプローブ 5 件、3 回中央値、エラー 0 件）：
+同時スループット参考値（WSL2 `x86_64-musl` Release、`tokio` 非同期リスナー + SQLite WAL、ループバック HTTP、Agent 200 台、エラー 0 件）：
 
-| 同時 Agent | スループット | p50 | p99 | メモリ |
-| ---: | ---: | ---: | ---: | ---: |
-| 50 | 2,151 req/s | 24.0 ms | 31.1 ms | 11.5 MiB WS |
-| 100 | 1,996 req/s | 42.0 ms | 59.1 ms | 13.2 MiB WS |
-| 200 | 1,445 req/s | 118.8 ms | 158.7 ms | 16.2 MiB WS |
-| 400 | 896 req/s | 382.6 ms | 530.8 ms | 18.1 MiB WS |
+| シナリオ | 同時数 | スループット | p50 | p99 | メモリ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `POST /api/v1/report` | 50 | 6,950 req/s | 7.0 ms | 21.2 ms | 24.1 MiB RSS |
+| `POST /api/v1/report` | 100 | 6,775 req/s | 13.7 ms | 51.3 ms | 29.4 MiB RSS |
+| `POST /api/v1/report` | 200 | 6,539 req/s | 28.1 ms | 99.3 ms | 33.6 MiB RSS |
+| `POST /api/v1/report` | 500 | 6,565 req/s | 69.3 ms | 208.3 ms | 41.5 MiB RSS |
+| `GET /api/v1/health` | 1,000 | 22,942 req/s | 36.5 ms | 134.9 ms | 19.3 MiB RSS |
 
 ## 対応プラットフォーム
 

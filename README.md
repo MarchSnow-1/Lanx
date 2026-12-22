@@ -152,10 +152,10 @@ When building `lanx-server` manually, `web/dist` must be built beforehand; using
 
 | Component | Platform | Binary | Idle Memory | Active Memory | Peak Memory | Handles / FDs |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `lanx-server` | WSL2 (`x86_64-musl`) | 16.5 MiB | 5.4 MiB RSS | 6.5 MiB RSS | 24.2 MiB | 7 |
-| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.0 MiB | 6.0 MiB RSS | 6.3 MiB RSS | 11.3 MiB | 3 |
-| `lanx-server` | Windows 11 (`msvc`) | 14.9 MiB | 7.8 MiB WS (1.4 MiB Private) | 8.6 MiB WS (1.6 MiB Private) | 26.9 MiB | 77 |
-| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS (8.2 MiB Private) | 19.6 MiB WS (8.6 MiB Private) | 20.1 MiB | 244–246 |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 17.5 MiB | 6.3 MiB RSS | 8.0 MiB RSS | 25.1 MiB | 18 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.1 MiB | 6.1 MiB RSS | 6.3 MiB RSS | 11.4 MiB | 3–6 |
+| `lanx-server` | Windows 11 (`msvc`) | 15.8 MiB | 9.4 MiB WS (3.2 MiB Private) | 10.3 MiB WS (3.5 MiB Private) | 28.5 MiB | 116–120 |
+| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS (7.8 MiB Private) | 19.4 MiB WS (8.3 MiB Private) | 19.4 MiB | 242–251 |
 
 Test conditions (Release builds with `aws-lc-rs` / `prefer-post-quantum`, loopback HTTP):
 
@@ -163,14 +163,15 @@ Test conditions (Release builds with `aws-lc-rs` / `prefer-post-quantum`, loopba
 - **Active**: 1 online Agent reporting every 5s with 3 local service probes (HTTP and TCP) on a 5s interval
 - **Peak**: process lifetime peak (`VmHWM` on Linux, `PeakWorkingSet64` on Windows) from startup through active load; the server peak reflects the transient Argon2id allocation during dashboard login (`m=19 MiB`, concurrency capped at 2), immediately released afterward
 
-Concurrent report ingestion reference (Windows 11 Release, SQLite WAL with 4 read-only connections, single-transaction ingest, 2s service snapshot cache, loopback HTTP, 5 service targets, 3-run median, 0 errors):
+Concurrent throughput reference (WSL2 `x86_64-musl` Release, `tokio` async listener + SQLite WAL, loopback HTTP, 200 agents, 0 errors):
 
-| Concurrent Agents | Throughput | p50 | p99 | Memory |
-| ---: | ---: | ---: | ---: | ---: |
-| 50 | 2,151 req/s | 24.0 ms | 31.1 ms | 11.5 MiB WS |
-| 100 | 1,996 req/s | 42.0 ms | 59.1 ms | 13.2 MiB WS |
-| 200 | 1,445 req/s | 118.8 ms | 158.7 ms | 16.2 MiB WS |
-| 400 | 896 req/s | 382.6 ms | 530.8 ms | 18.1 MiB WS |
+| Scenario | Concurrency | Throughput | p50 | p99 | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `POST /api/v1/report` | 50 | 6,950 req/s | 7.0 ms | 21.2 ms | 24.1 MiB RSS |
+| `POST /api/v1/report` | 100 | 6,775 req/s | 13.7 ms | 51.3 ms | 29.4 MiB RSS |
+| `POST /api/v1/report` | 200 | 6,539 req/s | 28.1 ms | 99.3 ms | 33.6 MiB RSS |
+| `POST /api/v1/report` | 500 | 6,565 req/s | 69.3 ms | 208.3 ms | 41.5 MiB RSS |
+| `GET /api/v1/health` | 1,000 | 22,942 req/s | 36.5 ms | 134.9 ms | 19.3 MiB RSS |
 
 ## Supported Platforms
 

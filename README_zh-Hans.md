@@ -152,10 +152,10 @@ npm run build
 
 | 组件 | 平台 | 体积 | 空载内存 | 活跃内存 | 峰值内存 | 句柄 / FD |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `lanx-server` | WSL2 (`x86_64-musl`) | 16.5 MiB | 5.4 MiB RSS | 6.5 MiB RSS | 24.2 MiB | 7 |
-| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.0 MiB | 6.0 MiB RSS | 6.3 MiB RSS | 11.3 MiB | 3 |
-| `lanx-server` | Windows 11 (`msvc`) | 14.9 MiB | 7.8 MiB WS（私有 1.4 MiB） | 8.6 MiB WS（私有 1.6 MiB） | 26.9 MiB | 77 |
-| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS（私有 8.2 MiB） | 19.6 MiB WS（私有 8.6 MiB） | 20.1 MiB | 244–246 |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 17.5 MiB | 6.3 MiB RSS | 8.0 MiB RSS | 25.1 MiB | 18 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.1 MiB | 6.1 MiB RSS | 6.3 MiB RSS | 11.4 MiB | 3–6 |
+| `lanx-server` | Windows 11 (`msvc`) | 15.8 MiB | 9.4 MiB WS（私有 3.2 MiB） | 10.3 MiB WS（私有 3.5 MiB） | 28.5 MiB | 116–120 |
+| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS（私有 7.8 MiB） | 19.4 MiB WS（私有 8.3 MiB） | 19.4 MiB | 242–251 |
 
 测试条件（Release 构建，启用 `aws-lc-rs` / `prefer-post-quantum`，本地回环 HTTP）：
 
@@ -163,14 +163,15 @@ npm run build
 - **活跃**：1 个在线 Agent，5s 上报间隔 + 3 个本地服务探测（HTTP 与 TCP，间隔 5s）
 - **峰值**：从启动到活跃阶段的进程全程峰值（Linux `VmHWM` / Windows `PeakWorkingSet64`）；服务端峰值含后台登录 Argon2id（`m=19 MiB`，并发上限 2）校验的瞬时分配，完成后立即释放
 
-并发上报吞吐参考（Windows 11 Release，SQLite WAL 4 路只读连接池 + 单事务入库 + 2s 服务快照缓存，本地回环 HTTP，5 个服务目标，3 轮中位数，0 错误）：
+并发吞吐参考（WSL2 `x86_64-musl` Release，`tokio` 异步监听 + SQLite WAL，本地回环 HTTP，200 个 Agent，0 错误）：
 
-| 并发 Agent | 吞吐 | p50 | p99 | 内存 |
-| ---: | ---: | ---: | ---: | ---: |
-| 50 | 2,151 req/s | 24.0 ms | 31.1 ms | 11.5 MiB WS |
-| 100 | 1,996 req/s | 42.0 ms | 59.1 ms | 13.2 MiB WS |
-| 200 | 1,445 req/s | 118.8 ms | 158.7 ms | 16.2 MiB WS |
-| 400 | 896 req/s | 382.6 ms | 530.8 ms | 18.1 MiB WS |
+| 场景 | 并发 | 吞吐 | p50 | p99 | 内存 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `POST /api/v1/report` | 50 | 6,950 req/s | 7.0 ms | 21.2 ms | 24.1 MiB RSS |
+| `POST /api/v1/report` | 100 | 6,775 req/s | 13.7 ms | 51.3 ms | 29.4 MiB RSS |
+| `POST /api/v1/report` | 200 | 6,539 req/s | 28.1 ms | 99.3 ms | 33.6 MiB RSS |
+| `POST /api/v1/report` | 500 | 6,565 req/s | 69.3 ms | 208.3 ms | 41.5 MiB RSS |
+| `GET /api/v1/health` | 1,000 | 22,942 req/s | 36.5 ms | 134.9 ms | 19.3 MiB RSS |
 
 ## 兼容平台
 
