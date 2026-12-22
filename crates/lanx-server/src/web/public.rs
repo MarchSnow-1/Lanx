@@ -51,11 +51,11 @@ impl WebApp {
                         .latest
                         .as_ref()
                         .and_then(|report| report.cpu_model.as_deref()),
-                    region: metadata.and_then(|entry| entry.region.clone()).or_else(|| {
+                    region: metadata.and_then(|entry| entry.region.as_deref()).or_else(|| {
                         agent
                             .latest
                             .as_ref()
-                            .and_then(|report| report.region.clone())
+                            .and_then(|report| report.region.as_deref())
                     }),
                     public_ip: agent
                         .latest
@@ -63,13 +63,13 @@ impl WebApp {
                         .and_then(|report| report.public_ip.as_deref()),
                     last_seen_ms: agent.last_seen_ms,
                     online,
-                    display_name: metadata.and_then(|entry| entry.display_name.clone()),
-                    tags: metadata.map(|entry| entry.tags.clone()).unwrap_or_default(),
-                    group_name: metadata.and_then(|entry| entry.group_name.clone()),
+                    display_name: metadata.and_then(|entry| entry.display_name.as_deref()),
+                    tags: metadata.map(|entry| entry.tags.as_slice()).unwrap_or(&[]),
+                    group_name: metadata.and_then(|entry| entry.group_name.as_deref()),
                     display_index: metadata.map(|entry| entry.display_index).unwrap_or(0),
                     hide_for_guest: metadata.map(|entry| entry.hide_for_guest).unwrap_or(false),
-                    note: metadata.and_then(|entry| entry.note.clone()),
-                    public_note: metadata.and_then(|entry| entry.public_note.clone()),
+                    note: metadata.and_then(|entry| entry.note.as_deref()),
+                    public_note: metadata.and_then(|entry| entry.public_note.as_deref()),
                     latest: &agent.latest,
                 }
             })
