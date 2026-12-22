@@ -10,7 +10,7 @@ use crate::store::{AlertRule, AlertState, NotificationChannel, NotificationGroup
 /// 按创建时间升序列出全部通知渠道
 /// List all notification channels in ascending creation order
 pub(super) fn list_channels(connection: &Connection) -> Result<Vec<NotificationChannel>> {
-    let mut statement = connection.prepare(schema::LIST_NOTIFICATION_CHANNELS)?;
+    let mut statement = connection.prepare_cached(schema::LIST_NOTIFICATION_CHANNELS)?;
     let mut rows = statement.query([])?;
     let mut channels = Vec::new();
     while let Some(row) = rows.next()? {
@@ -25,7 +25,7 @@ pub(super) fn upsert_channel(connection: &Connection, channel: &NotificationChan
     let enabled = if channel.enabled { 1_i64 } else { 0 };
     let created_at_ms = super::to_i64(channel.created_at_ms, "created_at_ms")?;
     let updated_at_ms = super::to_i64(channel.updated_at_ms, "updated_at_ms")?;
-    let mut statement = connection.prepare(schema::UPSERT_NOTIFICATION_CHANNEL)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_NOTIFICATION_CHANNEL)?;
     statement.execute(params![
         channel.id,
         channel.name,
@@ -41,14 +41,14 @@ pub(super) fn upsert_channel(connection: &Connection, channel: &NotificationChan
 /// 删除一个通知渠道，返回是否删除了行
 /// Delete one notification channel, returning whether a row was removed
 pub(super) fn delete_channel(connection: &Connection, id: &str) -> Result<bool> {
-    let mut statement = connection.prepare(schema::DELETE_NOTIFICATION_CHANNEL)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_NOTIFICATION_CHANNEL)?;
     Ok(statement.execute([id])? > 0)
 }
 
 /// 按创建时间升序列出全部通知分组
 /// List all notification groups in ascending creation order
 pub(super) fn list_groups(connection: &Connection) -> Result<Vec<NotificationGroup>> {
-    let mut statement = connection.prepare(schema::LIST_NOTIFICATION_GROUPS)?;
+    let mut statement = connection.prepare_cached(schema::LIST_NOTIFICATION_GROUPS)?;
     let mut rows = statement.query([])?;
     let mut groups = Vec::new();
     while let Some(row) = rows.next()? {
@@ -63,7 +63,7 @@ pub(super) fn upsert_group(connection: &Connection, group: &NotificationGroup) -
     let channel_ids_json = serde_json::to_string(&group.channel_ids)?;
     let created_at_ms = super::to_i64(group.created_at_ms, "created_at_ms")?;
     let updated_at_ms = super::to_i64(group.updated_at_ms, "updated_at_ms")?;
-    let mut statement = connection.prepare(schema::UPSERT_NOTIFICATION_GROUP)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_NOTIFICATION_GROUP)?;
     statement.execute(params![
         group.id,
         group.name,
@@ -77,14 +77,14 @@ pub(super) fn upsert_group(connection: &Connection, group: &NotificationGroup) -
 /// 删除一个通知分组，返回是否删除了行
 /// Delete one notification group, returning whether a row was removed
 pub(super) fn delete_group(connection: &Connection, id: &str) -> Result<bool> {
-    let mut statement = connection.prepare(schema::DELETE_NOTIFICATION_GROUP)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_NOTIFICATION_GROUP)?;
     Ok(statement.execute([id])? > 0)
 }
 
 /// 按创建时间升序列出全部告警规则
 /// List all alert rules in ascending creation order
 pub(super) fn list_rules(connection: &Connection) -> Result<Vec<AlertRule>> {
-    let mut statement = connection.prepare(schema::LIST_ALERT_RULES)?;
+    let mut statement = connection.prepare_cached(schema::LIST_ALERT_RULES)?;
     let mut rows = statement.query([])?;
     let mut rules = Vec::new();
     while let Some(row) = rows.next()? {
@@ -104,7 +104,7 @@ pub(super) fn upsert_rule(connection: &Connection, rule: &AlertRule) -> Result<(
     let notify_recovery = if rule.notify_recovery { 1_i64 } else { 0 };
     let created_at_ms = super::to_i64(rule.created_at_ms, "created_at_ms")?;
     let updated_at_ms = super::to_i64(rule.updated_at_ms, "updated_at_ms")?;
-    let mut statement = connection.prepare(schema::UPSERT_ALERT_RULE)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_ALERT_RULE)?;
     statement.execute(params![
         rule.id,
         rule.name,
@@ -140,7 +140,7 @@ pub(super) fn get_state(
     rule_id: &str,
     target_key: &str,
 ) -> Result<Option<AlertState>> {
-    let mut statement = connection.prepare(schema::SELECT_ALERT_STATE)?;
+    let mut statement = connection.prepare_cached(schema::SELECT_ALERT_STATE)?;
     let mut rows = statement.query(params![rule_id, target_key])?;
     match rows.next()? {
         Some(row) => Ok(Some(read_state(row)?)),
@@ -151,7 +151,7 @@ pub(super) fn get_state(
 /// 列出指定规则下的全部告警状态，按 target_key 升序
 /// List all alert states for one rule in ascending target_key order
 pub(super) fn list_states(connection: &Connection, rule_id: &str) -> Result<Vec<AlertState>> {
-    let mut statement = connection.prepare(schema::LIST_ALERT_STATES_BY_RULE)?;
+    let mut statement = connection.prepare_cached(schema::LIST_ALERT_STATES_BY_RULE)?;
     let mut rows = statement.query([rule_id])?;
     let mut states = Vec::new();
     while let Some(row) = rows.next()? {
@@ -172,7 +172,7 @@ pub(super) fn upsert_state(connection: &Connection, state: &AlertState) -> Resul
         .last_recovered_at_ms
         .map(|value| super::to_i64(value, "last_recovered_at_ms"))
         .transpose()?;
-    let mut statement = connection.prepare(schema::UPSERT_ALERT_STATE)?;
+    let mut statement = connection.prepare_cached(schema::UPSERT_ALERT_STATE)?;
     statement.execute(params![
         state.rule_id,
         state.target_key,
@@ -187,7 +187,7 @@ pub(super) fn upsert_state(connection: &Connection, state: &AlertState) -> Resul
 /// 删除指定规则下的全部告警状态，返回删除行数
 /// Delete all alert states for one rule, returning the deleted row count
 pub(super) fn delete_states_by_rule(connection: &Connection, rule_id: &str) -> Result<u64> {
-    let mut statement = connection.prepare(schema::DELETE_ALERT_STATES_BY_RULE)?;
+    let mut statement = connection.prepare_cached(schema::DELETE_ALERT_STATES_BY_RULE)?;
     let deleted = statement.execute([rule_id])?;
     Ok(deleted as u64)
 }

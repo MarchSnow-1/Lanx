@@ -108,7 +108,7 @@ impl Store for SqliteStore {
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         {
-            let mut statement = transaction.prepare(schema::UPSERT_AGENT)?;
+            let mut statement = transaction.prepare_cached(schema::UPSERT_AGENT)?;
             statement.execute(params![
                 report.agent_id,
                 report.hostname,
@@ -121,7 +121,7 @@ impl Store for SqliteStore {
             ])?;
         }
         {
-            let mut statement = transaction.prepare(schema::INSERT_REPORT)?;
+            let mut statement = transaction.prepare_cached(schema::INSERT_REPORT)?;
             statement.execute(params![
                 report.agent_id,
                 timestamp_ms,
@@ -138,7 +138,7 @@ impl Store for SqliteStore {
 
     fn list_agents(&self) -> Result<Vec<AgentSummary>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::LIST_AGENTS)?;
+        let mut statement = connection.prepare_cached(schema::LIST_AGENTS)?;
         let mut rows = statement.query([])?;
         let mut agents = Vec::new();
         while let Some(row) = rows.next()? {
@@ -149,7 +149,7 @@ impl Store for SqliteStore {
 
     fn find_agent(&self, agent_id: &str) -> Result<Option<AgentSummary>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::SELECT_AGENT)?;
+        let mut statement = connection.prepare_cached(schema::SELECT_AGENT)?;
         let mut rows = statement.query([agent_id])?;
         match rows.next()? {
             Some(row) => Ok(Some(read_agent_summary(row)?)),
@@ -159,7 +159,7 @@ impl Store for SqliteStore {
 
     fn latest_report(&self, agent_id: &str) -> Result<Option<AgentReport>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::LATEST_REPORT)?;
+        let mut statement = connection.prepare_cached(schema::LATEST_REPORT)?;
         let latest_json: Option<String> = statement
             .query_row([agent_id], |row| row.get(0))
             .optional()?;
@@ -179,7 +179,7 @@ impl Store for SqliteStore {
         }
         let limit_value = i64::try_from(limit).unwrap_or(i64::MAX);
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::REPORT_HISTORY)?;
+        let mut statement = connection.prepare_cached(schema::REPORT_HISTORY)?;
         let mut rows = statement.query(params![agent_id, limit_value])?;
         let mut reports = Vec::new();
         while let Some(row) = rows.next()? {
@@ -204,7 +204,7 @@ impl Store for SqliteStore {
         }
         let limit_value = i64::try_from(limit).unwrap_or(i64::MAX);
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::REPORT_HISTORY)?;
+        let mut statement = connection.prepare_cached(schema::REPORT_HISTORY)?;
         let mut rows = statement.query(params![agent_id, limit_value])?;
         let mut reports = Vec::new();
         // 预留 JSON 数组的方括号，每条再计入逗号，累计值即紧凑序列化后的长度
@@ -229,7 +229,7 @@ impl Store for SqliteStore {
     fn prune_agent_reports(&self, agent_id: &str, keep: usize) -> Result<u64> {
         let keep_value = i64::try_from(keep).unwrap_or(i64::MAX);
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::PRUNE_REPORTS)?;
+        let mut statement = connection.prepare_cached(schema::PRUNE_REPORTS)?;
         let deleted = statement.execute(params![agent_id, keep_value])?;
         Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
     }
@@ -240,14 +240,14 @@ impl Store for SqliteStore {
         let deleted = if max_bytes == 0 {
             // 预算为 0 时没有行可以保留
             // With a zero budget no row can be kept
-            let mut statement = transaction.prepare(schema::DELETE_AGENT_REPORTS)?;
+            let mut statement = transaction.prepare_cached(schema::DELETE_AGENT_REPORTS)?;
             statement.execute([agent_id])?
         } else {
             let budget = i64::try_from(max_bytes).unwrap_or(i64::MAX);
             // 从最新一行开始累加字节数，第一个超出预算的行就是删除边界
             // Accumulate byte sizes from the newest row; the first row over budget marks the deletion cutoff
             let cutoff = {
-                let mut statement = transaction.prepare(schema::REPORT_BYTES_NEWEST_FIRST)?;
+                let mut statement = transaction.prepare_cached(schema::REPORT_BYTES_NEWEST_FIRST)?;
                 let mut rows = statement.query([agent_id])?;
                 let mut kept_bytes: i64 = 0;
                 let mut cutoff = None;
@@ -264,7 +264,7 @@ impl Store for SqliteStore {
             };
             match cutoff {
                 Some(cutoff) => {
-                    let mut statement = transaction.prepare(schema::PRUNE_REPORTS_BEFORE_ID)?;
+                    let mut statement = transaction.prepare_cached(schema::PRUNE_REPORTS_BEFORE_ID)?;
                     statement.execute(params![agent_id, cutoff])?
                 }
                 None => 0,
@@ -282,7 +282,7 @@ impl Store for SqliteStore {
         interface: Option<&str>,
     ) -> Result<Vec<TrafficDay>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::SELECT_TRAFFIC_DAILY)?;
+        let mut statement = connection.prepare_cached(schema::SELECT_TRAFFIC_DAILY)?;
         let mut rows = statement.query(params![agent_id, from_day, to_day, interface])?;
         let mut days: Vec<TrafficDay> = Vec::new();
         while let Some(row) = rows.next()? {
@@ -308,14 +308,14 @@ impl Store for SqliteStore {
 
     fn prune_traffic_before(&self, before_day: &str) -> Result<u64> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::PRUNE_TRAFFIC_DAILY)?;
+        let mut statement = connection.prepare_cached(schema::PRUNE_TRAFFIC_DAILY)?;
         let deleted = statement.execute([before_day])?;
         Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
     }
 
     fn agent_credential_digest(&self, agent_id: &str) -> Result<Option<[u8; 32]>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::SELECT_AGENT_CREDENTIAL_DIGEST)?;
+        let mut statement = connection.prepare_cached(schema::SELECT_AGENT_CREDENTIAL_DIGEST)?;
         let digest: Option<Vec<u8>> = statement
             .query_row([agent_id], |row| row.get(0))
             .optional()?;
@@ -338,7 +338,7 @@ impl Store for SqliteStore {
     ) -> Result<()> {
         let now_ms = to_i64(now_ms, "created_at_ms")?;
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::UPSERT_AGENT_CREDENTIAL)?;
+        let mut statement = connection.prepare_cached(schema::UPSERT_AGENT_CREDENTIAL)?;
         statement.execute(params![agent_id, digest.as_slice(), now_ms])?;
         Ok(())
     }
@@ -352,14 +352,14 @@ impl Store for SqliteStore {
     ) -> Result<()> {
         let created_ms = to_i64(created_ms, "created_at_ms")?;
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::UPSERT_AGENT_CREDENTIAL_WITH_TOKEN)?;
+        let mut statement = connection.prepare_cached(schema::UPSERT_AGENT_CREDENTIAL_WITH_TOKEN)?;
         statement.execute(params![agent_id, digest.as_slice(), created_ms, token])?;
         Ok(())
     }
 
     fn agent_credential_token(&self, agent_id: &str) -> Result<Option<String>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::SELECT_AGENT_CREDENTIAL_TOKEN)?;
+        let mut statement = connection.prepare_cached(schema::SELECT_AGENT_CREDENTIAL_TOKEN)?;
         let token: Option<Option<String>> = statement
             .query_row([agent_id], |row| row.get(0))
             .optional()?;
@@ -368,7 +368,7 @@ impl Store for SqliteStore {
 
     fn list_agent_credentials(&self) -> Result<Vec<AgentCredentialMeta>> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::LIST_AGENT_CREDENTIALS)?;
+        let mut statement = connection.prepare_cached(schema::LIST_AGENT_CREDENTIALS)?;
         let mut rows = statement.query([])?;
         let mut credentials = Vec::new();
         while let Some(row) = rows.next()? {
@@ -385,7 +385,7 @@ impl Store for SqliteStore {
 
     fn remove_agent_credential(&self, agent_id: &str) -> Result<bool> {
         let connection = self.lock()?;
-        let mut statement = connection.prepare(schema::DELETE_AGENT_CREDENTIAL)?;
+        let mut statement = connection.prepare_cached(schema::DELETE_AGENT_CREDENTIAL)?;
         let deleted = statement.execute([agent_id])?;
         Ok(deleted > 0)
     }
@@ -626,6 +626,10 @@ impl Store for SqliteStore {
 fn configure(connection: &Connection, location: &str) -> Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
+    // 扩大预编译语句缓存容量，避免每次上报反复解析 SQL 占用弱 CPU
+    // Raise the prepared statement cache capacity so repeated reports avoid reparsing SQL on weak CPUs
+    connection.set_prepared_statement_cache_capacity(64);
+    let _ = connection.pragma_update(None, "temp_store", "MEMORY");
     if location == ":memory:" {
         // 内存库没有 WAL 文件，PRAGMA 的特殊结果没有实际意义，忽略即可
         // An in-memory database has no WAL file, so the special PRAGMA result carries no meaning and is ignored
@@ -635,6 +639,12 @@ fn configure(connection: &Connection, location: &str) -> Result<()> {
     // WAL 在多数文件系统上更耐并发；不支持时保持 SQLite 的默认日志模式
     // WAL handles concurrency better on most filesystems; when unsupported, the SQLite default journal mode stays in place
     let _ = connection.pragma_update(None, "journal_mode", "WAL");
+    // WAL 模式下 synchronous=NORMAL 可显著减少 fsync 开销，且保持崩溃一致性
+    // synchronous=NORMAL significantly reduces fsync overhead in WAL mode while preserving crash consistency
+    let _ = connection.pragma_update(None, "synchronous", "NORMAL");
+    // 限制页缓存为 4 MiB，用适度内存换取更少的磁盘读与 CPU 开销
+    // Cap the page cache at 4 MiB to trade modest memory for fewer disk reads and lower CPU usage
+    let _ = connection.pragma_update(None, "cache_size", -4096);
     connection.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT)?;
     Ok(())
 }
