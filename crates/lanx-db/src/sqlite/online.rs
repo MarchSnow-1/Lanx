@@ -43,7 +43,8 @@ pub(super) fn record(
             statement.execute(params![now_value, id])?;
         }
         _ => {
-            let mut statement = transaction.prepare_cached(schema::CLOSE_ONGOING_ONLINE_SESSIONS)?;
+            let mut statement =
+                transaction.prepare_cached(schema::CLOSE_ONGOING_ONLINE_SESSIONS)?;
             statement.execute([agent_id])?;
             let mut statement = transaction.prepare_cached(schema::INSERT_ONLINE_SESSION)?;
             statement.execute(params![agent_id, now_value])?;

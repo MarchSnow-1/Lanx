@@ -62,12 +62,7 @@ fn claim_prune_day(slot: &AtomicU64, day_index: u64) -> bool {
         if current == day_index {
             return false;
         }
-        match slot.compare_exchange_weak(
-            current,
-            day_index,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        ) {
+        match slot.compare_exchange_weak(current, day_index, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return true,
             Err(observed) => current = observed,
         }
@@ -287,11 +282,7 @@ impl Ingest {
 
     /// 只保存已存在且启用的服务目标的结果，未知目标安全忽略
     /// Save only results for existing enabled service targets, safely ignoring unknown targets
-    fn save_service_results(
-        &self,
-        report: &AgentReport,
-        preloaded_enabled: Option<&[String]>,
-    ) {
+    fn save_service_results(&self, report: &AgentReport, preloaded_enabled: Option<&[String]>) {
         if report.service_results.is_empty() {
             return;
         }

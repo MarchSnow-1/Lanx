@@ -132,7 +132,8 @@ pub(super) fn result_buckets_for_agent(
     }
     let since_value = super::to_i64(since_ms, "since_ms")?;
     let bucket_value = super::to_i64(bucket_ms, "bucket_ms")?;
-    let mut statement = connection.prepare_cached(schema::SELECT_SERVICE_RESULT_BUCKETS_FOR_AGENT)?;
+    let mut statement =
+        connection.prepare_cached(schema::SELECT_SERVICE_RESULT_BUCKETS_FOR_AGENT)?;
     let mut rows = statement.query(params![agent_id, since_value, bucket_value])?;
     let mut results = Vec::new();
     while let Some(row) = rows.next()? {

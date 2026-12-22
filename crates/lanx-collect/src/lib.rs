@@ -231,11 +231,10 @@ impl Collector {
             let usage = disk.usage();
             let name = disk.name();
             let mount_point = disk.mount_point();
-            let (read_bytes_per_sec, write_bytes_per_sec) = if let Some(entry) = self
-                .disk_baselines
-                .iter_mut()
-                .find(|entry| entry.name.as_os_str() == name && entry.mount_point.as_path() == mount_point)
-            {
+            let (read_bytes_per_sec, write_bytes_per_sec) = if let Some(entry) =
+                self.disk_baselines.iter_mut().find(|entry| {
+                    entry.name.as_os_str() == name && entry.mount_point.as_path() == mount_point
+                }) {
                 let rates = (
                     compute_rate(usage.total_read_bytes, entry.read_bytes, elapsed),
                     compute_rate(usage.total_written_bytes, entry.write_bytes, elapsed),

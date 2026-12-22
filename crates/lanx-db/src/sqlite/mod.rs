@@ -247,7 +247,8 @@ impl Store for SqliteStore {
             // 从最新一行开始累加字节数，第一个超出预算的行就是删除边界
             // Accumulate byte sizes from the newest row; the first row over budget marks the deletion cutoff
             let cutoff = {
-                let mut statement = transaction.prepare_cached(schema::REPORT_BYTES_NEWEST_FIRST)?;
+                let mut statement =
+                    transaction.prepare_cached(schema::REPORT_BYTES_NEWEST_FIRST)?;
                 let mut rows = statement.query([agent_id])?;
                 let mut kept_bytes: i64 = 0;
                 let mut cutoff = None;
@@ -264,7 +265,8 @@ impl Store for SqliteStore {
             };
             match cutoff {
                 Some(cutoff) => {
-                    let mut statement = transaction.prepare_cached(schema::PRUNE_REPORTS_BEFORE_ID)?;
+                    let mut statement =
+                        transaction.prepare_cached(schema::PRUNE_REPORTS_BEFORE_ID)?;
                     statement.execute(params![agent_id, cutoff])?
                 }
                 None => 0,
@@ -352,7 +354,8 @@ impl Store for SqliteStore {
     ) -> Result<()> {
         let created_ms = to_i64(created_ms, "created_at_ms")?;
         let connection = self.lock()?;
-        let mut statement = connection.prepare_cached(schema::UPSERT_AGENT_CREDENTIAL_WITH_TOKEN)?;
+        let mut statement =
+            connection.prepare_cached(schema::UPSERT_AGENT_CREDENTIAL_WITH_TOKEN)?;
         statement.execute(params![agent_id, digest.as_slice(), created_ms, token])?;
         Ok(())
     }

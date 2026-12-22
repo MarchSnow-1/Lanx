@@ -1014,44 +1014,58 @@ fn public_agent_view<'a>(
     show_version: bool,
 ) -> PublicAgentView<'a> {
     let metrics = agent.latest.as_ref().map(|report| &report.metrics);
-    let (disk_total_bytes, disk_used_bytes, net_rx_bytes, net_tx_bytes, net_rx_bytes_per_sec, net_tx_bytes_per_sec) =
-        match metrics {
-            Some(metrics) => {
-                let (mut dt, mut du) = (0u64, 0u64);
-                for disk in &metrics.disks {
-                    dt = dt.saturating_add(disk.total_bytes);
-                    du = du.saturating_add(disk.used_bytes);
-                }
-                let nets = physical_networks(&metrics.networks);
-                let (mut rx, mut tx) = (0u64, 0u64);
-                let (mut rx_rate, mut tx_rate) = (0.0f64, 0.0f64);
-                let mut rx_ok = true;
-                let mut tx_ok = true;
-                for net in nets {
-                    rx = rx.saturating_add(net.rx_bytes);
-                    tx = tx.saturating_add(net.tx_bytes);
-                    if net.rx_bytes_per_sec.is_finite() && net.rx_bytes_per_sec >= 0.0 {
-                        rx_rate += net.rx_bytes_per_sec;
-                    } else {
-                        rx_ok = false;
-                    }
-                    if net.tx_bytes_per_sec.is_finite() && net.tx_bytes_per_sec >= 0.0 {
-                        tx_rate += net.tx_bytes_per_sec;
-                    } else {
-                        tx_ok = false;
-                    }
-                }
-                (
-                    Some(dt),
-                    Some(du),
-                    Some(rx),
-                    Some(tx),
-                    Some(if rx_ok && rx_rate.is_finite() { rx_rate } else { 0.0 }),
-                    Some(if tx_ok && tx_rate.is_finite() { tx_rate } else { 0.0 }),
-                )
+    let (
+        disk_total_bytes,
+        disk_used_bytes,
+        net_rx_bytes,
+        net_tx_bytes,
+        net_rx_bytes_per_sec,
+        net_tx_bytes_per_sec,
+    ) = match metrics {
+        Some(metrics) => {
+            let (mut dt, mut du) = (0u64, 0u64);
+            for disk in &metrics.disks {
+                dt = dt.saturating_add(disk.total_bytes);
+                du = du.saturating_add(disk.used_bytes);
             }
-            None => (None, None, None, None, None, None),
-        };
+            let nets = physical_networks(&metrics.networks);
+            let (mut rx, mut tx) = (0u64, 0u64);
+            let (mut rx_rate, mut tx_rate) = (0.0f64, 0.0f64);
+            let mut rx_ok = true;
+            let mut tx_ok = true;
+            for net in nets {
+                rx = rx.saturating_add(net.rx_bytes);
+                tx = tx.saturating_add(net.tx_bytes);
+                if net.rx_bytes_per_sec.is_finite() && net.rx_bytes_per_sec >= 0.0 {
+                    rx_rate += net.rx_bytes_per_sec;
+                } else {
+                    rx_ok = false;
+                }
+                if net.tx_bytes_per_sec.is_finite() && net.tx_bytes_per_sec >= 0.0 {
+                    tx_rate += net.tx_bytes_per_sec;
+                } else {
+                    tx_ok = false;
+                }
+            }
+            (
+                Some(dt),
+                Some(du),
+                Some(rx),
+                Some(tx),
+                Some(if rx_ok && rx_rate.is_finite() {
+                    rx_rate
+                } else {
+                    0.0
+                }),
+                Some(if tx_ok && tx_rate.is_finite() {
+                    tx_rate
+                } else {
+                    0.0
+                }),
+            )
+        }
+        None => (None, None, None, None, None, None),
+    };
     PublicAgentView {
         agent_id: &agent.agent_id,
         hostname: &agent.hostname,
@@ -1070,12 +1084,14 @@ fn public_agent_view<'a>(
             .latest
             .as_ref()
             .and_then(|report| report.cpu_model.as_deref()),
-        region: metadata.and_then(|entry| entry.region.as_deref()).or_else(|| {
-            agent
-                .latest
-                .as_ref()
-                .and_then(|report| report.region.as_deref())
-        }),
+        region: metadata
+            .and_then(|entry| entry.region.as_deref())
+            .or_else(|| {
+                agent
+                    .latest
+                    .as_ref()
+                    .and_then(|report| report.region.as_deref())
+            }),
         public_ip: agent
             .latest
             .as_ref()

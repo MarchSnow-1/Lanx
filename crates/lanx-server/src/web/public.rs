@@ -51,12 +51,14 @@ impl WebApp {
                         .latest
                         .as_ref()
                         .and_then(|report| report.cpu_model.as_deref()),
-                    region: metadata.and_then(|entry| entry.region.as_deref()).or_else(|| {
-                        agent
-                            .latest
-                            .as_ref()
-                            .and_then(|report| report.region.as_deref())
-                    }),
+                    region: metadata
+                        .and_then(|entry| entry.region.as_deref())
+                        .or_else(|| {
+                            agent
+                                .latest
+                                .as_ref()
+                                .and_then(|report| report.region.as_deref())
+                        }),
                     public_ip: agent
                         .latest
                         .as_ref()

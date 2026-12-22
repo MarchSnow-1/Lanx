@@ -625,7 +625,8 @@ fn probe_worker(commands: Receiver<ProbeCommand>, outcomes: Sender<ProbeOutcome>
                 plan.replace(actions);
                 // 动作列表为空且无在途任务时释放工作线程池，减少空载常驻内存
                 // Release the worker pool when no actions remain and nothing is in flight to cut idle resident memory
-                if !has_actions && in_flight.load(Ordering::Relaxed) == 0
+                if !has_actions
+                    && in_flight.load(Ordering::Relaxed) == 0
                     && let Some(active) = pool.take()
                 {
                     active.shutdown();
