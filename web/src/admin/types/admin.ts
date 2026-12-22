@@ -359,7 +359,12 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
 	tcp_listen: "",
 };
 
-export const SUPPORTED_LOCALES = ["zh-Hans", "zh-Hant", "en-US"] as const;
+export const SUPPORTED_LOCALES = [
+	"zh-Hans",
+	"zh-Hant",
+	"en-US",
+	"ja-JP",
+] as const;
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 

@@ -89,6 +89,12 @@ describe("frontend UI polish", () => {
 
 		Object.defineProperty(navigator, "languages", {
 			configurable: true,
+			value: ["ja-JP"],
+		});
+		expect(detectBrowserLanguage()).toBe("ja-JP");
+
+		Object.defineProperty(navigator, "languages", {
+			configurable: true,
 			value: originalLanguages,
 		});
 	});

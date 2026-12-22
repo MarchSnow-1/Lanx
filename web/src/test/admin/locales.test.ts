@@ -7,6 +7,7 @@ import adminI18n, {
 	resolveAdminLanguage,
 } from "@/admin/lib/i18n";
 import enUS from "@/admin/locales/en-US/translation.json";
+import jaJP from "@/admin/locales/ja-JP/translation.json";
 import zhHans from "@/admin/locales/zh-Hans/translation.json";
 import zhHant from "@/admin/locales/zh-Hant/translation.json";
 
@@ -52,10 +53,11 @@ function looksLikeEnglishUserText(value: string): boolean {
 }
 
 describe("admin locales", () => {
-	it("keeps the same key set in zh-Hans, zh-Hant and en-US", () => {
+	it("keeps the same key set in zh-Hans, zh-Hant, en-US and ja-JP", () => {
 		const base = flattenKeys(zhHans).sort();
 		expect(flattenKeys(zhHant).sort()).toEqual(base);
 		expect(flattenKeys(enUS).sort()).toEqual(base);
+		expect(flattenKeys(jaJP).sort()).toEqual(base);
 		expect(base.length).toBeGreaterThan(0);
 	});
 
@@ -63,7 +65,11 @@ describe("admin locales", () => {
 		expect(zhHans).toMatchObject({ lanx: "Lanx" });
 		expect(zhHant).toMatchObject({ lanx: "Lanx" });
 		expect(enUS).toMatchObject({ lanx: "Lanx" });
-		for (const locale of [zhHans, zhHant, enUS] as Record<string, any>[]) {
+		expect(jaJP).toMatchObject({ lanx: "Lanx" });
+		for (const locale of [zhHans, zhHant, enUS, jaJP] as Record<
+			string,
+			any
+		>[]) {
 			for (const key of [
 				"NotProvided",
 				"CustomCodeUnsupported",

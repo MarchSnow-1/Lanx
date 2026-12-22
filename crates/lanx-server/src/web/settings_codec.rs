@@ -94,7 +94,7 @@ pub(super) fn encode_setting(key: &str, value: &serde_json::Value) -> Option<Str
             .map(|seconds| seconds.to_string()),
         SettingKind::Locale => value
             .as_str()
-            .filter(|locale| matches!(*locale, "zh-Hans" | "zh-Hant" | "en-US"))
+            .filter(|locale| matches!(*locale, "zh-Hans" | "zh-Hant" | "en-US" | "ja-JP"))
             .map(str::to_owned),
         SettingKind::Links => {
             let links = value.as_array()?;

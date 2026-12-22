@@ -27,6 +27,7 @@ export const LANGUAGE_ITEMS = [
 	{ code: "zh-Hans", name: "简体中文" },
 	{ code: "zh-Hant", name: "繁體中文" },
 	{ code: "en-US", name: "English" },
+	{ code: "ja-JP", name: "日本語" },
 ] as const;
 
 export function isSupportedLocale(value: string): boolean {

@@ -1,5 +1,5 @@
-// 管理后台语言切换按钮：在头部提供 zh-Hans、zh-Hant、en-US 切换并写入共享 language 存储键
-// Admin language toggle: provides zh-Hans, zh-Hant, and en-US switching in the header and persists to the shared language key
+// 管理后台语言切换按钮：在头部提供 zh-Hans、zh-Hant、en-US、ja-JP 切换并写入共享 language 存储键
+// Admin language toggle: provides zh-Hans, zh-Hant, en-US, and ja-JP switching in the header and persists to the shared language key
 
 import { Languages } from "lucide-react";
 import { Button } from "@/admin/components/ui/button";
@@ -19,6 +19,7 @@ const LANGUAGE_OPTIONS: ReadonlyArray<{
 	{ code: "zh-Hans", label: "简体中文" },
 	{ code: "zh-Hant", label: "繁體中文" },
 	{ code: "en-US", label: "English" },
+	{ code: "ja-JP", label: "日本語" },
 ];
 
 export function LanguageToggle() {

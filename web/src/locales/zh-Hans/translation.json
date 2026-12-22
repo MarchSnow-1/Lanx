@@ -1,258 +1,258 @@
 {
+	"AggregatedNetworkCharts": {
+		"error": "加载服务监控数据失败",
+		"loading": "加载中...",
+		"multi_select_mode": "多选模式",
+		"no_data": "没有可用的服务监控数据",
+		"no_online_servers": "没有在线服务器",
+		"no_servers_selected": "未选择服务器。请至少选择一个服务器来显示图表。",
+		"select_server_single": "选择一个服务器进行监控",
+		"select_servers_multi": "选择多个服务器进行比较",
+		"server_selection": "服务器选择",
+		"single_select_mode": "单选模式"
+	},
+	"Common": {
+		"backIcon": "返回",
+		"changeLanguage": "切换语言",
+		"circularProgressBar": "环形进度条",
+		"close": "关闭",
+		"githubIcon": "GitHub 图标",
+		"interactiveMap": "交互地图",
+		"networkCharts": "网络图表",
+		"overviewIllustrationAlt": "仪表盘插画",
+		"radioIndicator": "单选指示器",
+		"search": "搜索",
+		"serverUsageBar": "服务器使用率",
+		"services": "服务",
+		"siteLogoAlt": "站点标志",
+		"toggleTheme": "切换主题",
+		"windowsLogoTitle": "Mage Microsoft Windows"
+	},
 	"DashCommand": {
-		"TypeCommand": "输入命令或搜索",
+		"Home": "首页",
+		"NetworkCharts": "网络图表",
 		"NoResults": "结果为空",
 		"Servers": "服务器",
 		"Shortcuts": "快捷键",
-		"ToggleLightMode": "切换亮色模式",
 		"ToggleDarkMode": "切换暗色模式",
+		"ToggleLightMode": "切换亮色模式",
 		"ToggleSystemMode": "切换系统模式",
-		"Home": "首页",
-		"NetworkCharts": "网络图表"
+		"TypeCommand": "输入命令或搜索"
+	},
+	"error": {
+		"backendUnavailableDescription": "页面仍会正常显示，但暂时无法加载监控数据。",
+		"backendUnavailableTitle": "后端 API 无法访问",
+		"retry": "重试"
+	},
+	"errors": {
+		"generic": "加载失败，请稍后重试",
+		"invalidResponse": "服务返回的数据格式异常",
+		"network": "网络连接失败，请稍后重试",
+		"notFound": "未找到请求的数据",
+		"payloadTooLarge": "请求数据过大",
+		"rateLimited": "请求过于频繁，请稍后重试",
+		"unauthorized": "登录状态已失效，请重新登录",
+		"unavailable": "服务暂时不可用，请稍后重试"
+	},
+	"Footer": {
+		"a_303-585_GitHub": "GitHub",
+		"p_146-598_Findthecodeon": "代码开源在"
 	},
 	"Global": {
-		"Loading": "加载中...",
 		"Distributions": "服务器分布在",
+		"Loading": "加载中...",
 		"Regions": "个地区",
 		"Servers": "个服务器"
 	},
 	"Header": {
 		"p_1079-1199_Simpleandbeautifuldashbo": "简单美观的仪表板"
 	},
-	"NetworkPage": {
-		"title": "网络延迟图表",
-		"description": "查看和比较不同服务器的网络延迟图表"
+	"IPInfo": {
+		"analysing": "正在分析 IP 信息...",
+		"asn_number": "ASN 编号",
+		"city": "城市",
+		"latitude": "纬度",
+		"longitude": "经度",
+		"postal_code": "邮政编码",
+		"registered_country": "注册地",
+		"time_zone": "时区",
+		"unavailable": "Lanx 后端未提供 IP 归属信息"
 	},
-	"AggregatedNetworkCharts": {
-		"loading": "加载中...",
-		"no_online_servers": "没有在线服务器",
-		"server_selection": "服务器选择",
-		"no_servers_selected": "未选择服务器。请至少选择一个服务器来显示图表。",
-		"multi_select_mode": "多选模式",
-		"single_select_mode": "单选模式",
-		"select_servers_multi": "选择多个服务器进行比较",
-		"select_server_single": "选择一个服务器进行监控",
-		"error": "加载服务监控数据失败",
-		"no_data": "没有可用的服务监控数据"
+	"lanx": {
+		"admin": {
+			"entry": "管理后台"
+		},
+		"brand": "Lanx",
+		"login": {
+			"checking": "正在检查登录状态…",
+			"errors": {
+				"generic": "登录失败，请稍后重试。",
+				"invalidCredentials": "用户名或密码错误，请检查后重试。",
+				"invalidTotp": "动态验证码错误，请检查后重试。",
+				"loginExpired": "登录步骤已过期，请重新开始。",
+				"network": "无法连接到服务端，请检查网络后重试。",
+				"notConfigured": "服务端尚未配置管理员凭据，暂时无法登录。",
+				"passkeyFailed": "通行密钥验证失败，请重试。",
+				"passkeyRequired": "请先完成通行密钥验证。",
+				"passkeyUnsupported": "当前浏览器不支持通行密钥。",
+				"rateLimited": "尝试次数过多，请稍后再试。",
+				"totpRequired": "请输入 6 位动态验证码。"
+			},
+			"hidePassword": "隐藏密码",
+			"next": "下一步",
+			"passkeyButton": "使用通行密钥验证",
+			"passkeyLabel": "通行密钥",
+			"passkeyVerified": "通行密钥已验证",
+			"passkeyVerifying": "正在验证通行密钥…",
+			"passwordLabel": "密码",
+			"passwordPlaceholder": "请输入密码",
+			"sessionErrorDesc": "登录状态检查失败，请确认服务端正在运行后重试。",
+			"sessionErrorTitle": "无法连接到服务端",
+			"showPassword": "显示密码",
+			"stepProgress": "步骤 {{current}} / {{total}}",
+			"submit": "登录",
+			"submitting": "正在登录…",
+			"subtitle": "登录 Lanx 管理后台以管理主机",
+			"title": "登录 Lanx 控制台",
+			"totpLabel": "动态验证码",
+			"totpPlaceholder": "请输入 6 位验证码",
+			"usernameLabel": "用户名",
+			"usernamePlaceholder": "请输入用户名",
+			"verifying": "正在验证…"
+		},
+		"trafficDays30": "近 30 天",
+		"trafficDays7": "近 7 天",
+		"trafficError": "流量数据加载失败，请稍后重试",
+		"trafficRange": "{{from}} 至 {{to}}（UTC）",
+		"trafficRx": "接收 (RX)",
+		"trafficTitle": "流量统计",
+		"trafficTx": "发送 (TX)"
 	},
+	"login": "登录",
+	"logout": "退出登录",
 	"NetworkChart": {
 		"avg_delay": "延迟",
 		"failure_rate": "失败率",
-		"ServerMonitorCount": "个监控服务",
-		"peak_cut": "削峰"
+		"peak_cut": "削峰",
+		"ServerMonitorCount": "个监控服务"
 	},
-	"Overview": {
-		"p_2277-2331_Overview": "概览",
-		"p_2390-2457_wherethetimeis": "当前时间"
-	},
-	"ServerCard": {
-		"System": "系统",
-		"CPU": "CPU",
-		"Mem": "内存",
-		"STG": "存储",
-		"Upload": "上传",
-		"Download": "下载",
-		"Uptime": "运行时间",
-		"TotalUpload": "总上传",
-		"TotalDownload": "总下载"
-	},
-	"ServerDetailChartClient": {
-		"chart_fetch_error_message": "获取服务器详情失败，请检查您的环境变量并检查服务器控制台",
-		"Process": "进程",
-		"Disk": "磁盘",
-		"Mem": "内存",
-		"Swap": "虚拟内存",
-		"Upload": "上传",
-		"Download": "下载"
-	},
-	"ServerDetailClient": {
-		"detail_fetch_error_message": "获取服务器详情失败,请检查您的环境变量并检查服务器控制台",
-		"status": "状态",
-		"Online": "在线",
-		"Offline": "离线",
-		"Uptime": "运行时间",
-		"Days": "天",
-		"Hours": "小时",
-		"Version": "版本",
-		"Arch": "架构",
-		"Mem": "内存",
-		"Disk": "磁盘",
-		"Region": "地区",
-		"System": "系统",
-		"CPU": "CPU",
-		"Upload": "总上传",
-		"Download": "总下载",
-		"Load": "负载",
-		"LastActive": "最后上报时间",
-		"BootTime": "启动时间",
-		"Note": "备注",
-		"PrivateNote": "私有备注",
-		"PublicNote": "公开备注",
-		"Unknown": "未知"
-	},
-	"ServerListClient": {
-		"error_message": "请检查您的环境变量并检查服务器控制台",
-		"defaultTag": "全部",
-		"connecting": "连接中"
-	},
-	"ServerOverviewClient": {
-		"p_816-881_Totalservers": "服务器总数",
-		"p_1610-1676_Onlineservers": "在线服务器",
-		"p_2532-2599_Offlineservers": "离线服务器",
-		"network": "网络",
-		"error_message": "请检查您的环境变量并检查服务器控制台"
-	},
-	"TabSwitch": {
-		"Detail": "详情",
-		"Network": "网络",
-		"Services": "服务",
-		"disabled_tooltip": "此功能在当前模式下不可用",
-		"Online": "在线"
-	},
-	"ThemeSwitcher": {
-		"Light": "亮色",
-		"Dark": "暗色",
-		"System": "系统"
+	"NetworkPage": {
+		"description": "查看和比较不同服务器的网络延迟图表",
+		"title": "网络延迟图表"
 	},
 	"NotFoundPage": {
 		"h1_490-590_404NotFound": "服务器不存在",
 		"h1_490-590_404NotFoundBack": "返回"
 	},
-	"IPInfo": {
-		"analysing": "正在分析 IP 信息...",
-		"asn_number": "ASN 编号",
-		"registered_country": "注册地",
-		"time_zone": "时区",
-		"postal_code": "邮政编码",
-		"city": "城市",
-		"longitude": "经度",
-		"latitude": "纬度",
-		"unavailable": "Lanx 后端未提供 IP 归属信息"
+	"offline": "离线",
+	"online": "在线",
+	"Overview": {
+		"p_2277-2331_Overview": "概览",
+		"p_2390-2457_wherethetimeis": "当前时间"
 	},
-	"error": {
-		"backendUnavailableTitle": "后端 API 无法访问",
-		"backendUnavailableDescription": "页面仍会正常显示，但暂时无法加载监控数据。",
-		"retry": "重试"
+	"ServerCard": {
+		"CPU": "CPU",
+		"Download": "下载",
+		"Mem": "内存",
+		"STG": "存储",
+		"System": "系统",
+		"TotalDownload": "总下载",
+		"TotalUpload": "总上传",
+		"Upload": "上传",
+		"Uptime": "运行时间"
 	},
-	"lanx": {
-		"brand": "Lanx",
-		"login": {
-			"title": "登录 Lanx 控制台",
-			"subtitle": "登录 Lanx 管理后台以管理主机",
-			"submit": "登录",
-			"submitting": "正在登录…",
-			"verifying": "正在验证…",
-			"next": "下一步",
-			"stepProgress": "步骤 {{current}} / {{total}}",
-			"checking": "正在检查登录状态…",
-			"sessionErrorTitle": "无法连接到服务端",
-			"sessionErrorDesc": "登录状态检查失败，请确认服务端正在运行后重试。",
-			"errors": {
-				"invalidCredentials": "用户名或密码错误，请检查后重试。",
-				"rateLimited": "尝试次数过多，请稍后再试。",
-				"notConfigured": "服务端尚未配置管理员凭据，暂时无法登录。",
-				"network": "无法连接到服务端，请检查网络后重试。",
-				"generic": "登录失败，请稍后重试。",
-				"totpRequired": "请输入 6 位动态验证码。",
-				"invalidTotp": "动态验证码错误，请检查后重试。",
-				"passkeyRequired": "请先完成通行密钥验证。",
-				"passkeyFailed": "通行密钥验证失败，请重试。",
-				"passkeyUnsupported": "当前浏览器不支持通行密钥。",
-				"loginExpired": "登录步骤已过期，请重新开始。"
-			},
-			"usernameLabel": "用户名",
-			"usernamePlaceholder": "请输入用户名",
-			"passwordLabel": "密码",
-			"passwordPlaceholder": "请输入密码",
-			"showPassword": "显示密码",
-			"hidePassword": "隐藏密码",
-			"totpLabel": "动态验证码",
-			"totpPlaceholder": "请输入 6 位验证码",
-			"passkeyLabel": "通行密钥",
-			"passkeyButton": "使用通行密钥验证",
-			"passkeyVerifying": "正在验证通行密钥…",
-			"passkeyVerified": "通行密钥已验证"
-		},
-		"admin": {
-			"entry": "管理后台"
-		},
-		"trafficTitle": "流量统计",
-		"trafficRx": "接收 (RX)",
-		"trafficTx": "发送 (TX)",
-		"trafficRange": "{{from}} 至 {{to}}（UTC）",
-		"trafficDays7": "近 7 天",
-		"trafficDays30": "近 30 天",
-		"trafficError": "流量数据加载失败，请稍后重试"
+	"ServerDetailChartClient": {
+		"chart_fetch_error_message": "获取服务器详情失败，请检查您的环境变量并检查服务器控制台",
+		"Disk": "磁盘",
+		"Download": "下载",
+		"Mem": "内存",
+		"Process": "进程",
+		"Swap": "虚拟内存",
+		"Upload": "上传"
+	},
+	"ServerDetailClient": {
+		"Arch": "架构",
+		"BootTime": "启动时间",
+		"CPU": "CPU",
+		"Days": "天",
+		"detail_fetch_error_message": "获取服务器详情失败,请检查您的环境变量并检查服务器控制台",
+		"Disk": "磁盘",
+		"Download": "总下载",
+		"Hours": "小时",
+		"LastActive": "最后上报时间",
+		"Load": "负载",
+		"Mem": "内存",
+		"Note": "备注",
+		"Offline": "离线",
+		"Online": "在线",
+		"PrivateNote": "私有备注",
+		"PublicNote": "公开备注",
+		"Region": "地区",
+		"status": "状态",
+		"System": "系统",
+		"Unknown": "未知",
+		"Upload": "总上传",
+		"Uptime": "运行时间",
+		"Version": "版本"
+	},
+	"ServerListClient": {
+		"connecting": "连接中",
+		"defaultTag": "全部",
+		"error_message": "请检查您的环境变量并检查服务器控制台"
 	},
 	"serverOnlineHistory": {
-		"loading": "正在加载在线记录",
-		"originalSession": "原始会话",
-		"dataCutoffHint": "竖线：数据截止",
-		"dataCutoff": "数据截止",
-		"notYetRecorded": "尚未统计",
-		"outsideWindow": "未纳入统计",
-		"days1": "1 天",
-		"days7": "7 天",
-		"days30": "30 天",
-		"onlineRate": "在线率",
-		"totalOnline": "累计在线",
-		"totalOffline": "累计离线",
-		"lastActive": "最后活跃",
 		"dailyOnline": "每日在线时长",
-		"periods": "在线时间段",
-		"ongoing": "进行中",
-		"noData": "暂无在线记录",
-		"observedSince": "统计自 {{time}} UTC（此前无数据）",
-		"loginRequired": "当前窗口需要登录后查看，游客可切换到 1 天",
-		"offlinePeriods": "不在线时间段",
-		"noDataPeriods": "无数据时间段（Lanx 服务端停机/重启）",
-		"totalNoData": "无数据",
-		"periodsOnline": "在线",
-		"periodsOffline": "离线",
+		"dataCutoff": "数据截止",
+		"dataCutoffHint": "竖线：数据截止",
+		"days1": "1 天",
+		"days30": "30 天",
+		"days7": "7 天",
 		"expandMore": "展开更多",
-		"today": "今天"
+		"lastActive": "最后活跃",
+		"loading": "正在加载在线记录",
+		"loginRequired": "当前窗口需要登录后查看，游客可切换到 1 天",
+		"noData": "暂无在线记录",
+		"noDataPeriods": "无数据时间段（Lanx 服务端停机/重启）",
+		"notYetRecorded": "尚未统计",
+		"observedSince": "统计自 {{time}} UTC（此前无数据）",
+		"offlinePeriods": "不在线时间段",
+		"ongoing": "进行中",
+		"onlineRate": "在线率",
+		"originalSession": "原始会话",
+		"outsideWindow": "未纳入统计",
+		"periods": "在线时间段",
+		"periodsOffline": "离线",
+		"periodsOnline": "在线",
+		"today": "今天",
+		"totalNoData": "无数据",
+		"totalOffline": "累计离线",
+		"totalOnline": "累计在线"
+	},
+	"ServerOverviewClient": {
+		"error_message": "请检查您的环境变量并检查服务器控制台",
+		"network": "网络",
+		"p_1610-1676_Onlineservers": "在线服务器",
+		"p_2532-2599_Offlineservers": "离线服务器",
+		"p_816-881_Totalservers": "服务器总数"
 	},
 	"serviceTracker": {
-		"noService": "无服务数据",
-		"uptime": "在线率",
-		"delay": "延迟",
 		"daysAgo": "天前",
+		"delay": "延迟",
+		"loading": "加载中...",
+		"noService": "无服务数据",
 		"today": "今天",
-		"loading": "加载中..."
+		"uptime": "在线率"
 	},
-	"online": "在线",
-	"offline": "离线",
-	"login": "登录",
-	"logout": "退出登录",
-	"Footer": {
-		"p_146-598_Findthecodeon": "代码开源在",
-		"a_303-585_GitHub": "GitHub"
+	"TabSwitch": {
+		"Detail": "详情",
+		"disabled_tooltip": "此功能在当前模式下不可用",
+		"Network": "网络",
+		"Online": "在线",
+		"Services": "服务"
 	},
-	"Common": {
-		"close": "关闭",
-		"radioIndicator": "单选指示器",
-		"serverUsageBar": "服务器使用率",
-		"githubIcon": "GitHub 图标",
-		"backIcon": "返回",
-		"siteLogoAlt": "站点标志",
-		"overviewIllustrationAlt": "仪表盘插画",
-		"changeLanguage": "切换语言",
-		"toggleTheme": "切换主题",
-		"search": "搜索",
-		"networkCharts": "网络图表",
-		"services": "服务",
-		"interactiveMap": "交互地图",
-		"circularProgressBar": "环形进度条",
-		"windowsLogoTitle": "Mage Microsoft Windows"
-	},
-	"errors": {
-		"network": "网络连接失败，请稍后重试",
-		"rateLimited": "请求过于频繁，请稍后重试",
-		"unauthorized": "登录状态已失效，请重新登录",
-		"notFound": "未找到请求的数据",
-		"payloadTooLarge": "请求数据过大",
-		"invalidResponse": "服务返回的数据格式异常",
-		"unavailable": "服务暂时不可用，请稍后重试",
-		"generic": "加载失败，请稍后重试"
+	"ThemeSwitcher": {
+		"Dark": "暗色",
+		"Light": "亮色",
+		"System": "系统"
 	}
 }

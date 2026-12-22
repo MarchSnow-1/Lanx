@@ -1,258 +1,258 @@
 {
+	"AggregatedNetworkCharts": {
+		"error": "載入服務監控資料失敗",
+		"loading": "載入中...",
+		"multi_select_mode": "多選模式",
+		"no_data": "沒有可用的服務監控資料",
+		"no_online_servers": "沒有線上的伺服器",
+		"no_servers_selected": "未選擇伺服器。請至少選擇一個伺服器來顯示圖表。",
+		"select_server_single": "選擇一個伺服器進行監控",
+		"select_servers_multi": "選擇多個伺服器進行比較",
+		"server_selection": "伺服器選擇",
+		"single_select_mode": "單選模式"
+	},
+	"Common": {
+		"backIcon": "返回",
+		"changeLanguage": "切換語言",
+		"circularProgressBar": "環形進度條",
+		"close": "關閉",
+		"githubIcon": "GitHub 圖示",
+		"interactiveMap": "互動地圖",
+		"networkCharts": "網路圖表",
+		"overviewIllustrationAlt": "儀表板插畫",
+		"radioIndicator": "單選指示器",
+		"search": "搜尋",
+		"serverUsageBar": "伺服器使用率",
+		"services": "服務",
+		"siteLogoAlt": "站點標誌",
+		"toggleTheme": "切換主題",
+		"windowsLogoTitle": "Mage Microsoft Windows"
+	},
 	"DashCommand": {
-		"TypeCommand": "輸入命令或搜尋",
+		"Home": "首頁",
+		"NetworkCharts": "網路圖表",
 		"NoResults": "沒有結果",
 		"Servers": "伺服器",
 		"Shortcuts": "快捷鍵",
-		"ToggleLightMode": "切換亮色模式",
 		"ToggleDarkMode": "切換暗色模式",
+		"ToggleLightMode": "切換亮色模式",
 		"ToggleSystemMode": "切換系統模式",
-		"Home": "首頁",
-		"NetworkCharts": "網路圖表"
+		"TypeCommand": "輸入命令或搜尋"
+	},
+	"error": {
+		"backendUnavailableDescription": "頁面仍會正常顯示，但暫時無法載入監控資料。",
+		"backendUnavailableTitle": "後端 API 無法存取",
+		"retry": "重試"
+	},
+	"errors": {
+		"generic": "載入失敗，請稍後重試",
+		"invalidResponse": "服務回傳的資料格式異常",
+		"network": "網路連線失敗，請稍後重試",
+		"notFound": "找不到請求的資料",
+		"payloadTooLarge": "請求資料過大",
+		"rateLimited": "請求過於頻繁，請稍後重試",
+		"unauthorized": "登入狀態已失效，請重新登入",
+		"unavailable": "服務暫時無法使用，請稍後重試"
+	},
+	"Footer": {
+		"a_303-585_GitHub": "GitHub",
+		"p_146-598_Findthecodeon": "程式碼開源"
 	},
 	"Global": {
-		"Loading": "載入中...",
 		"Distributions": "伺服器分佈在",
+		"Loading": "載入中...",
 		"Regions": "個地區",
 		"Servers": "個伺服器"
 	},
 	"Header": {
 		"p_1079-1199_Simpleandbeautifuldashbo": "簡單美觀的儀表板"
 	},
-	"NetworkPage": {
-		"title": "網路延遲圖表",
-		"description": "查看和比較不同伺服器的網路延遲圖表"
+	"IPInfo": {
+		"analysing": "正在分析 IP 資訊...",
+		"asn_number": "ASN 編號",
+		"city": "城市",
+		"latitude": "緯度",
+		"longitude": "經度",
+		"postal_code": "郵遞區號",
+		"registered_country": "註冊地區",
+		"time_zone": "時區",
+		"unavailable": "Lanx 後端未提供 IP 歸屬資訊"
 	},
-	"AggregatedNetworkCharts": {
-		"loading": "載入中...",
-		"no_online_servers": "沒有線上的伺服器",
-		"server_selection": "伺服器選擇",
-		"no_servers_selected": "未選擇伺服器。請至少選擇一個伺服器來顯示圖表。",
-		"multi_select_mode": "多選模式",
-		"single_select_mode": "單選模式",
-		"select_servers_multi": "選擇多個伺服器進行比較",
-		"select_server_single": "選擇一個伺服器進行監控",
-		"error": "載入服務監控資料失敗",
-		"no_data": "沒有可用的服務監控資料"
+	"lanx": {
+		"admin": {
+			"entry": "管理後台"
+		},
+		"brand": "Lanx",
+		"login": {
+			"checking": "正在檢查登入狀態…",
+			"errors": {
+				"generic": "登入失敗，請稍後重試。",
+				"invalidCredentials": "使用者名稱或密碼錯誤，請檢查後重試。",
+				"invalidTotp": "動態驗證碼錯誤，請檢查後重試。",
+				"loginExpired": "登入步驟已過期，請重新開始。",
+				"network": "無法連線到伺服器，請檢查網路後重試。",
+				"notConfigured": "伺服器尚未設定管理員憑證，暫時無法登入。",
+				"passkeyFailed": "通行密鑰驗證失敗，請重試。",
+				"passkeyRequired": "請先完成通行密鑰驗證。",
+				"passkeyUnsupported": "目前瀏覽器不支援通行密鑰。",
+				"rateLimited": "嘗試次數過多，請稍後再試。",
+				"totpRequired": "請輸入 6 位動態驗證碼。"
+			},
+			"hidePassword": "隱藏密碼",
+			"next": "下一步",
+			"passkeyButton": "使用通行密鑰驗證",
+			"passkeyLabel": "通行密鑰",
+			"passkeyVerified": "通行密鑰已驗證",
+			"passkeyVerifying": "正在驗證通行密鑰…",
+			"passwordLabel": "密碼",
+			"passwordPlaceholder": "請輸入密碼",
+			"sessionErrorDesc": "登入狀態檢查失敗，請確認伺服器正在執行後重試。",
+			"sessionErrorTitle": "無法連線到伺服器",
+			"showPassword": "顯示密碼",
+			"stepProgress": "步驟 {{current}} / {{total}}",
+			"submit": "登入",
+			"submitting": "正在登入…",
+			"subtitle": "登入 Lanx 管理後台以管理主機",
+			"title": "登入 Lanx 控制台",
+			"totpLabel": "動態驗證碼",
+			"totpPlaceholder": "請輸入 6 位驗證碼",
+			"usernameLabel": "使用者名稱",
+			"usernamePlaceholder": "請輸入使用者名稱",
+			"verifying": "正在驗證…"
+		},
+		"trafficDays30": "近 30 天",
+		"trafficDays7": "近 7 天",
+		"trafficError": "流量資料載入失敗，請稍後重試",
+		"trafficRange": "{{from}} 至 {{to}}（UTC）",
+		"trafficRx": "接收 (RX)",
+		"trafficTitle": "流量統計",
+		"trafficTx": "傳送 (TX)"
 	},
+	"login": "登入",
+	"logout": "登出",
 	"NetworkChart": {
 		"avg_delay": "延遲",
 		"failure_rate": "失敗率",
-		"ServerMonitorCount": "個監控服務",
-		"peak_cut": "削峰"
+		"peak_cut": "削峰",
+		"ServerMonitorCount": "個監控服務"
 	},
-	"Overview": {
-		"p_2277-2331_Overview": "概覽",
-		"p_2390-2457_wherethetimeis": "當前時間"
-	},
-	"ServerCard": {
-		"System": "系統",
-		"CPU": "CPU",
-		"Mem": "記憶體",
-		"STG": "儲存",
-		"Upload": "上傳",
-		"Download": "下載",
-		"Uptime": "運行時間",
-		"TotalUpload": "總上傳",
-		"TotalDownload": "總下載"
-	},
-	"ServerDetailChartClient": {
-		"chart_fetch_error_message": "獲取伺服器詳情失敗,請檢查您的環境變數並檢查伺服器控制台",
-		"Process": "進程",
-		"Disk": "磁碟",
-		"Mem": "記憶體",
-		"Swap": "虛擬記憶體",
-		"Upload": "上傳",
-		"Download": "下載"
-	},
-	"ServerDetailClient": {
-		"detail_fetch_error_message": "獲取伺服器詳情失敗,請檢查您的環境變數並檢查伺服器控制台",
-		"status": "狀態",
-		"Online": "在線",
-		"Offline": "離線",
-		"Uptime": "運行時間",
-		"Days": "天",
-		"Hours": "小時",
-		"Version": "版本",
-		"Arch": "架構",
-		"Mem": "記憶體",
-		"Disk": "磁碟",
-		"Region": "地區",
-		"System": "系統",
-		"CPU": "CPU",
-		"Upload": "總上傳",
-		"Download": "總下載",
-		"Load": "負載",
-		"LastActive": "最後上報時間",
-		"BootTime": "啟動時間",
-		"Note": "備註",
-		"PrivateNote": "私有備註",
-		"PublicNote": "公開備註",
-		"Unknown": "未知"
-	},
-	"ServerListClient": {
-		"error_message": "請檢查您的環境變數並檢查伺服器控制台",
-		"defaultTag": "全部",
-		"connecting": "連接中"
-	},
-	"ServerOverviewClient": {
-		"p_816-881_Totalservers": "伺服器總數",
-		"p_1610-1676_Onlineservers": "在線伺服器",
-		"p_2532-2599_Offlineservers": "離線伺服器",
-		"network": "網路",
-		"error_message": "請檢查您的環境變數並檢查伺服器控制台"
-	},
-	"TabSwitch": {
-		"Detail": "詳細",
-		"Network": "網路",
-		"Services": "服務",
-		"disabled_tooltip": "此功能在目前模式下無法使用",
-		"Online": "線上"
-	},
-	"ThemeSwitcher": {
-		"Light": "亮色",
-		"Dark": "暗色",
-		"System": "系統"
+	"NetworkPage": {
+		"description": "查看和比較不同伺服器的網路延遲圖表",
+		"title": "網路延遲圖表"
 	},
 	"NotFoundPage": {
 		"h1_490-590_404NotFound": "伺服器未找到",
 		"h1_490-590_404NotFoundBack": "返回"
 	},
-	"IPInfo": {
-		"analysing": "正在分析 IP 資訊...",
-		"asn_number": "ASN 編號",
-		"registered_country": "註冊地區",
-		"time_zone": "時區",
-		"postal_code": "郵遞區號",
-		"city": "城市",
-		"longitude": "經度",
-		"latitude": "緯度",
-		"unavailable": "Lanx 後端未提供 IP 歸屬資訊"
+	"offline": "離線",
+	"online": "線上",
+	"Overview": {
+		"p_2277-2331_Overview": "概覽",
+		"p_2390-2457_wherethetimeis": "當前時間"
 	},
-	"error": {
-		"backendUnavailableTitle": "後端 API 無法存取",
-		"backendUnavailableDescription": "頁面仍會正常顯示，但暫時無法載入監控資料。",
-		"retry": "重試"
+	"ServerCard": {
+		"CPU": "CPU",
+		"Download": "下載",
+		"Mem": "記憶體",
+		"STG": "儲存",
+		"System": "系統",
+		"TotalDownload": "總下載",
+		"TotalUpload": "總上傳",
+		"Upload": "上傳",
+		"Uptime": "運行時間"
 	},
-	"lanx": {
-		"brand": "Lanx",
-		"login": {
-			"title": "登入 Lanx 控制台",
-			"subtitle": "登入 Lanx 管理後台以管理主機",
-			"submit": "登入",
-			"submitting": "正在登入…",
-			"verifying": "正在驗證…",
-			"next": "下一步",
-			"stepProgress": "步驟 {{current}} / {{total}}",
-			"checking": "正在檢查登入狀態…",
-			"sessionErrorTitle": "無法連線到伺服器",
-			"sessionErrorDesc": "登入狀態檢查失敗，請確認伺服器正在執行後重試。",
-			"errors": {
-				"invalidCredentials": "使用者名稱或密碼錯誤，請檢查後重試。",
-				"rateLimited": "嘗試次數過多，請稍後再試。",
-				"notConfigured": "伺服器尚未設定管理員憑證，暫時無法登入。",
-				"network": "無法連線到伺服器，請檢查網路後重試。",
-				"generic": "登入失敗，請稍後重試。",
-				"totpRequired": "請輸入 6 位動態驗證碼。",
-				"invalidTotp": "動態驗證碼錯誤，請檢查後重試。",
-				"passkeyRequired": "請先完成通行密鑰驗證。",
-				"passkeyFailed": "通行密鑰驗證失敗，請重試。",
-				"passkeyUnsupported": "目前瀏覽器不支援通行密鑰。",
-				"loginExpired": "登入步驟已過期，請重新開始。"
-			},
-			"usernameLabel": "使用者名稱",
-			"usernamePlaceholder": "請輸入使用者名稱",
-			"passwordLabel": "密碼",
-			"passwordPlaceholder": "請輸入密碼",
-			"showPassword": "顯示密碼",
-			"hidePassword": "隱藏密碼",
-			"totpLabel": "動態驗證碼",
-			"totpPlaceholder": "請輸入 6 位驗證碼",
-			"passkeyLabel": "通行密鑰",
-			"passkeyButton": "使用通行密鑰驗證",
-			"passkeyVerifying": "正在驗證通行密鑰…",
-			"passkeyVerified": "通行密鑰已驗證"
-		},
-		"admin": {
-			"entry": "管理後台"
-		},
-		"trafficTitle": "流量統計",
-		"trafficRx": "接收 (RX)",
-		"trafficTx": "傳送 (TX)",
-		"trafficRange": "{{from}} 至 {{to}}（UTC）",
-		"trafficDays7": "近 7 天",
-		"trafficDays30": "近 30 天",
-		"trafficError": "流量資料載入失敗，請稍後重試"
+	"ServerDetailChartClient": {
+		"chart_fetch_error_message": "獲取伺服器詳情失敗,請檢查您的環境變數並檢查伺服器控制台",
+		"Disk": "磁碟",
+		"Download": "下載",
+		"Mem": "記憶體",
+		"Process": "進程",
+		"Swap": "虛擬記憶體",
+		"Upload": "上傳"
+	},
+	"ServerDetailClient": {
+		"Arch": "架構",
+		"BootTime": "啟動時間",
+		"CPU": "CPU",
+		"Days": "天",
+		"detail_fetch_error_message": "獲取伺服器詳情失敗,請檢查您的環境變數並檢查伺服器控制台",
+		"Disk": "磁碟",
+		"Download": "總下載",
+		"Hours": "小時",
+		"LastActive": "最後上報時間",
+		"Load": "負載",
+		"Mem": "記憶體",
+		"Note": "備註",
+		"Offline": "離線",
+		"Online": "在線",
+		"PrivateNote": "私有備註",
+		"PublicNote": "公開備註",
+		"Region": "地區",
+		"status": "狀態",
+		"System": "系統",
+		"Unknown": "未知",
+		"Upload": "總上傳",
+		"Uptime": "運行時間",
+		"Version": "版本"
+	},
+	"ServerListClient": {
+		"connecting": "連接中",
+		"defaultTag": "全部",
+		"error_message": "請檢查您的環境變數並檢查伺服器控制台"
 	},
 	"serverOnlineHistory": {
-		"loading": "正在載入在線記錄",
-		"originalSession": "原始連線",
-		"dataCutoffHint": "直線：資料截止",
-		"dataCutoff": "資料截止",
-		"notYetRecorded": "尚未統計",
-		"outsideWindow": "未納入統計",
-		"days1": "1 天",
-		"days7": "7 天",
-		"days30": "30 天",
-		"onlineRate": "線上率",
-		"totalOnline": "累計在線",
-		"totalOffline": "累計離線",
-		"lastActive": "最後活躍",
 		"dailyOnline": "每日線上時長",
-		"periods": "線上時間段",
-		"ongoing": "進行中",
-		"noData": "暫無線上紀錄",
-		"observedSince": "統計自 {{time}} UTC（此前無資料）",
-		"loginRequired": "此視窗需要登入後查看，訪客可切換到 1 天",
-		"offlinePeriods": "離線時段",
-		"noDataPeriods": "無資料時段（Lanx 服務端停機/重啟）",
-		"totalNoData": "無資料",
-		"periodsOnline": "在線",
-		"periodsOffline": "離線",
+		"dataCutoff": "資料截止",
+		"dataCutoffHint": "直線：資料截止",
+		"days1": "1 天",
+		"days30": "30 天",
+		"days7": "7 天",
 		"expandMore": "展開更多",
-		"today": "今天"
+		"lastActive": "最後活躍",
+		"loading": "正在載入在線記錄",
+		"loginRequired": "此視窗需要登入後查看，訪客可切換到 1 天",
+		"noData": "暫無線上紀錄",
+		"noDataPeriods": "無資料時段（Lanx 服務端停機/重啟）",
+		"notYetRecorded": "尚未統計",
+		"observedSince": "統計自 {{time}} UTC（此前無資料）",
+		"offlinePeriods": "離線時段",
+		"ongoing": "進行中",
+		"onlineRate": "線上率",
+		"originalSession": "原始連線",
+		"outsideWindow": "未納入統計",
+		"periods": "線上時間段",
+		"periodsOffline": "離線",
+		"periodsOnline": "在線",
+		"today": "今天",
+		"totalNoData": "無資料",
+		"totalOffline": "累計離線",
+		"totalOnline": "累計在線"
+	},
+	"ServerOverviewClient": {
+		"error_message": "請檢查您的環境變數並檢查伺服器控制台",
+		"network": "網路",
+		"p_1610-1676_Onlineservers": "在線伺服器",
+		"p_2532-2599_Offlineservers": "離線伺服器",
+		"p_816-881_Totalservers": "伺服器總數"
 	},
 	"serviceTracker": {
-		"noService": "無服務資料",
-		"uptime": "上線率",
-		"delay": "延遲",
 		"daysAgo": "天前",
+		"delay": "延遲",
+		"loading": "載入中...",
+		"noService": "無服務資料",
 		"today": "今天",
-		"loading": "載入中..."
+		"uptime": "上線率"
 	},
-	"online": "線上",
-	"offline": "離線",
-	"login": "登入",
-	"logout": "登出",
-	"Footer": {
-		"p_146-598_Findthecodeon": "程式碼開源",
-		"a_303-585_GitHub": "GitHub"
+	"TabSwitch": {
+		"Detail": "詳細",
+		"disabled_tooltip": "此功能在目前模式下無法使用",
+		"Network": "網路",
+		"Online": "線上",
+		"Services": "服務"
 	},
-	"Common": {
-		"close": "關閉",
-		"radioIndicator": "單選指示器",
-		"serverUsageBar": "伺服器使用率",
-		"githubIcon": "GitHub 圖示",
-		"backIcon": "返回",
-		"siteLogoAlt": "站點標誌",
-		"overviewIllustrationAlt": "儀表板插畫",
-		"changeLanguage": "切換語言",
-		"toggleTheme": "切換主題",
-		"search": "搜尋",
-		"networkCharts": "網路圖表",
-		"services": "服務",
-		"interactiveMap": "互動地圖",
-		"circularProgressBar": "環形進度條",
-		"windowsLogoTitle": "Mage Microsoft Windows"
-	},
-	"errors": {
-		"network": "網路連線失敗，請稍後重試",
-		"rateLimited": "請求過於頻繁，請稍後重試",
-		"unauthorized": "登入狀態已失效，請重新登入",
-		"notFound": "找不到請求的資料",
-		"payloadTooLarge": "請求資料過大",
-		"invalidResponse": "服務回傳的資料格式異常",
-		"unavailable": "服務暫時無法使用，請稍後重試",
-		"generic": "載入失敗，請稍後重試"
+	"ThemeSwitcher": {
+		"Dark": "暗色",
+		"Light": "亮色",
+		"System": "系統"
 	}
 }
