@@ -132,7 +132,7 @@ servers = [
 - **Database**: Includes a pure-Rust pooled MySQL driver (no OpenSSL dependency) supporting `mysql://user:pass@host:3306/lanx`. Set `LANX_DATABASE_URL` (via a Kubernetes `Secret`) to override `database` in `server.toml`.
 - **Sessions & Leader Election**: Admin sessions are stored in `admin_sessions` (survives single-node SQLite restarts and is shared across MySQL replicas). Background alert evaluation and DDNS workers coordinate via `worker_leases` so only one replica executes per tick.
 - **Process Role**: `LANX_SERVER_ROLE` accepts `all` (default), `api` (serve traffic only, no background workers), or `worker`.
-- **Adaptive Interval & Offline Threshold**: The server dynamically scales report intervals (`5s–60s`) with lock-free EMA load tracking; the `offline_missed_reports` setting (default `3`, range `2–20`) automatically scales the offline grace window.
+- **Adaptive Interval & Offline Threshold**: The server dynamically scales report intervals (`5s–60s`) with lock-free EMA load tracking; the `offline_missed_reports` setting (default `3`, range `2–50`) automatically scales the offline grace window.
 - See [`deploy/k8s/`](../deploy/k8s/README_en-US.md) for a minimal manifest example.
 
 ## Related Documentation

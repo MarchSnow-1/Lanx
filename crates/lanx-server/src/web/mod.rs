@@ -204,6 +204,55 @@ pub(crate) fn migrate_admin_credentials_if_empty(
     }
 }
 
+/// 当数据库尚未保存 `offline_missed_reports` 时，把旧版 `offline_after_seconds`（优先 DB，其次配置）换算写入并清理旧键
+/// 返回 `(生效的连续漏报容忍次数, 是否已确认持久化到数据库)`
+/// Migrate legacy `offline_after_seconds` (preferring DB, then config) into `offline_missed_reports` when absent and delete the legacy DB key
+/// Returns `(effective_missed_reports, persisted_to_db)`
+pub(crate) fn migrate_offline_after_seconds(
+    store: &dyn Store,
+    config_offline_after: Option<u64>,
+    now_ms: u64,
+) -> (u64, bool) {
+    let default_missed = crate::scheduler::DEFAULT_OFFLINE_MISSED_REPORTS;
+    let base_interval = crate::scheduler::DEFAULT_REPORT_INTERVAL_SECONDS;
+    let saved_missed = match store.setting("offline_missed_reports") {
+        Ok(Some(raw)) => raw.parse::<u64>().ok().filter(|count| {
+            (crate::scheduler::MIN_OFFLINE_MISSED_REPORTS
+                ..=crate::scheduler::MAX_OFFLINE_MISSED_REPORTS)
+                .contains(count)
+        }),
+        Ok(None) => None,
+        Err(_) => return (default_missed, false),
+    };
+    if let Some(count) = saved_missed {
+        let _ = store.delete_setting("offline_after_seconds");
+        return (count, true);
+    }
+    let db_legacy = match store.setting("offline_after_seconds") {
+        Ok(Some(raw)) => raw
+            .parse::<u64>()
+            .ok()
+            .filter(|seconds| (5..=3600).contains(seconds)),
+        Ok(None) => None,
+        Err(_) => return (default_missed, false),
+    };
+    let legacy = db_legacy.or_else(|| config_offline_after.filter(|s| (5..=3600).contains(s)));
+    let Some(legacy_seconds) = legacy else {
+        return (default_missed, false);
+    };
+    let missed = crate::scheduler::missed_reports_from_seconds(legacy_seconds, base_interval);
+    let mut seed = std::collections::BTreeMap::new();
+    seed.insert("offline_missed_reports".to_owned(), missed.to_string());
+    if store.set_settings(&seed, now_ms).is_ok() {
+        if db_legacy.is_some() {
+            let _ = store.delete_setting("offline_after_seconds");
+        }
+        (missed, true)
+    } else {
+        (missed, false)
+    }
+}
+
 /// 后台 Web 应用的全部运行状态
 /// All runtime state of the dashboard web application
 pub struct WebApp {
@@ -371,31 +420,15 @@ impl WebApp {
             admin_password_hash.as_deref(),
             (clock)(),
         );
-        // 若后台已手动保存过连续漏报阈值或旧版离线等待期，启动时按优先级恢复
-        // Prefer the dashboard-saved missed-report threshold on startup, falling back to legacy offline_after_seconds
-        let saved_missed_reports = store
-            .setting("offline_missed_reports")
-            .ok()
-            .flatten()
-            .and_then(|raw| raw.parse::<u64>().ok())
-            .filter(|count| {
-                (crate::scheduler::MIN_OFFLINE_MISSED_REPORTS
-                    ..=crate::scheduler::MAX_OFFLINE_MISSED_REPORTS)
-                    .contains(count)
-            });
+        // 若数据库尚未保存连续漏报阈值，则从旧版 offline_after_seconds 自动换算迁移并清理旧键
+        // Migrate legacy offline_after_seconds into offline_missed_reports when not yet saved
         let initial_interval = crate::scheduler::DEFAULT_REPORT_INTERVAL_SECONDS;
-        let effective_missed_reports =
-            saved_missed_reports.unwrap_or(crate::scheduler::DEFAULT_OFFLINE_MISSED_REPORTS);
-        let effective_offline_after = if saved_missed_reports.is_some() {
+        let (effective_missed_reports, offline_persisted) =
+            migrate_offline_after_seconds(store.as_ref(), None, (clock)());
+        let effective_offline_after = if offline_persisted {
             crate::scheduler::offline_window_seconds(initial_interval, effective_missed_reports)
         } else {
-            store
-                .setting("offline_after_seconds")
-                .ok()
-                .flatten()
-                .and_then(|raw| raw.parse::<u64>().ok())
-                .filter(|seconds| (5..=3600).contains(seconds))
-                .unwrap_or(offline_after_seconds)
+            offline_after_seconds
         };
         let session_store = SessionStore::with_store(session_ttl_seconds, Arc::clone(&store));
         Self {

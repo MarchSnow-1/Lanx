@@ -15,7 +15,16 @@ pub const DEFAULT_OFFLINE_MISSED_REPORTS: u64 = 3;
 /// 允许配置的连续漏报离线阈值范围
 /// Allowed range for the consecutive missed report offline threshold
 pub const MIN_OFFLINE_MISSED_REPORTS: u64 = 2;
-pub const MAX_OFFLINE_MISSED_REPORTS: u64 = 20;
+pub const MAX_OFFLINE_MISSED_REPORTS: u64 = 50;
+
+/// 将旧版 `offline_after_seconds` 向上取整换算为连续漏报容忍次数，并夹紧到允许范围
+/// Convert legacy `offline_after_seconds` into a missed-report count (rounded up), clamped to the allowed range
+pub fn missed_reports_from_seconds(seconds: u64, base_interval_seconds: u64) -> u64 {
+    let interval = base_interval_seconds.max(1);
+    seconds
+        .div_ceil(interval)
+        .clamp(MIN_OFFLINE_MISSED_REPORTS, MAX_OFFLINE_MISSED_REPORTS)
+}
 
 /// 根据当前有效上报间隔和连续漏报阈值计算离线判定窗口（秒）
 /// Compute the offline detection window in seconds from the effective report interval and missed-report threshold
@@ -388,8 +397,17 @@ mod tests {
         assert_eq!(offline_window_seconds(5, 3), 15);
         assert_eq!(offline_window_seconds(12, 3), 36);
         assert_eq!(offline_window_seconds(5, 1), 10);
-        assert_eq!(offline_window_seconds(5, 99), 100);
+        assert_eq!(offline_window_seconds(5, 99), 250);
         assert_eq!(offline_window_seconds(0, 3), 3);
+    }
+
+    #[test]
+    fn missed_reports_from_seconds_rounds_up_and_clamps() {
+        assert_eq!(missed_reports_from_seconds(180, 5), 36);
+        assert_eq!(missed_reports_from_seconds(120, 5), 24);
+        assert_eq!(missed_reports_from_seconds(16, 5), 4);
+        assert_eq!(missed_reports_from_seconds(5, 5), 2);
+        assert_eq!(missed_reports_from_seconds(3600, 5), 50);
     }
 
     #[test]

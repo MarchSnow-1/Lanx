@@ -1136,6 +1136,42 @@ fn migration_skips_when_reading_admin_settings_fails() {
 }
 
 #[test]
+fn migrate_offline_after_seconds_maps_and_removes_legacy_key() {
+    let store = lanx_db::open("sqlite://:memory:").expect("in-memory store");
+    store.migrate().expect("migrate");
+    let mut legacy = std::collections::BTreeMap::new();
+    legacy.insert("offline_after_seconds".to_owned(), "180".to_owned());
+    store.set_settings(&legacy, 1_000).expect("set legacy");
+
+    let (missed, persisted) =
+        crate::web::migrate_offline_after_seconds(store.as_ref(), Some(60), 2_000);
+    assert_eq!(missed, 36);
+    assert!(persisted);
+    assert_eq!(
+        store.setting("offline_missed_reports").expect("read new"),
+        Some("36".to_owned())
+    );
+    assert_eq!(
+        store.setting("offline_after_seconds").expect("read old"),
+        None
+    );
+
+    // Config fallback when DB has neither key
+    let empty_store = lanx_db::open("sqlite://:memory:").expect("empty store");
+    empty_store.migrate().expect("migrate empty");
+    let (missed, persisted) =
+        crate::web::migrate_offline_after_seconds(empty_store.as_ref(), Some(120), 2_000);
+    assert_eq!(missed, 24);
+    assert!(persisted);
+    assert_eq!(
+        empty_store
+            .setting("offline_missed_reports")
+            .expect("read migrated"),
+        Some("24".to_owned())
+    );
+}
+
+#[test]
 fn admin_install_returns_config_and_database_tokens() {
     let harness = harness_with_config_agents(&["example-config"]);
     let unauthorized = harness.app.handle(&request(

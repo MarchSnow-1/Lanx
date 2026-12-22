@@ -106,7 +106,7 @@ export default function SettingsPage() {
 			if (
 				!Number.isFinite(missedReports) ||
 				missedReports < 2 ||
-				missedReports > 20
+				missedReports > 50
 			) {
 				nextErrors.offline_missed_reports = t(
 					"Admin.ValidationOfflineMissedReports",
@@ -272,7 +272,7 @@ export default function SettingsPage() {
 						data-testid="admin-setting-offline-missed-reports"
 						type="number"
 						min={2}
-						max={20}
+						max={50}
 						value={String(form.offline_missed_reports)}
 						onChange={(event) =>
 							update("offline_missed_reports", Number(event.target.value))

@@ -132,7 +132,7 @@ servers = [
 - **数据库**：内置纯 Rust MySQL 连接池适配器（无 OpenSSL 依赖），支持 `mysql://user:pass@host:3306/lanx`；推荐使用环境变量 `LANX_DATABASE_URL`（通过 Kubernetes `Secret`）覆盖 `server.toml` 中的 `database`。
 - **会话与选主**：管理员会话持久化于 `admin_sessions` 表（单机 SQLite 重启不掉线、多副本 MySQL 共享）；告警评估与 DDNS 定时任务通过 `worker_leases` 租约表自动选主，避免多副本重复发送通知。
 - **角色开关**：`LANX_SERVER_ROLE` 支持 `all`（默认）、`api`（仅对外服务，不跑后台任务）与 `worker`（运行后台任务）。
-- **自适应上报与离线判定**：服务端基于无锁 EMA 负载动态伸缩上报间隔（`5s–60s`），后台「离线连续漏报次数」（`offline_missed_reports`，默认 `3` 次，范围 `2–20`）会随当前有效间隔自动缩放离线窗口。
+- **自适应上报与离线判定**：服务端基于无锁 EMA 负载动态伸缩上报间隔（`5s–60s`），后台「离线连续漏报次数」（`offline_missed_reports`，默认 `3` 次，范围 `2–50`）会随当前有效间隔自动缩放离线窗口。
 - 参考清单见 [`deploy/k8s/`](../deploy/k8s/README_zh-Hans.md)。
 
 ## 相关文档

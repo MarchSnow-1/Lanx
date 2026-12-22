@@ -151,6 +151,9 @@ pub struct ServerConfig {
     /// 超过该秒数没有新上报的 agent 视为离线
     /// Agents without a new report for this many seconds count as offline
     pub offline_after_seconds: u64,
+    /// 配置文件显式指定的旧版 `offline_after_seconds` 值（用于首次升级自动换算并移除）
+    /// Legacy `offline_after_seconds` value explicitly present in the config file for one-time migration
+    pub offline_after_seconds_explicit: Option<u64>,
     /// 后台登录会话的有效期，同时作为 Cookie 的 Max-Age
     /// Lifetime of a dashboard login session, also used as the Cookie Max-Age
     pub session_ttl_seconds: u64,
@@ -489,6 +492,39 @@ pub fn strip_admin_password_hash_from_config(path: &Path) -> bool {
             Some(_) => false,
         };
         if is_pw_key {
+            changed = true;
+            continue;
+        }
+        out.push_str(line);
+    }
+    if !changed {
+        return false;
+    }
+    write_config_atomically(path, out.as_bytes())
+}
+
+/// 迁移完成后，以原子替换方式从可写配置文件中删除 `[agent]` 段内或顶层的旧版 `offline_after_seconds` 行
+/// After migration, atomically remove legacy `offline_after_seconds` lines inside `[agent]` or at top level from a writable config file
+pub fn strip_offline_after_seconds_from_config(path: &Path) -> bool {
+    let Ok(bytes) = read_limited(path, MAX_CONFIG_BYTES) else {
+        return false;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return false;
+    };
+    let mut changed = false;
+    let mut section: Option<String> = None;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if let Some(header) = parse_toml_table_header(trimmed) {
+            section = Some(header.to_owned());
+            out.push_str(line);
+            continue;
+        }
+        let is_legacy_key = matches!(section.as_deref(), Some("agent") | None)
+            && is_toml_key_assignment(trimmed, "offline_after_seconds");
+        if is_legacy_key {
             changed = true;
             continue;
         }
@@ -1118,10 +1154,11 @@ fn validate(raw: RawConfig) -> Result<ServerConfig, ConfigError> {
         .service_retention_days
         .or(raw.service_retention_days)
         .unwrap_or(DEFAULT_SERVICE_RETENTION_DAYS);
-    let offline_after_seconds = agent
+    let offline_after_seconds_explicit = agent
         .offline_after_seconds
-        .or(raw.offline_after_seconds)
-        .unwrap_or(DEFAULT_OFFLINE_AFTER_SECONDS);
+        .or(raw.offline_after_seconds);
+    let offline_after_seconds =
+        offline_after_seconds_explicit.unwrap_or(DEFAULT_OFFLINE_AFTER_SECONDS);
     let session_ttl_seconds = web
         .session_ttl_seconds
         .or(raw.session_ttl_seconds)
@@ -1348,6 +1385,7 @@ fn validate(raw: RawConfig) -> Result<ServerConfig, ConfigError> {
         admin_password_hash,
         web_dir,
         offline_after_seconds,
+        offline_after_seconds_explicit,
         session_ttl_seconds,
         web_csp,
         public_homepage,
@@ -2152,5 +2190,27 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .expect("collect entries");
         assert_eq!(entries.len(), 1, "no temporary file should remain");
+    }
+
+    #[test]
+    fn strip_offline_after_seconds_only_touches_agent_section_and_top_level() {
+        let directory = TempDir::new("strip-offline-after");
+        let path = directory.path().join("server.toml");
+        let input = concat!(
+            "offline_after_seconds = 120\n",
+            "[web]\n",
+            "offline_after_seconds = 999\n",
+            "[agent]\n",
+            "listen = \"127.0.0.1:9529\"\n",
+            "offline_after_seconds = 180\n",
+        );
+        std::fs::write(&path, input).expect("write fixture");
+        assert!(super::strip_offline_after_seconds_from_config(&path));
+        let output = std::fs::read_to_string(&path).expect("read stripped file");
+        assert!(!output.contains("= 120"));
+        assert!(!output.contains("= 180"));
+        assert!(output.contains("offline_after_seconds = 999"));
+        assert!(output.contains("listen = \"127.0.0.1:9529\""));
+        assert!(!super::strip_offline_after_seconds_from_config(&path));
     }
 }

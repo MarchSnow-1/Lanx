@@ -391,6 +391,23 @@ pub fn run() -> Result<(), StartupError> {
             online_window_ms: config.offline_after_seconds.saturating_mul(1000),
         },
     ));
+    // 启动时优先迁移旧版 offline_after_seconds（DB 优先，其次配置文件）为 offline_missed_reports，并在确认入库后移除配置中的旧字段
+    // Migrate legacy offline_after_seconds (DB first, then config) into offline_missed_reports and strip it from writable config once persisted
+    let (migrated_missed, offline_persisted) = crate::web::migrate_offline_after_seconds(
+        store.as_ref(),
+        config.offline_after_seconds_explicit,
+        server_now_ms(),
+    );
+    if offline_persisted
+        && config.offline_after_seconds_explicit.is_some()
+        && let Some(cfg_path) = config::active_config_path()
+        && config::strip_offline_after_seconds_from_config(&cfg_path)
+    {
+        println!(
+            "lanx-server: migrated offline_after_seconds to offline_missed_reports={migrated_missed} and removed it from {}",
+            cfg_path.display()
+        );
+    }
     let web_app = Arc::new(WebApp::new(
         Arc::clone(&store),
         static_server,
