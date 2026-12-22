@@ -157,11 +157,45 @@ pub struct Ingest {
     options: IngestOptions,
     online_window_ms: AtomicU64,
     accepted_counter: AtomicU64,
-    last_accepted: Mutex<HashMap<String, u64>>,
+    last_accepted: Mutex<HashMap<String, AgentAcceptState>>,
     last_reports_prune_day: AtomicU64,
     last_traffic_prune_day: AtomicU64,
     last_online_prune_day: AtomicU64,
     last_service_prune_day: AtomicU64,
+}
+
+#[derive(Clone, Copy, Default)]
+struct AgentAcceptState {
+    last_ms: Option<u64>,
+    in_flight: bool,
+}
+
+struct AcceptGuard<'a> {
+    ingest: &'a Ingest,
+    agent_id: &'a str,
+    accepted_ms: Option<u64>,
+}
+
+impl AcceptGuard<'_> {
+    fn commit(&mut self, now_ms: u64) {
+        self.accepted_ms = Some(now_ms);
+    }
+}
+
+impl Drop for AcceptGuard<'_> {
+    fn drop(&mut self) {
+        let mut map = self.ingest.lock_last_accepted();
+        if let Some(entry) = map.get_mut(self.agent_id) {
+            entry.in_flight = false;
+            if let Some(ms) = self.accepted_ms {
+                entry.last_ms = Some(entry.last_ms.map_or(ms, |prev| prev.max(ms)));
+            } else if entry.last_ms.is_none() {
+                // 首次上报写入失败时移除空占位，避免堆积无效键
+                // Remove empty placeholder on first-report failure to avoid retaining dead keys
+                map.remove(self.agent_id);
+            }
+        }
+    }
 }
 
 impl Ingest {
@@ -246,16 +280,11 @@ impl Ingest {
             return Err(REPORT_REJECTED.to_owned());
         }
 
-        // 持有该锁覆盖检查与保存，避免同一 agent 的并发连接同时通过限速检查
-        // The lock covers both the check and the save so concurrent connections of one agent cannot pass the rate limit together
-        let mut last_accepted = self.lock_last_accepted();
-        if within_min_interval(
-            last_accepted.get(&report.agent_id).copied(),
-            now_ms,
-            self.options.min_report_interval_ms,
-        ) {
-            return Err(REPORT_REJECTED.to_owned());
-        }
+        // 按 agent 占位限速：保证同一 agent 并发连接原子互斥，同时不阻塞其他 agent 的数据库写入
+        // Per-agent in-flight reservation: keeps same-agent rate limiting atomic without serializing different agents across DB I/O
+        let mut accept_guard = self
+            .claim_accept_slot(&report.agent_id, now_ms)
+            .ok_or_else(|| REPORT_REJECTED.to_owned())?;
 
         let service_rows = self.collect_service_rows(report, preloaded_enabled);
         let online_window_ms = self.online_window_ms.load(Ordering::Relaxed);
@@ -275,19 +304,16 @@ impl Ingest {
             &service_rows,
             prune_reports,
         ) {
-            drop(last_accepted);
             eprintln!(
                 "lanx-server: failed to store a report ({})",
                 db_error_category(&error)
             );
             return Err(REPORT_REJECTED.to_owned());
         }
-        if let Some(entry) = last_accepted.get_mut(&report.agent_id) {
-            *entry = now_ms;
-        } else {
-            last_accepted.insert(report.agent_id.clone(), now_ms);
+        if let Some(guard) = accept_guard.as_mut() {
+            guard.commit(now_ms);
         }
-        drop(last_accepted);
+        drop(accept_guard);
 
         self.prune_reports_once(now_ms);
         self.prune_traffic_once(now_ms);
@@ -425,7 +451,24 @@ impl Ingest {
         }
     }
 
-    fn lock_last_accepted(&self) -> MutexGuard<'_, HashMap<String, u64>> {
+    fn claim_accept_slot<'a>(&'a self, agent_id: &'a str, now_ms: u64) -> Option<Option<AcceptGuard<'a>>> {
+        if self.options.min_report_interval_ms == 0 {
+            return Some(None);
+        }
+        let mut map = self.lock_last_accepted();
+        let entry = map.entry(agent_id.to_owned()).or_default();
+        if entry.in_flight || within_min_interval(entry.last_ms, now_ms, self.options.min_report_interval_ms) {
+            return None;
+        }
+        entry.in_flight = true;
+        Some(Some(AcceptGuard {
+            ingest: self,
+            agent_id,
+            accepted_ms: None,
+        }))
+    }
+
+    fn lock_last_accepted(&self) -> MutexGuard<'_, HashMap<String, AgentAcceptState>> {
         self.last_accepted
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -891,5 +934,56 @@ mod tests {
                 .iter()
                 .all(|period| period.start_ms >= cutoff)
         );
+    }
+
+    #[test]
+    fn accept_slot_serializes_same_agent_but_allows_other_agents_concurrently() {
+        let ingest = Ingest::new(
+            memory_store(),
+            IngestOptions {
+                min_report_interval_ms: 1_000,
+                ..IngestOptions::default()
+            },
+        );
+
+        // First agent holds an in-flight slot
+        let mut guard_a = ingest
+            .claim_accept_slot("agent-a", 10_000)
+            .expect("agent-a should pass")
+            .expect("rate limit enabled should return a guard");
+        // Same agent is rejected while in flight
+        assert!(ingest.claim_accept_slot("agent-a", 10_001).is_none());
+        // Different agent proceeds concurrently without blocking
+        let guard_b = ingest
+            .claim_accept_slot("agent-b", 10_001)
+            .expect("agent-b should proceed concurrently")
+            .expect("rate limit enabled should return a guard");
+
+        // Dropping agent-b without commit clears in_flight and does not record last_ms
+        drop(guard_b);
+        assert!(ingest.claim_accept_slot("agent-b", 10_002).is_some());
+        assert!(!ingest.lock_last_accepted().contains_key("agent-b"));
+
+        // Committing agent-a records last_ms and enforces min_report_interval_ms
+        guard_a.commit(10_000);
+        drop(guard_a);
+        assert!(ingest.claim_accept_slot("agent-a", 10_500).is_none());
+        assert!(ingest.claim_accept_slot("agent-a", 11_000).is_some());
+    }
+
+    #[test]
+    fn accept_slot_skips_tracking_when_interval_is_zero() {
+        let ingest = Ingest::new(
+            memory_store(),
+            IngestOptions {
+                min_report_interval_ms: 0,
+                ..IngestOptions::default()
+            },
+        );
+        let first = ingest.claim_accept_slot("agent-a", 10_000);
+        let second = ingest.claim_accept_slot("agent-a", 10_000);
+        assert!(matches!(first, Some(None)));
+        assert!(matches!(second, Some(None)));
+        assert!(ingest.lock_last_accepted().is_empty());
     }
 }
