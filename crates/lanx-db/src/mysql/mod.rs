@@ -8,11 +8,12 @@ mod tests;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lanx_proto::AgentReport;
 use mysql::prelude::Queryable;
-use mysql::{Opts, OptsBuilder, Pool, PooledConn, TxOpts, params};
+use mysql::{Opts, OptsBuilder, Params, Pool, PoolConstraints, PoolOpts, PooledConn, TxOpts, Value, params};
 
 use crate::MAX_REPORT_JSON_BYTES;
 use crate::dsn::parse_dsn;
@@ -47,6 +48,9 @@ type AlertStateRow = (
 );
 
 const DAY_MS: u64 = 86_400_000;
+const MYSQL_POOL_MIN: usize = 2;
+const MYSQL_POOL_MAX: usize = 32;
+const PRUNE_EVERY_REPORTS: u64 = 32;
 
 /// MySQL 驱动，处理 `mysql://...` DSN
 /// MySQL driver handling `mysql://...` DSNs
@@ -68,10 +72,21 @@ impl Driver for MysqlDriver {
         let opts = Opts::from_url(dsn).map_err(|_| DbError::InvalidDsn {
             reason: "invalid mysql connection URL",
         })?;
-        // 统一使用 UTF-8 字符集，保留连接池默认并发能力
-        let builder = OptsBuilder::from_opts(opts).prefer_socket(false);
+        // 限制最小/最大连接数，降低空闲内存占用并保持突发并发能力
+        // Bound min/max pooled connections to cut idle memory while preserving burst concurrency
+        let constraints = PoolConstraints::new(MYSQL_POOL_MIN, MYSQL_POOL_MAX)
+            .ok_or(DbError::InvalidDsn {
+                reason: "invalid mysql pool constraints",
+            })?;
+        let pool_opts = PoolOpts::default().with_constraints(constraints);
+        let builder = OptsBuilder::from_opts(opts)
+            .prefer_socket(false)
+            .pool_opts(pool_opts);
         let pool = Pool::new(builder)?;
-        let store = MysqlStore { pool };
+        let store = MysqlStore {
+            pool,
+            ingest_count: AtomicU64::new(0),
+        };
         store.migrate()?;
         Ok(Arc::new(store))
     }
@@ -81,6 +96,7 @@ impl Driver for MysqlDriver {
 /// Connection-pooled MySQL `Store` implementation
 pub struct MysqlStore {
     pool: Pool,
+    ingest_count: AtomicU64,
 }
 
 impl fmt::Debug for MysqlStore {
@@ -1457,8 +1473,11 @@ impl MysqlStore {
             save_service_results_in_tx(&mut tx, &report.agent_id, service_results)?;
         }
         if let Some((keep, max_bytes)) = prune_reports {
-            prune_reports_exec(&mut tx, &report.agent_id, keep)?;
-            prune_reports_bytes_exec(&mut tx, &report.agent_id, max_bytes)?;
+            let seq = self.ingest_count.fetch_add(1, Ordering::Relaxed);
+            if keep == 0 || seq.is_multiple_of(PRUNE_EVERY_REPORTS) {
+                prune_reports_exec(&mut tx, &report.agent_id, keep)?;
+                prune_reports_bytes_exec(&mut tx, &report.agent_id, max_bytes)?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -1473,29 +1492,47 @@ fn aggregate_traffic_in_tx<Q: Queryable>(
     let day = utc_day_from_ms(received_ms);
     let uptime = report.metrics.uptime_seconds.min(i64::MAX as u64);
     let timestamp = report.timestamp_ms.min(i64::MAX as u64);
+
+    // 一次查出该 Agent 全部网卡基线，避免按网卡逐条往返
+    // Load all existing interface baselines in one query instead of one round-trip per NIC
+    let existing_rows: Vec<(String, i64, i64, i64, i64)> = q.exec(
+        "SELECT interface, rx_bytes, tx_bytes, last_report_ts_ms, last_uptime_seconds
+         FROM traffic_state WHERE agent_id = :id",
+        params! { "id" => &report.agent_id },
+    )?;
+    let mut existing: BTreeMap<String, (u64, u64, u64, u64)> = BTreeMap::new();
+    for (iface, prx, ptx, pts, pup) in existing_rows {
+        existing.insert(
+            iface,
+            (
+                to_u64(prx, "traffic_state.rx_bytes")?,
+                to_u64(ptx, "traffic_state.tx_bytes")?,
+                to_u64(pts, "traffic_state.last_report_ts_ms")?,
+                to_u64(pup, "traffic_state.last_uptime_seconds")?,
+            ),
+        );
+    }
+
     let mut seen: Vec<&str> = Vec::with_capacity(report.metrics.networks.len());
+    let mut state_updates: Vec<(&str, u64, u64, u64, u64)> =
+        Vec::with_capacity(report.metrics.networks.len());
+    let mut daily_deltas: Vec<(&str, i64, i64)> = Vec::new();
     for net in &report.metrics.networks {
         let iface = net.interface.as_str();
         let lower = iface.to_ascii_lowercase();
         if lower == "lo" || lower == "lo0" || lower.starts_with("loopback") {
             continue;
         }
+        if seen.contains(&iface) {
+            continue;
+        }
         seen.push(iface);
         let rx = net.rx_bytes.min(i64::MAX as u64);
         let tx = net.tx_bytes.min(i64::MAX as u64);
-        let prev: Option<(i64, i64, i64, i64)> = q.exec_first(
-            "SELECT rx_bytes, tx_bytes, last_report_ts_ms, last_uptime_seconds
-             FROM traffic_state WHERE agent_id = :id AND interface = :iface",
-            params! { "id" => &report.agent_id, "iface" => iface },
-        )?;
-        let Some((prx, ptx, pts, pup)) = prev else {
-            write_traffic_state(q, &report.agent_id, iface, rx, tx, timestamp, uptime)?;
+        let Some(&(prx, ptx, pts, pup)) = existing.get(iface) else {
+            state_updates.push((iface, rx, tx, timestamp, uptime));
             continue;
         };
-        let prx = to_u64(prx, "traffic_state.rx_bytes")?;
-        let ptx = to_u64(ptx, "traffic_state.tx_bytes")?;
-        let pts = to_u64(pts, "traffic_state.last_report_ts_ms")?;
-        let pup = to_u64(pup, "traffic_state.last_uptime_seconds")?;
         if timestamp < pts {
             continue;
         }
@@ -1503,65 +1540,89 @@ fn aggregate_traffic_in_tx<Q: Queryable>(
         let uptime_delta = uptime.saturating_sub(pup);
         let reset =
             uptime < pup || rx < prx || tx < ptx || uptime_delta > elapsed_s.saturating_add(3_600);
-        write_traffic_state(q, &report.agent_id, iface, rx, tx, timestamp, uptime)?;
+        state_updates.push((iface, rx, tx, timestamp, uptime));
         if reset {
             continue;
         }
         let drx = rx - prx;
         let dtx = tx - ptx;
         if drx > 0 || dtx > 0 {
-            let drx_v = i64::try_from(drx).unwrap_or(i64::MAX);
-            let dtx_v = i64::try_from(dtx).unwrap_or(i64::MAX);
-            q.exec_drop(
-                "INSERT INTO traffic_daily (agent_id, day, interface, rx_bytes, tx_bytes)
-                 VALUES (:id, :day, :iface, :rx, :tx)
-                 ON DUPLICATE KEY UPDATE
-                   rx_bytes = LEAST(9223372036854775807, rx_bytes + VALUES(rx_bytes)),
-                   tx_bytes = LEAST(9223372036854775807, tx_bytes + VALUES(tx_bytes))",
-                params! { "id" => &report.agent_id, "day" => &day, "iface" => iface, "rx" => drx_v, "tx" => dtx_v },
-            )?;
+            daily_deltas.push((
+                iface,
+                i64::try_from(drx).unwrap_or(i64::MAX),
+                i64::try_from(dtx).unwrap_or(i64::MAX),
+            ));
         }
     }
-    let existing: Vec<String> = q.exec(
-        "SELECT interface FROM traffic_state WHERE agent_id = :id",
-        params! { "id" => &report.agent_id },
-    )?;
-    for iface in existing {
-        if !seen.contains(&iface.as_str()) {
-            q.exec_drop(
-                "DELETE FROM traffic_state WHERE agent_id = :id AND interface = :iface",
-                params! { "id" => &report.agent_id, "iface" => iface },
-            )?;
-        }
-    }
-    Ok(())
-}
 
-fn write_traffic_state<Q: Queryable>(
-    q: &mut Q,
-    agent_id: &str,
-    iface: &str,
-    rx: u64,
-    tx: u64,
-    ts: u64,
-    uptime: u64,
-) -> Result<()> {
-    q.exec_drop(
-        "INSERT INTO traffic_state (agent_id, interface, rx_bytes, tx_bytes, last_report_ts_ms, last_uptime_seconds)
-         VALUES (:id, :iface, :rx, :tx, :ts, :up)
-         ON DUPLICATE KEY UPDATE
-           rx_bytes = VALUES(rx_bytes), tx_bytes = VALUES(tx_bytes),
-           last_report_ts_ms = VALUES(last_report_ts_ms),
-           last_uptime_seconds = VALUES(last_uptime_seconds)",
-        params! {
-            "id" => agent_id,
-            "iface" => iface,
-            "rx" => i64::try_from(rx).unwrap_or(i64::MAX),
-            "tx" => i64::try_from(tx).unwrap_or(i64::MAX),
-            "ts" => i64::try_from(ts).unwrap_or(i64::MAX),
-            "up" => i64::try_from(uptime).unwrap_or(i64::MAX),
-        },
-    )?;
+    if !state_updates.is_empty() {
+        let mut sql = String::from(
+            "INSERT INTO traffic_state (agent_id, interface, rx_bytes, tx_bytes, last_report_ts_ms, last_uptime_seconds) VALUES ",
+        );
+        let mut values: Vec<Value> = Vec::with_capacity(state_updates.len() * 6);
+        for (idx, &(iface, rx, tx, ts, up)) in state_updates.iter().enumerate() {
+            if idx > 0 {
+                sql.push(',');
+            }
+            sql.push_str("(?,?,?,?,?,?)");
+            values.push(Value::from(report.agent_id.as_str()));
+            values.push(Value::from(iface));
+            values.push(Value::from(i64::try_from(rx).unwrap_or(i64::MAX)));
+            values.push(Value::from(i64::try_from(tx).unwrap_or(i64::MAX)));
+            values.push(Value::from(i64::try_from(ts).unwrap_or(i64::MAX)));
+            values.push(Value::from(i64::try_from(up).unwrap_or(i64::MAX)));
+        }
+        sql.push_str(
+            " ON DUPLICATE KEY UPDATE
+              rx_bytes = VALUES(rx_bytes), tx_bytes = VALUES(tx_bytes),
+              last_report_ts_ms = VALUES(last_report_ts_ms),
+              last_uptime_seconds = VALUES(last_uptime_seconds)",
+        );
+        q.exec_drop(sql, Params::Positional(values))?;
+    }
+
+    if !daily_deltas.is_empty() {
+        let mut sql = String::from(
+            "INSERT INTO traffic_daily (agent_id, day, interface, rx_bytes, tx_bytes) VALUES ",
+        );
+        let mut values: Vec<Value> = Vec::with_capacity(daily_deltas.len() * 5);
+        for (idx, &(iface, drx, dtx)) in daily_deltas.iter().enumerate() {
+            if idx > 0 {
+                sql.push(',');
+            }
+            sql.push_str("(?,?,?,?,?)");
+            values.push(Value::from(report.agent_id.as_str()));
+            values.push(Value::from(day.as_str()));
+            values.push(Value::from(iface));
+            values.push(Value::from(drx));
+            values.push(Value::from(dtx));
+        }
+        sql.push_str(
+            " ON DUPLICATE KEY UPDATE
+              rx_bytes = LEAST(9223372036854775807, rx_bytes + VALUES(rx_bytes)),
+              tx_bytes = LEAST(9223372036854775807, tx_bytes + VALUES(tx_bytes))",
+        );
+        q.exec_drop(sql, Params::Positional(values))?;
+    }
+
+    let stale: Vec<String> = existing
+        .into_keys()
+        .filter(|iface| !seen.contains(&iface.as_str()))
+        .collect();
+    if !stale.is_empty() {
+        let mut sql = String::from("DELETE FROM traffic_state WHERE agent_id = ? AND interface IN (");
+        let mut values: Vec<Value> = Vec::with_capacity(stale.len() + 1);
+        values.push(Value::from(report.agent_id.as_str()));
+        for (idx, iface) in stale.into_iter().enumerate() {
+            if idx > 0 {
+                sql.push(',');
+            }
+            sql.push('?');
+            values.push(Value::from(iface));
+        }
+        sql.push(')');
+        q.exec_drop(sql, Params::Positional(values))?;
+    }
     Ok(())
 }
 
@@ -1612,23 +1673,32 @@ fn save_service_results_in_tx<Q: Queryable>(
     agent_id: &str,
     results: &[ServiceResultRow],
 ) -> Result<()> {
+    if results.is_empty() {
+        return Ok(());
+    }
     let recv_v = to_i64(current_time_ms(), "received_ms")?;
-    for r in results {
+    let mut sql = String::from(
+        "INSERT INTO service_results (service_id, agent_id, ok, latency_ms, checked_ms, received_ms) VALUES ",
+    );
+    let mut values: Vec<Value> = Vec::with_capacity(results.len() * 6);
+    for (idx, r) in results.iter().enumerate() {
+        if idx > 0 {
+            sql.push(',');
+        }
+        sql.push_str("(?,?,?,?,?,?)");
         let lat_v = r.latency_ms.map(|v| to_i64(v, "latency_ms")).transpose()?;
         let checked_v = to_i64(r.checked_ms, "checked_ms")?;
-        q.exec_drop(
-            "INSERT INTO service_results (service_id, agent_id, ok, latency_ms, checked_ms, received_ms)
-             VALUES (:sid, :aid, :ok, :lat, :chk, :recv)",
-            params! {
-                "sid" => &r.service_id,
-                "aid" => agent_id,
-                "ok" => i64::from(r.ok),
-                "lat" => lat_v,
-                "chk" => checked_v,
-                "recv" => recv_v,
-            },
-        )?;
+        values.push(Value::from(r.service_id.as_str()));
+        values.push(Value::from(agent_id));
+        values.push(Value::from(i64::from(r.ok)));
+        values.push(match lat_v {
+            Some(v) => Value::from(v),
+            None => Value::NULL,
+        });
+        values.push(Value::from(checked_v));
+        values.push(Value::from(recv_v));
     }
+    q.exec_drop(sql, Params::Positional(values))?;
     Ok(())
 }
 
@@ -1661,7 +1731,7 @@ fn prune_reports_bytes_exec<Q: Queryable>(
     max_bytes: usize,
 ) -> Result<u64> {
     let rows: Vec<(i64, i64)> = q.exec(
-        "SELECT id, CHAR_LENGTH(report_json) FROM reports WHERE agent_id = :id ORDER BY id DESC",
+        "SELECT id, OCTET_LENGTH(report_json) FROM reports WHERE agent_id = :id ORDER BY id DESC",
         params! { "id" => agent_id },
     )?;
     let mut used = 0_usize;
