@@ -150,15 +150,15 @@ npm run build
 
 | コンポーネント | プラットフォーム | バイナリ | アイドル時メモリ | アクティブ時メモリ | ピークメモリ | ハンドル / FD |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `lanx-server` | WSL2 (`x86_64-musl`) | 14.0 MiB | 5.9 MiB RSS | 6.5 MiB RSS | 24.5 MiB | 8–9 |
-| `lanx-agent` | WSL2 (`x86_64-musl`) | 3.4 MiB | 4.2 MiB RSS | 4.4 MiB RSS | 9.5 MiB | 4 |
-| `lanx-server` | Windows 11 (`msvc`) | 13.6 MiB | 8.9 MiB WS (1.6 MiB Private) | 9.6 MiB WS (1.9 MiB Private) | 28.0 MiB | 95–98 |
-| `lanx-agent` | Windows 11 (`msvc`) | 3.0 MiB | 18.5 MiB WS (8.3 MiB Private) | 19.1 MiB WS (8.8 MiB Private) | 20.4 MiB | 247–255 |
+| `lanx-server` | WSL2 (`x86_64-musl`) | 16.5 MiB | 5.4 MiB RSS | 6.5 MiB RSS | 24.2 MiB | 7 |
+| `lanx-agent` | WSL2 (`x86_64-musl`) | 6.0 MiB | 6.0 MiB RSS | 6.3 MiB RSS | 11.3 MiB | 3 |
+| `lanx-server` | Windows 11 (`msvc`) | 14.9 MiB | 7.8 MiB WS (1.4 MiB Private) | 8.6 MiB WS (1.6 MiB Private) | 26.9 MiB | 77 |
+| `lanx-agent` | Windows 11 (`msvc`) | 4.3 MiB | 18.6 MiB WS (8.2 MiB Private) | 19.6 MiB WS (8.6 MiB Private) | 20.1 MiB | 244–246 |
 
-テスト条件（Release ビルド、CA 検証付きの厳格な TLS `wss://`）:
+テスト条件（Release ビルド、`aws-lc-rs` / `prefer-post-quantum` 有効、ループバック HTTP）:
 
 - **アイドル時**: `lanx-server` は Agent 未接続・未ログインで待機、`lanx-agent` はサービスプローブ 0 件・報告間隔 30 秒で接続
-- **アクティブ時**: オンライン Agent 1 台が 5 秒間隔で報告し、ローカルサービスプローブ 3 件（HTTP、TCP、TLS ポート上の TCP）を 5 秒間隔で実行
+- **アクティブ時**: オンライン Agent 1 台が 5 秒間隔で報告し、ローカルサービスプローブ 3 件（HTTP、TCP）を 5 秒間隔で実行
 - **ピーク**: 起動からアクティブ負荷までのプロセス生存期間ピーク（Linux は `VmHWM`、Windows は `PeakWorkingSet64`）。サーバーのピークは管理画面ログイン時の Argon2id 一時割り当て（`m=19 MiB`、同時実行上限 2）を反映しており、処理後は即座に解放されます
 
 ## 対応プラットフォーム
