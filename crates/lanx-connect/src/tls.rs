@@ -237,6 +237,15 @@ impl ResolvesServerCert for ReloadableCertResolver {
     }
 }
 
+/// 为服务端 TLS 配置启用会话恢复（TLS 1.3 无状态 Ticket 与 TLS 1.2 内存会话缓存），降低短连接重连的完整握手开销
+/// Enable session resumption on the server TLS config (TLS 1.3 stateless tickets and TLS 1.2 in-memory cache) to reduce full handshakes on short reconnects
+fn enable_session_resumption(config: &mut ServerConfig) {
+    config.session_storage = rustls::server::ServerSessionMemoryCache::new(4096);
+    if let Ok(ticketer) = rustls::crypto::aws_lc_rs::Ticketer::new() {
+        config.ticketer = ticketer;
+    }
+}
+
 /// 生成服务端 TLS 配置，证书链与私钥都从 PEM 字节加载，缺失或非法时返回错误
 /// Build the server TLS configuration; certificate chain and private key are loaded from PEM bytes and missing or invalid input returns an error
 pub(crate) fn server_config(
@@ -259,10 +268,11 @@ pub(crate) fn server_config(
     let builder = ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(|_| ConnectError::Tls("tls protocol settings failed"))?;
-    let config = builder
+    let mut config = builder
         .with_no_client_auth()
         .with_single_cert(certificates, key)
         .map_err(|_| ConnectError::Tls("server certificate and private key do not match"))?;
+    enable_session_resumption(&mut config);
     Ok(Arc::new(config))
 }
 
@@ -274,9 +284,9 @@ pub(crate) fn server_config_from_resolver(
     let builder = ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(|_| ConnectError::Tls("tls protocol settings failed"))?;
-    Ok(Arc::new(
-        builder.with_no_client_auth().with_cert_resolver(resolver),
-    ))
+    let mut config = builder.with_no_client_auth().with_cert_resolver(resolver);
+    enable_session_resumption(&mut config);
+    Ok(Arc::new(config))
 }
 
 /// 在已设置绝对截止时间的 TCP 流上完成客户端 TLS 握手，主机名与证书校验失败返回 Tls 错误
