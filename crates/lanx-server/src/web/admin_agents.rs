@@ -424,8 +424,6 @@ impl WebApp {
             );
             return self.api_error(500, "internal_error");
         }
-        // 已有会话继续有效，登录凭据立即切换到新值；会话过期时间不受影响
-        // Existing sessions stay valid and login credentials switch immediately; session expiry is unchanged
         let mut admin = self
             .admin
             .write()

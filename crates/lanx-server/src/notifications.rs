@@ -594,20 +594,41 @@ fn parse_http_status(bytes: &[u8]) -> Option<u16> {
     code.parse::<u16>().ok()
 }
 
-/// 启动后台告警规则评估线程
-/// Spawn the background alert rule evaluation thread
+/// 后台告警评估租约名称与有效期
+/// Lease name and TTL for the background alert evaluator
+const ALERT_LEASE_NAME: &str = "alert_evaluator";
+const ALERT_LEASE_TTL_MS: u64 = 30_000;
+
+/// 生成当前进程唯一的后台租约持有者标识（加入随机后缀，避免 K8s 容器内 PID 均为 1 时冲突）
+/// Build a unique worker lease owner ID with a random suffix to avoid PID 1 collisions in containers
+pub fn lease_owner_id() -> String {
+    let mut nonce = [0u8; 8];
+    let _ = getrandom::fill(&mut nonce);
+    let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    format!("pid-{}-{hex}", std::process::id())
+}
+
+/// 启动后台告警规则评估线程（通过 `worker_leases` 租约保证多副本下同一时刻只有一个 Leader 执行）
+/// Spawn the background alert rule evaluation thread guarded by `worker_leases` so only one replica runs per tick
 pub fn spawn_alert_evaluator(
     store: Arc<dyn Store>,
     offline_after_seconds: Arc<AtomicU64>,
     shutdown: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
+    let owner_id = lease_owner_id();
     thread::spawn(move || {
         while !shutdown.load(Ordering::Relaxed) {
-            evaluate_alert_rules(
-                store.as_ref(),
-                offline_after_seconds.load(Ordering::Relaxed),
-                current_unix_ms(),
-            );
+            let now_ms = current_unix_ms();
+            if store
+                .try_acquire_lease(ALERT_LEASE_NAME, &owner_id, now_ms, ALERT_LEASE_TTL_MS)
+                .unwrap_or(false)
+            {
+                evaluate_alert_rules(
+                    store.as_ref(),
+                    offline_after_seconds.load(Ordering::Relaxed),
+                    now_ms,
+                );
+            }
             for _ in 0..EVALUATOR_INTERVAL_SECS {
                 if shutdown.load(Ordering::Relaxed) {
                     break;
@@ -615,6 +636,7 @@ pub fn spawn_alert_evaluator(
                 thread::sleep(Duration::from_secs(1));
             }
         }
+        let _ = store.release_lease(ALERT_LEASE_NAME, &owner_id);
     })
 }
 

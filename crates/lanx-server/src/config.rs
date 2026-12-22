@@ -424,18 +424,84 @@ impl fmt::Debug for GeneratedAdmin {
     }
 }
 
-/// 按来源加载配置，缺失时返回错误而不写入任何文件
-/// Load the configuration by source, returning an error without writing any file when it is missing
+/// 返回当前进程生效的配置文件路径（存在时返回 Some）
+/// Return the active configuration file path when one exists
+pub fn active_config_path() -> Option<PathBuf> {
+    let env_value = std::env::var_os(ENV_CONFIG);
+    let source = match env_value.as_deref().filter(|value| !value.is_empty()) {
+        Some(value) => ConfigSource::Explicit(PathBuf::from(value)),
+        None => config_source(None, &executable_dir().ok()?, &default_config_path()),
+    };
+    match source {
+        ConfigSource::Explicit(path) | ConfigSource::Existing(path) => Some(path),
+        ConfigSource::Missing(_) => None,
+    }
+}
+
+/// 按来源加载配置，缺失时返回错误而不写入任何文件；若设置了非空 `LANX_DATABASE_URL` 则覆盖 `database` 字段
+/// Load the configuration by source, returning an error without writing any file when it is missing; non-empty `LANX_DATABASE_URL` overrides `database`
 pub fn load() -> Result<ServerConfig, ConfigError> {
     let env_value = std::env::var_os(ENV_CONFIG);
     let source = match env_value.as_deref().filter(|value| !value.is_empty()) {
         Some(value) => ConfigSource::Explicit(PathBuf::from(value)),
         None => config_source(None, &executable_dir()?, &default_config_path()),
     };
-    match source {
-        ConfigSource::Explicit(path) | ConfigSource::Existing(path) => load_from(&path),
-        ConfigSource::Missing(path) => Err(ConfigError::Missing { path }),
+    let mut config = match source {
+        ConfigSource::Explicit(path) | ConfigSource::Existing(path) => load_from(&path)?,
+        ConfigSource::Missing(path) => return Err(ConfigError::Missing { path }),
+    };
+    if let Ok(dsn) = std::env::var("LANX_DATABASE_URL") {
+        let trimmed = dsn.trim();
+        if !trimmed.is_empty() {
+            config.database = trimmed.to_owned();
+        }
     }
+    Ok(config)
+}
+
+/// 管理员密码哈希已确认写入数据库后，尝试从可写的配置文件中删除 `password_hash` / `admin_password_hash` 行
+/// 只读挂载（例如 K8s ConfigMap）时静默返回 `false`
+/// After the admin password hash is persisted in the database, remove `password_hash` / `admin_password_hash` lines from a writable config file
+/// Returns `false` silently when the file is read-only (for example a K8s ConfigMap mount)
+pub fn strip_admin_password_hash_from_config(path: &Path) -> bool {
+    let Ok(bytes) = read_limited(path, MAX_CONFIG_BYTES) else {
+        return false;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return false;
+    };
+    let mut changed = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let is_pw_key = is_toml_key_assignment(trimmed, "password_hash")
+            || is_toml_key_assignment(trimmed, "admin_password_hash");
+        if is_pw_key {
+            changed = true;
+            continue;
+        }
+        out.push_str(line);
+    }
+    if !changed {
+        return false;
+    }
+    let write_res = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .and_then(|mut file| {
+            use std::io::Write as _;
+            file.write_all(out.as_bytes())?;
+            file.flush()
+        });
+    write_res.is_ok()
+}
+
+fn is_toml_key_assignment(trimmed_line: &str, key: &str) -> bool {
+    let Some(rest) = trimmed_line.strip_prefix(key) else {
+        return false;
+    };
+    rest.trim_start().starts_with('=')
 }
 
 /// 显式生成配置后要打印的提示，包含路径、明文凭据与使用说明
@@ -580,9 +646,13 @@ fn render_template(path: &Path, username: &str, password_hash: &str) -> String {
     format!(
         "# Lanx 服务端最小配置，由 `lanx-server --init-config` 显式生成
         # 修改后重启服务生效；删除该文件后需重新运行 `lanx-server --init-config`，启动时不会自动生成配置
+        # 首次启动后管理员 password_hash 会自动迁移写入数据库，并从可写配置文件中移除；重置密码请运行 `lanx-server --reset-password --username <USER>`
+        # 支持 `sqlite://...` 或 `mysql://user:pass@host:3306/db`，也可用环境变量 `LANX_DATABASE_URL` 覆盖
         #
         # Minimal Lanx server configuration created explicitly by `lanx-server --init-config`
         # Edit the file and restart to apply changes; after deleting it, run `lanx-server --init-config` again because startup does not create a configuration
+        # On first startup the admin password_hash is migrated into the database and removed if this file is writable; reset via `lanx-server --reset-password --username <USER>`
+        # Supports `sqlite://...` or `mysql://user:pass@host:3306/db`, and can be overridden with `LANX_DATABASE_URL`
 
 [web]
 listen = \"127.0.0.1:9528\"
@@ -1066,6 +1136,16 @@ fn validate(raw: RawConfig) -> Result<ServerConfig, ConfigError> {
             (Some(username), Some(password_hash))
         }
         (None, None) => (None, None),
+        (Some(username), None) => {
+            if !is_valid_admin_username(&username) {
+                return Err(ConfigError::Field {
+                    field: "admin_username".to_owned(),
+                    rule: format!("must be 1..={MAX_ADMIN_USERNAME_LEN} visible ASCII characters"),
+                });
+            }
+            // 允许密码哈希已自动迁移到数据库后从配置文件中移除 password_hash
+            (Some(username), None)
+        }
         _ => {
             return Err(ConfigError::Field {
                 field: "admin_username/admin_password_hash".to_owned(),
@@ -1540,16 +1620,15 @@ mod tests {
     fn rejects_invalid_admin_credentials_without_echoing_the_hash() {
         let hash = crate::session::example_admin_hash();
 
+        // 密码哈希迁移入库后，允许配置文件仅保留 admin_username 而不带 password_hash
         let username_only = config_with_agents(
             "admin_username = \"example\"",
             &agent_block("example", TOKEN_A),
         );
-        let error = parse_str(&username_only).expect_err("username without a hash");
-        assert!(
-            error
-                .to_string()
-                .contains("admin_username/admin_password_hash")
-        );
+        let parsed =
+            parse_str(&username_only).expect("username without hash allowed after DB migration");
+        assert_eq!(parsed.admin_username.as_deref(), Some("example"));
+        assert_eq!(parsed.admin_password_hash, None);
 
         let hash_only = config_with_agents(
             &format!("admin_password_hash = \"{hash}\""),
@@ -1569,6 +1648,22 @@ mod tests {
         let error = parse_str(&bad_username).expect_err("invalid username");
         assert!(error.to_string().contains("admin_username"));
         assert!(!error.to_string().contains(hash));
+
+        // 验证 strip_admin_password_hash_from_config 仅移除管理员密码哈希，绝不触碰 database DSN
+        let temp_dir = TempDir::new("strip-pw");
+        let cfg_path = temp_dir.path().join("server.toml");
+        std::fs::write(
+            &cfg_path,
+            format!(
+                "[storage]\ndatabase = \"mysql://root:secret@127.0.0.1:3306/lanx\"\n\n[admin]\nusername = \"example\"\npassword_hash = \"{hash}\"\n"
+            ),
+        )
+        .expect("write temp config");
+        assert!(super::strip_admin_password_hash_from_config(&cfg_path));
+        let after = std::fs::read_to_string(&cfg_path).expect("read stripped config");
+        assert!(after.contains("database = \"mysql://root:secret@127.0.0.1:3306/lanx\""));
+        assert!(after.contains("username = \"example\""));
+        assert!(!after.contains("password_hash"));
 
         let plain = "example-password";
         let bad_hash = config_with_agents(

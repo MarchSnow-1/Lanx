@@ -401,6 +401,22 @@ pub fn run() -> Result<(), StartupError> {
         config.public_homepage,
         config.online_retention_days,
     ));
+    // 管理员密码哈希写入数据库后，若配置文件可写则自动移除其中的 password_hash 行
+    // Remove password_hash from a writable config file once persisted in the database
+    if config.admin_password_hash.is_some()
+        && store
+            .setting(crate::web::ADMIN_PASSWORD_HASH_SETTING_KEY)
+            .ok()
+            .flatten()
+            .is_some()
+        && let Some(cfg_path) = config::active_config_path()
+        && config::strip_admin_password_hash_from_config(&cfg_path)
+    {
+        println!(
+            "lanx-server: migrated admin password hash into database and removed it from {}",
+            cfg_path.display()
+        );
+    }
     let offline_after_handle = web_app.offline_after_seconds_handle();
     let offline_missed_reports_handle = web_app.offline_missed_reports_handle();
     let effective_interval_handle = web_app.effective_interval_seconds_handle();
@@ -616,14 +632,31 @@ pub fn run() -> Result<(), StartupError> {
         }),
     );
 
+    let server_role = std::env::var("LANX_SERVER_ROLE")
+        .ok()
+        .map(|raw| raw.trim().to_ascii_lowercase())
+        .filter(|raw| !raw.is_empty())
+        .unwrap_or_else(|| "all".to_owned());
+    let run_workers = server_role != "api";
     let alert_shutdown = Arc::new(AtomicBool::new(false));
     let ddns_shutdown = Arc::new(AtomicBool::new(false));
-    let alert_evaluator = crate::notifications::spawn_alert_evaluator(
-        Arc::clone(&store),
-        offline_after_handle,
-        Arc::clone(&alert_shutdown),
-    );
-    let ddns_worker = crate::ddns::spawn_worker(Arc::clone(&store), Arc::clone(&ddns_shutdown));
+    let alert_evaluator = if run_workers {
+        Some(crate::notifications::spawn_alert_evaluator(
+            Arc::clone(&store),
+            offline_after_handle,
+            Arc::clone(&alert_shutdown),
+        ))
+    } else {
+        None
+    };
+    let ddns_worker = if run_workers {
+        Some(crate::ddns::spawn_worker(
+            Arc::clone(&store),
+            Arc::clone(&ddns_shutdown),
+        ))
+    } else {
+        None
+    };
 
     drop(sender);
     let listener_failure = loop {
@@ -660,7 +693,9 @@ pub fn run() -> Result<(), StartupError> {
             manager.stop_all();
         }
         let (finished_tx, finished_rx) = mpsc::channel();
-        for handle in [alert_evaluator, ddns_worker] {
+        let mut expected = 0usize;
+        for handle in [alert_evaluator, ddns_worker].into_iter().flatten() {
+            expected += 1;
             let finished_tx = finished_tx.clone();
             thread::spawn(move || {
                 let _ = handle.join();
@@ -669,7 +704,7 @@ pub fn run() -> Result<(), StartupError> {
         }
         drop(finished_tx);
         let deadline = Instant::now() + SHUTDOWN_GRACE;
-        for _ in 0..2 {
+        for _ in 0..expected {
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
                 break;
             };

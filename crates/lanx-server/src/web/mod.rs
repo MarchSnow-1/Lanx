@@ -337,6 +337,28 @@ impl WebApp {
     ) -> Self {
         let (admin_username, admin_password_hash) =
             resolve_admin_credentials(store.as_ref(), admin_username, admin_password_hash);
+        // 若数据库尚未保存管理员凭据且配置文件提供了有效凭据，启动时自动迁移写入数据库
+        // Seed DB admin credentials from config on startup when none are stored yet
+        if let (Some(username), Some(hash)) =
+            (admin_username.as_deref(), admin_password_hash.as_deref())
+        {
+            let db_has_both = store
+                .setting(ADMIN_USERNAME_SETTING_KEY)
+                .ok()
+                .flatten()
+                .is_some()
+                && store
+                    .setting(ADMIN_PASSWORD_HASH_SETTING_KEY)
+                    .ok()
+                    .flatten()
+                    .is_some();
+            if !db_has_both {
+                let mut seed = std::collections::BTreeMap::new();
+                seed.insert(ADMIN_USERNAME_SETTING_KEY.to_owned(), username.to_owned());
+                seed.insert(ADMIN_PASSWORD_HASH_SETTING_KEY.to_owned(), hash.to_owned());
+                let _ = store.set_settings(&seed, (clock)());
+            }
+        }
         // 若后台已手动保存过连续漏报阈值或旧版离线等待期，启动时按优先级恢复
         // Prefer the dashboard-saved missed-report threshold on startup, falling back to legacy offline_after_seconds
         let saved_missed_reports = store
@@ -363,6 +385,7 @@ impl WebApp {
                 .filter(|seconds| (5..=3600).contains(seconds))
                 .unwrap_or(offline_after_seconds)
         };
+        let session_store = SessionStore::with_store(session_ttl_seconds, Arc::clone(&store));
         Self {
             store,
             static_server,
@@ -370,7 +393,7 @@ impl WebApp {
                 admin_username.as_deref(),
                 admin_password_hash.as_deref(),
             )),
-            sessions: SessionStore::new(session_ttl_seconds),
+            sessions: session_store,
             limiter: LoginLimiter::new(),
             offline_after_seconds: Arc::new(AtomicU64::new(effective_offline_after)),
             offline_missed_reports: Arc::new(AtomicU64::new(effective_missed_reports)),

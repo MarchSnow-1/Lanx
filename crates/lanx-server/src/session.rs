@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::net::IpAddr;
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 #[cfg(test)]
 use argon2::Algorithm;
@@ -77,19 +77,32 @@ struct Session {
     expires_at_ms: u64,
 }
 
-/// 以会话 id 摘要为键的会话表，创建与查找时都会清理过期项
-/// Session table keyed by session id digest; both creation and lookup remove expired entries
+/// 以会话 id 摘要为键的会话表，创建与查找时都会清理过期项；挂载 `Store` 时持久化到数据库以支持重启保留与多副本共享
+/// Session table keyed by session id digest; persists to `Store` when attached so restarts and multi-replica deployments share sessions
 pub struct SessionStore {
     sessions: Mutex<HashMap<[u8; 32], Session>>,
+    store: Option<Arc<dyn lanx_db::Store>>,
     ttl_ms: u64,
 }
 
 impl SessionStore {
-    /// 使用以秒计的会话有效期创建会话表
-    /// Create a session table with a lifetime given in seconds
+    /// 使用以秒计的会话有效期创建内存会话表
+    /// Create an in-memory session table with a lifetime given in seconds
     pub fn new(ttl_seconds: u64) -> Self {
         Self {
             sessions: Mutex::new(HashMap::new()),
+            store: None,
+            ttl_ms: ttl_seconds.saturating_mul(1000),
+        }
+    }
+
+    /// 创建持久化到 `Store` 的会话表（SQLite 单机重启不掉线、MySQL 多副本共享）
+    /// Create a session table backed by `Store` (survives single-node restarts and is shared across replicas)
+    pub fn with_store(ttl_seconds: u64, store: Arc<dyn lanx_db::Store>) -> Self {
+        let persistent = store.supports_persistent_sessions().then_some(store);
+        Self {
+            sessions: Mutex::new(HashMap::new()),
+            store: persistent,
             ttl_ms: ttl_seconds.saturating_mul(1000),
         }
     }
@@ -106,18 +119,20 @@ impl SessionStore {
         if !is_valid_session_id(session_id) {
             return Err(SessionError::Full);
         }
+        let key = token_digest(session_id);
+        let expires_at_ms = now_ms.saturating_add(self.ttl_ms);
+        if let Some(store) = self.store.as_ref() {
+            return match store.create_session(&key, expires_at_ms, now_ms, MAX_SESSIONS) {
+                Ok(true) => Ok(()),
+                _ => Err(SessionError::Full),
+            };
+        }
         let mut sessions = self.lock_sessions();
         remove_expired(&mut sessions, now_ms);
         if sessions.len() >= MAX_SESSIONS {
             return Err(SessionError::Full);
         }
-        let key = token_digest(session_id);
-        sessions.insert(
-            key,
-            Session {
-                expires_at_ms: now_ms.saturating_add(self.ttl_ms),
-            },
-        );
+        sessions.insert(key, Session { expires_at_ms });
         Ok(())
     }
 
@@ -127,11 +142,13 @@ impl SessionStore {
         if !is_valid_session_id(session_id) {
             return None;
         }
+        let key = token_digest(session_id);
+        if let Some(store) = self.store.as_ref() {
+            return store.lookup_session(&key, now_ms).ok().flatten();
+        }
         let mut sessions = self.lock_sessions();
         remove_expired(&mut sessions, now_ms);
-        sessions
-            .get(&token_digest(session_id))
-            .map(|session| session.expires_at_ms)
+        sessions.get(&key).map(|session| session.expires_at_ms)
     }
 
     /// 删除会话，返回被删除的会话是否存在
@@ -140,9 +157,20 @@ impl SessionStore {
         if !is_valid_session_id(session_id) {
             return false;
         }
-        self.lock_sessions()
-            .remove(&token_digest(session_id))
-            .is_some()
+        let key = token_digest(session_id);
+        if let Some(store) = self.store.as_ref() {
+            return store.delete_session(&key).unwrap_or(false);
+        }
+        self.lock_sessions().remove(&key).is_some()
+    }
+
+    /// 清空全部会话（修改或重置管理员密码时调用）
+    /// Clear all sessions (called on admin password change or reset)
+    pub fn clear(&self) {
+        if let Some(store) = self.store.as_ref() {
+            let _ = store.clear_sessions();
+        }
+        self.lock_sessions().clear();
     }
 
     /// 当前会话表中的条目数，供测试检查容量行为

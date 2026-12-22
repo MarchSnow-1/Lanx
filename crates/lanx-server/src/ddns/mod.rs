@@ -659,18 +659,28 @@ where
     state.tasks.retain(|key, _| active.contains(key));
 }
 
-/// 启动后台 DDNS 同步线程
-/// Spawn the background DDNS synchronisation thread
+const DDNS_LEASE_NAME: &str = "ddns_worker";
+const DDNS_LEASE_TTL_MS: u64 = 30_000;
+
+/// 启动后台 DDNS 同步线程（通过 `worker_leases` 租约保证多副本下同一时刻只有一个 Leader 执行）
+/// Spawn the background DDNS synchronisation thread guarded by `worker_leases` so only one replica runs per tick
 pub fn spawn_worker(store: Arc<dyn Store>, shutdown: Arc<AtomicBool>) -> JoinHandle<()> {
+    let owner_id = crate::notifications::lease_owner_id();
     thread::spawn(move || {
         let mut state = WorkerState::default();
         while !shutdown.load(Ordering::Relaxed) {
-            sync_once(
-                store.as_ref(),
-                &mut state,
-                server_now_ms(),
-                &|profile, domains, addresses| update_profile(profile, domains, addresses),
-            );
+            let now_ms = server_now_ms();
+            if store
+                .try_acquire_lease(DDNS_LEASE_NAME, &owner_id, now_ms, DDNS_LEASE_TTL_MS)
+                .unwrap_or(false)
+            {
+                sync_once(
+                    store.as_ref(),
+                    &mut state,
+                    now_ms,
+                    &|profile, domains, addresses| update_profile(profile, domains, addresses),
+                );
+            }
             for _ in 0..SCAN_INTERVAL_SECS {
                 if shutdown.load(Ordering::Relaxed) {
                     break;
@@ -678,6 +688,7 @@ pub fn spawn_worker(store: Arc<dyn Store>, shutdown: Arc<AtomicBool>) -> JoinHan
                 thread::sleep(Duration::from_secs(1));
             }
         }
+        let _ = store.release_lease(DDNS_LEASE_NAME, &owner_id);
     })
 }
 
