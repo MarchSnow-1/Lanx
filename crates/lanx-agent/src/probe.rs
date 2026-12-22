@@ -25,9 +25,9 @@ const PROBE_WORKER_THREADS: usize = 2;
 /// 探测调度线程的栈大小
 /// Stack size of the probe scheduler thread
 const PROBE_WORKER_STACK_BYTES: usize = 256 * 1024;
-/// 单个探测工作线程的栈大小
-/// Stack size of one probe worker thread
-const PROBE_THREAD_STACK_BYTES: usize = 256 * 1024;
+/// 单个探测工作线程的栈大小，保留充足余量以兼容 HTTPS/TLS 握手与较大证书链
+/// Stack size of one probe worker thread, keeping headroom for HTTPS/TLS handshakes and larger certificate chains
+const PROBE_THREAD_STACK_BYTES: usize = 512 * 1024;
 /// 一次主机名解析最多尝试的地址数量
 /// Maximum number of addresses tried from one hostname resolution
 const MAX_RESOLVED_ADDRESSES: usize = 8;

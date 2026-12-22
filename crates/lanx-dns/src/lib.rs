@@ -102,9 +102,9 @@ const MAX_CONCURRENT_RESOLVERS: usize = 4;
 /// 同时在飞的 trace 探测线程上限
 /// Upper bound of concurrent trace probe threads
 const MAX_CONCURRENT_TRACES: usize = 2;
-/// DNS 解析与 trace 工作线程显式栈大小，避免继承系统默认大线程栈
-/// Explicit stack size for DNS resolution and trace worker threads instead of inheriting a large default stack
-const DNS_WORKER_STACK_BYTES: usize = 256 * 1024;
+/// DNS 解析与 trace 工作线程显式栈大小，保留充足余量以兼容 TLS 1.3、后量子密钥交换及较大证书链
+/// Explicit stack size for DNS resolution and trace worker threads, keeping headroom for TLS 1.3, post-quantum key exchange and larger certificate chains
+const DNS_WORKER_STACK_BYTES: usize = 512 * 1024;
 
 /// 探测返回时置位共享取消标志，让其余并发尝试在下一个连接或协议步骤前看到取消
 /// Sets the shared cancellation flag when a probe returns, so remaining concurrent attempts observe cancellation before their next connect or protocol step
