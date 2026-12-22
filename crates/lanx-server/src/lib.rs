@@ -16,6 +16,7 @@ pub mod mfa;
 pub mod notifications;
 pub mod random;
 pub mod rate_limit;
+pub mod scheduler;
 pub mod services;
 pub mod session;
 pub mod static_files;

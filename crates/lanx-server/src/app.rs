@@ -28,6 +28,7 @@ use crate::files::{PermissionError, ReadError};
 use crate::files::{check_private_permissions, read_limited};
 use crate::ingest::{Ingest, IngestOptions, db_error_category, server_now_ms};
 use crate::listeners::ReportListenerManager;
+use crate::scheduler::{DEFAULT_REPORT_INTERVAL_SECONDS, ReportScheduler};
 #[cfg(test)]
 use crate::services::load_agent_report_context;
 use crate::services::{ServiceSnapshotCache, load_agent_report_context_cached};
@@ -402,21 +403,25 @@ pub fn run() -> Result<(), StartupError> {
     ));
     let offline_after_handle = web_app.offline_after_seconds_handle();
     let service_snapshot_cache = Arc::new(ServiceSnapshotCache::new());
+    let scheduler = ReportScheduler::new();
+    let idle_timeout_ms = u64::try_from(config.idle_timeout.as_millis()).unwrap_or(u64::MAX);
     let on_report: ReportFn = {
         let ingest = Arc::clone(&ingest);
         let store = Arc::clone(&store);
         let offline_after = Arc::clone(&offline_after_handle);
         let service_cache = Arc::clone(&service_snapshot_cache);
         Arc::new(move |report| {
-            ingest.set_online_window_ms(
-                offline_after
-                    .load(std::sync::atomic::Ordering::Relaxed)
-                    .saturating_mul(1000),
-            );
+            let online_window_ms = offline_after
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .saturating_mul(1000);
+            ingest.set_online_window_ms(online_window_ms);
             handle_report_cached(
                 &ingest,
                 store.as_ref(),
                 &service_cache,
+                &scheduler,
+                online_window_ms,
+                idle_timeout_ms,
                 report,
                 server_now_ms(),
             )
@@ -793,10 +798,14 @@ fn authenticate_agent(store: &Arc<dyn Store>, agent_id: &str, token: &str) -> bo
 ///
 /// Read the action list before storing the report, so a read failure stores nothing and an agent retry creates no duplicate
 /// The action list and revision come from the read instant, so admin changes made while the report is stored apply on the next report
+#[allow(clippy::too_many_arguments)]
 fn handle_report_cached(
     ingest: &Ingest,
     store: &dyn Store,
     cache: &ServiceSnapshotCache,
+    scheduler: &ReportScheduler,
+    online_window_ms: u64,
+    idle_timeout_ms: u64,
     report: &AgentReport,
     server_time_ms: u64,
 ) -> Result<lanx_connect::ReportAck, String> {
@@ -811,11 +820,21 @@ fn handle_report_cached(
         }
     };
     ingest.handle_authenticated_with_enabled_services(report, &ctx.enabled_service_ids)?;
+    let interval_seconds = ctx
+        .report_interval_seconds
+        .unwrap_or(DEFAULT_REPORT_INTERVAL_SECONDS);
+    let next_report_delay_ms = scheduler.next_delay_ms(
+        &report.agent_id,
+        interval_seconds,
+        online_window_ms,
+        idle_timeout_ms,
+    );
     Ok(lanx_connect::ReportAck {
         server_time_ms,
         actions: ctx.actions,
         actions_revision: ctx.actions_revision,
         report_interval_seconds: ctx.report_interval_seconds,
+        next_report_delay_ms,
     })
 }
 
@@ -842,6 +861,7 @@ fn handle_report(
         actions: ctx.actions,
         actions_revision: ctx.actions_revision,
         report_interval_seconds: ctx.report_interval_seconds,
+        next_report_delay_ms: None,
     })
 }
 
